@@ -4,7 +4,7 @@ Run `opencode` from the directory you want to work in. The launcher uses OpenCod
 
 Load one workflow per task. Use Ponytail Lite or Karpathy for routine coding, Matt Pocock for planning, and UB-mode or UB gates when requested. Follow the target repository's instructions. ECC contributes Change Impact and Context and Decisions only. Heydamir Unslop is a UI design skill.
 
-Launch the native Windows app with `opencode desktop` or the OpenCode Start menu shortcut. The launcher passes this profile's private directories to Desktop so it can reuse the same service as the web and mobile clients.
+Launch the native Windows app from Start, the taskbar, or `opencode desktop`. This PC's standard OpenCode config, data, cache, and state directories are junctions to the private profile, so direct Desktop launches can find the same service as the web and mobile clients on port 28894.
 
 Windows-MCP runs over stdio with strict desktop control and excludes PowerShell and Registry. Use the Kali skill for local read-only package and file integrity checks.
 
