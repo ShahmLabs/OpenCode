@@ -1,6 +1,6 @@
 # Local OpenCode profile
 
-Run `opencode` from the directory you want to work in. The launcher uses OpenCode 2.4.5 in standalone mode and makes this profile's configuration, workflow instructions, and skills available through its private directory under `%LOCALAPPDATA%\OpenCode-Local27B`. The Qwen 27B uses the AWAC gateway on loopback. OpenCode's 131,072-token limit matches the active AWAC profile and the 4B model is disabled in OpenCode. If AWAC changes to a different context size, update both `limit` fields in `opencode.json`.
+Run `opencode` from the directory you want to work in. The launcher uses OpenCode 2.4.5 in standalone mode and makes this profile's configuration, workflow instructions, and skills available through its private directory under `%LOCALAPPDATA%\OpenCode-Local27B`. The Qwen 27B uses the AWAC gateway on loopback. Each launcher invocation updates the context limit from the active 27B runner and keeps the last known limit when the runner is unavailable. A fresh profile defaults to 65,536 tokens until the first successful check. The 4B model is disabled in OpenCode. After switching AWAC profiles while using the GUI, run `opencode service status` to refresh the shared configuration.
 
 Load one workflow per task. Use Ponytail Lite or Karpathy for routine coding, Matt Pocock for planning, and UB-mode or UB gates when requested. Follow the target repository's instructions. ECC contributes Change Impact and Context and Decisions only. Heydamir Unslop is a UI design skill.
 
