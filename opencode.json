@@ -72,6 +72,11 @@
     }
   },
   "plugins": [
-    "opencode-guardian@0.19.0"
+    {
+      "package": "opencode-guardian@0.19.0",
+      "options": {
+        "preflight": { "enabled": true }
+      }
+    }
   ]
 }
