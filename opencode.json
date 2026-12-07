@@ -18,6 +18,16 @@
   },
   "permissions": [
     {
+      "action": "read",
+      "resource": "O:/Vault/OpenCode/Memory.md",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "O:/Vault/OpenCode/Memory.md",
+      "effect": "allow"
+    },
+    {
       "action": "skill",
       "resource": "*",
       "effect": "allow"
