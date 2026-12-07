@@ -12,10 +12,11 @@
         "baseURL": "http://127.0.0.1:11434/v1"
       },
       "models": {
+        "qwen3.5:4b-q4_K_M": { "disabled": true },
         "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs": {
           "limit": {
-            "context": 32768,
-            "input": 32768
+            "context": 131072,
+            "input": 131072
           }
         }
       }

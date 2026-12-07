@@ -1,6 +1,6 @@
 # Local OpenCode profile
 
-Run `OpenCode.cmd` from this folder. The launcher uses OpenCode 2.4.5 in standalone mode, stores its user data under `%LOCALAPPDATA%\OpenCode-Local27B`, and starts in this workspace so OpenCode discovers `.opencode/skills`. The default model is the existing Qwen 27B served by the AWAC gateway on loopback. Sampling and context settings come from the existing serving stack.
+Run `opencode` from the directory you want to work in. The launcher uses OpenCode 2.4.5 in standalone mode and makes this profile's configuration, workflow instructions, and skills available through its private directory under `%LOCALAPPDATA%\OpenCode-Local27B`. The Qwen 27B uses the AWAC gateway on loopback. OpenCode's 131,072-token limit matches the active AWAC profile and the 4B model is disabled in OpenCode. If AWAC changes to a different context size, update both `limit` fields in `opencode.json`.
 
 Load one workflow per task. Use Ponytail Lite or Karpathy for routine coding, Matt Pocock for planning, and UB-mode or UB gates when requested. Follow the target repository's instructions. ECC contributes Change Impact and Context and Decisions only. Heydamir Unslop is a UI design skill.
 
