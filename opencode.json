@@ -62,8 +62,7 @@
           "serve",
           "--transport",
           "stdio",
-          "--control-policy",
-          "strict",
+          "--no-control",
           "--exclude-tools",
           "PowerShell,Registry"
         ],
@@ -75,7 +74,7 @@
     {
       "package": "opencode-guardian@0.19.0",
       "options": {
-        "preflight": { "enabled": true }
+        "preflight": { "enabled": true, "mode": "critical" }
       }
     }
   ]
