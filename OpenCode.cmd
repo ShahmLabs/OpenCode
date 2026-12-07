@@ -17,15 +17,6 @@ fc /b "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul || exit /b 1
 if not exist "%OPENCODE_PROFILE%\skills\" mklink /J "%OPENCODE_PROFILE%\skills" "%~dp0.opencode\skills" >nul || exit /b 1
 if /i "%~1"=="desktop" goto desktop
-if /i "%~1"=="--server" goto service_command
-if /i "%~1"=="pair" goto service_command
-if /i "%~1"=="service" goto service_command
-if /i "%~1"=="serve" goto service_command
-if /i "%~1"=="api" goto service_command
-"%OPENCODE_EXE%" --standalone %*
-exit /b %errorlevel%
-
-:service_command
 "%OPENCODE_EXE%" %*
 exit /b %errorlevel%
 
