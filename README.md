@@ -6,7 +6,7 @@ Load one workflow per task. Use Ponytail Lite or Karpathy for routine coding, Ma
 
 Launch the native Windows app from Start, the taskbar, or `opencode desktop`. This PC's standard OpenCode config, data, cache, and state directories are junctions to the private profile, so direct Desktop launches can find the same service as the web and mobile clients on port 28894.
 
-The hidden `OpenCode Watchdog` Windows task starts at sign-in, checks the shared HTTP endpoint every ten seconds, and starts the service if it stops. It records recovery attempts in `%LOCALAPPDATA%\OpenCode-Local27B\watchdog.log`. Stop the watchdog before intentionally stopping OpenCode for maintenance, then start the task again afterward.
+The hidden `OpenCode Watchdog (Boot)` Windows task starts at boot or sign-in under the user's non-interactive S4U identity, checks the shared HTTP endpoint every ten seconds, and starts the service if it stops. It records recovery attempts in `%LOCALAPPDATA%\OpenCode-Local27B\watchdog.log`. The earlier sign-in-only task is disabled. `Register-OpenCodeWatchdog.ps1` registers the boot task from an elevated shell with `-User DOMAIN\Username`.
 
 Windows-MCP runs over stdio with strict desktop control and excludes PowerShell and Registry. Use the Kali skill for local read-only package and file integrity checks.
 
