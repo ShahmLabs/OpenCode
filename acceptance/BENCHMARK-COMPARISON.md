@@ -110,7 +110,20 @@ Four sequential requests used the pinned 27B runner and the same synthetic arith
 | `/v1/chat/completions` with the default | 200 | 79 | 89 | Present |
 | `/v1/chat/completions` with `reasoning_effort: low` | 400 | — | — | — |
 
-OpenCode's configured route uses the OpenAI-compatible endpoint. Its default matched the enabled Ollama route on this prompt, and the gateway rejected the explicit effort parameter. Disabling thinking sharply reduced work on this arithmetic control. Relative coding accuracy under the two settings remains unmeasured. `EXECUTION-TRACES/tbrill-reasoning-controls.json`.
+OpenCode's configured route uses the OpenAI-compatible endpoint. Its default matched the enabled Ollama route on this prompt, and the gateway rejected the explicit effort parameter. Disabling thinking sharply reduced work on this arithmetic control. `EXECUTION-TRACES/tbrill-reasoning-controls.json`.
+
+### Reasoning modes on coding fixtures
+
+Eight direct `/api/chat` requests used the same pinned 64K runner and the existing sensor and job-queue fixtures. For each task and seed, only `think` changed. The requests supplied the existing module and requirements and asked for a replacement module in JSON. The independent Node tests ran in offline containers. Both tasks had three tests per generated module.
+
+| Task | Thinking | Fully passing modules | Tests passed | Mean output tokens | Mean wall time |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Sensor rollup | Disabled | 0/2 | 4/6 | 145.0 | 3.70 s |
+| Sensor rollup | Enabled | 2/2 | 6/6 | 1,415.5 | 31.18 s |
+| Job selection | Disabled | 2/2 | 6/6 | 272.5 | 6.18 s |
+| Job selection | Enabled | 2/2 | 6/6 | 1,213.5 | 26.52 s |
+
+Both disabled sensor runs threw on null readings. Thinking mode corrected that omission at both seeds and increased token use on both tasks. The comparison covers code generation without tools. It supports retaining the current reasoning default for acceptance pending wider coverage. `EXECUTION-TRACES/reasoning-coding-20261208-125514`.
 
 ## Long-context recall at 64K
 
