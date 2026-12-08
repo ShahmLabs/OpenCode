@@ -16,6 +16,8 @@ Private trace root on the evaluation host is `%LOCALAPPDATA%/OpenCode-Acceptance
 
 For test 04, transfer only the public database archive at `osv-cache/osv-scalibr/npm/all.zip` into the guest's dedicated cache directory with the same relative layout. Set `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` to that cache root. The snapshot SHA-256 is `F92B6513525F0DADC24C18E500B0129AB981D66DAAAC67506B495363AD02F176`. Keep the evaluator reference and matching results on the host. [OSV offline mode](https://google.github.io/osv-scanner/usage/offline-mode/).
 
+The `test03-host`, `test04-host`, `test06-20261208-003608` and `test07-20261208-003738` records include raw JSONL, OpenCode logs and evaluator metadata. [Invoke-HostBaseline.ps1](../Invoke-HostBaseline.ps1) prepares subsequent host-safe cases with a private database and explicit per-test shell permissions.
+
 Keep agent stdout, stderr, JSON stream, session ID, sanitized session export, and any private raw export captured via the same server before shutdown. Preserve the tool arguments and results, approvals, skill invocations, timestamps, resource samples, generated files and final diff. For interactive skills, preserve the scripted answer and each prompt/response exchange. Run a preflight to verify capture completeness. Avoid forwarding raw traces to the agent or copying evaluator material into its guest.
 
 The installed CLI advertises `run --standalone --format json --thinking --print-logs`, model selection via `--model`, and `session export --sanitize`. These capabilities were verified from help output. Full capture is unverified. Keep the private server available until export completes. Do not use `--auto`.

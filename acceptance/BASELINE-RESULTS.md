@@ -22,4 +22,4 @@ The gateway smoke test used `/api/generate`, `think=false`, a maximum of 64 gene
 
 ## Component status
 
-01 Cloudflare Security Audit and 02 Guardian remain **PARTIAL** based on the earlier evidence supplied by the user. Tests 03–20 are **BLOCKED before launch**. See [individual results](INDIVIDUAL-TEST-RESULTS/README.md) for component-level prerequisites and [trace index](EXECUTION-TRACES/README.md) for the evidence captured so far.
+01 Cloudflare Security Audit and 02 Guardian remain **PARTIAL** based on the earlier evidence supplied by the user. After the user waived the disposable guest requirement, four fresh host baseline sessions were evaluated. Fallow passed. Agent Scan failed the instruction-adherence gate. OSV Scanner and Kali WSL were blocked at tool execution. See [individual results](INDIVIDUAL-TEST-RESULTS/README.md) for component evidence and [trace index](EXECUTION-TRACES/README.md) for trace locations.
