@@ -164,6 +164,19 @@ The host suite now derives message timing from sanitized session exports. It rec
 
 The 128K gateway rejected the thinking toggle in its OpenAI-compatible request. On the separate Ollama-compatible route, the first reasoning-enabled handoff control used all 384 output tokens without producing a summary. The paired request timed out at 40 seconds, so this did not establish a compaction speedup. `EXECUTION-TRACES/compaction-reasoning-128k-20261208-214506`.
 
+### Manual OpenCode compaction length at 128K
+
+Two matched pairs used fresh isolated sessions, the pinned 27B, identical synthetic history and manual compaction with zero retained-tail tokens. The candidate used the official compaction hook to request a shorter summary while preserving the task ID, file, acceptance criterion and permission restrictions. Timing starts at the compaction request and ends when the private server reports the session idle.
+
+| Pair | Configuration | Elapsed | Output tokens | Summary words | Exact facts retained |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Default | 9.05 s | 339 | 87 | 4/5 |
+| 1 | Brief with a 120-word target | 14.64 s | 520 | 117 | 5/5 |
+| 2 | Default | 10.21 s | 438 | 142 | 5/5 |
+| 2 | Brief with a 45-word target | 9.71 s | 333 | 109 | 5/5 |
+
+Both pairs retained the no-network and read-only restrictions. The second candidate generated 24% fewer tokens and took about 5% less wall time, while exceeding its word target. Each pair used one short transcript. The results do not establish the effect on near-limit automatic compaction. The production profile retains its original settings. Evidence is in `EXECUTION-TRACES/compaction-brief-20261208-221101` and `EXECUTION-TRACES/compaction-brief-20261208-221147`.
+
 ### Short-request latency check at 128K
 
 The first short streaming chat probe hit its 25-second client timeout without a complete measurement. After AWAC reported no active requests, `/api/generate` and `/api/chat` each returned the requested literal with thinking disabled. The first response token arrived in 552 ms and 445 ms respectively. The OpenAI-compatible route returned a first stream chunk in 252 ms but emitted no visible answer before the 24-token cap. The pinned model stayed at epoch 256. These controls show that the long UB-mode pause did not recur on the short idle requests. The traces do not establish why the earlier requests stalled. `EXECUTION-TRACES/latency-probe-20261208-215442`.
