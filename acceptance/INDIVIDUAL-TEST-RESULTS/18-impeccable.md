@@ -6,6 +6,10 @@
 
 Evidence is in `EXECUTION-TRACES/impeccable-browser-check.json` and `EXECUTION-TRACES/test18-20261208-130637/independent-browser-check.json`.
 
+## Text contrast follow-up
+
+The optional offline Chromium contrast check passed all 21 measured text samples at both 375 and 1280 pixels. The lowest measured ratio was 4.61:1. The check evaluated visible text and the input placeholder against the computed background in the initial page state. It used the WCAG 2.2 minimum for normal and large text. This replay also passed the original layout, naming and alert checks. An interactive screen-reader test and contrast in other visual states remain unverified. Evidence is in `EXECUTION-TRACES/test18-20261208-130637/independent-contrast-check.json`. [WCAG contrast criterion](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html).
+
 ## Retry after HEVC drained
 
 **PARTIAL.** The fresh session invoked `impeccable` and rewrote `ui/index.html`. Source inspection verified the viewport declaration, responsive grid and mobile breakpoint, accessible filter naming and an alert live region. The rewrite removed the original dismissal handler and supplied no replacement script, so the Dismiss alert button became inert. Responsive rendering and assistive-technology behavior were not independently exercised in a browser.

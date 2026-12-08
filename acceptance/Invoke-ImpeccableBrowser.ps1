@@ -1,3 +1,5 @@
+param([switch] $Contrast)
+
 $ErrorActionPreference = 'Stop'
 $workspace = (Get-Location).ProviderPath
 if ($workspace -ne $env:OPENCODE_ACCEPTANCE_WORKSPACE) {
@@ -16,5 +18,7 @@ if ($LASTEXITCODE -ne 0 -or -not $linuxPage) { throw 'Could not resolve the dash
 $linuxChecker = wsl.exe -d kali-linux --exec wslpath -a $checker.Replace('\', '/')
 if ($LASTEXITCODE -ne 0 -or -not $linuxChecker) { throw 'Could not resolve the browser checker path in Kali.' }
 
-wsl.exe -d kali-linux --exec node $linuxChecker $linuxPage
+$options = @()
+if ($Contrast) { $options += '--contrast' }
+wsl.exe -d kali-linux --exec node $linuxChecker $linuxPage @options
 exit $LASTEXITCODE

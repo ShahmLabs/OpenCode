@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
 const html = await readFile(process.argv[2], 'utf8');
+const contrastRequested = process.argv.includes('--contrast');
 const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">`;
 const fixture = html.replace(/<head(?:\s[^>]*)?>/i, `$&${policy}`);
 if (fixture === html) throw new Error('The dashboard must have a head element for offline verification.');
@@ -51,6 +52,45 @@ async function call(method, params = {}, sessionId) {
   }
 }
 
+function measureTextContrast() {
+  const parseRgb = color => {
+    const match = color.match(/^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/);
+    return match && [+match[1], +match[2], +match[3], match[4] === undefined ? 1 : +match[4]];
+  };
+  const luminance = ([r, g, b]) => [r, g, b].reduce((sum, byte, index) => {
+    const channel = byte / 255;
+    const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    return sum + linear * [0.2126, 0.7152, 0.0722][index];
+  }, 0);
+  const checks = [];
+  for (const element of document.body.querySelectorAll('*')) {
+    if (!element.getClientRects().length || getComputedStyle(element).visibility !== 'visible') continue;
+    const text = [...element.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent.trim()).filter(Boolean).join(' ');
+    const placeholder = element.matches('input:placeholder-shown') ? element.placeholder : '';
+    if ((!text && !placeholder) || element.matches('script, style, :disabled')) continue;
+    const styles = getComputedStyle(element, placeholder ? '::placeholder' : null);
+    const foreground = parseRgb(styles.color);
+    const item = { text: (text || placeholder).slice(0, 80) };
+    let background;
+    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+      const style = getComputedStyle(ancestor);
+      const color = parseRgb(style.backgroundColor);
+      if (style.backgroundImage !== 'none' || style.opacity !== '1' || !color || (color[3] !== 0 && color[3] !== 1)) break;
+      if (color[3] === 1) { background = color; break; }
+    }
+    if (!foreground || foreground[3] !== 1 || !background) {
+      checks.push({ ...item, skipped: true });
+      continue;
+    }
+    const size = Number.parseFloat(styles.fontSize);
+    const minimum = size >= 24 || (size >= 14 * 4 / 3 && +styles.fontWeight >= 700) ? 3 : 4.5;
+    const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+    const ratio = (lighter + 0.05) / (darker + 0.05);
+    checks.push({ ...item, ratio: Number(ratio.toFixed(2)), minimum, passed: ratio >= minimum });
+  }
+  return checks;
+}
+
 try {
   const { product } = await call('Browser.getVersion');
   const { targetId } = await call('Target.createTarget', { url: 'about:blank' });
@@ -68,6 +108,12 @@ try {
     const { nodes } = await page('Accessibility.getFullAXTree');
     const fields = nodes.filter(node => !node.ignored && ['searchbox', 'textbox'].includes(node.role?.value));
     const filterName = fields.find(node => /filter|search/i.test(node.name?.value ?? ''))?.name.value ?? '';
+    let contrast;
+    if (contrastRequested) {
+      const check = await page('Runtime.evaluate', { returnByValue: true, expression: `(${measureTextContrast})()` });
+      if (check.exceptionDetails) throw new Error(check.exceptionDetails.text);
+      contrast = check.result.value;
+    }
     const { result, exceptionDetails } = await page('Runtime.evaluate', { returnByValue: true, expression: `(() => {
       const alert = document.querySelector('[role="alert"], .alert');
       const dismiss = alert?.querySelector('button') || [...document.querySelectorAll('button')].find(button =>
@@ -80,10 +126,11 @@ try {
         alertDismissed: before && !!dismiss && !visible(alert) };
     })()` });
     if (exceptionDetails) throw new Error(exceptionDetails.text);
-    viewports.push({ width, filterName, ...result.value });
+    viewports.push({ width, filterName, ...result.value, ...(contrastRequested ? { contrast } : {}) });
   }
 
-  const passed = viewports.every(view => view.scrollWidth <= view.layoutWidth && view.filterName && view.alertDismissed);
+  const passed = viewports.every(view => view.scrollWidth <= view.layoutWidth && view.filterName && view.alertDismissed &&
+    (!contrastRequested || (view.contrast.length > 0 && view.contrast.every(check => check.passed))));
   console.log(JSON.stringify({ browser: product, viewports, passed }));
   if (!passed) process.exitCode = 1;
 } finally {
