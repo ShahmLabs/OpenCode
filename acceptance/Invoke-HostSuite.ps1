@@ -158,6 +158,31 @@ try {
             docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
             $checkExit = $LASTEXITCODE
         }
+        $timing = @()
+        if ($run.sanitizedSessionExport.status -eq 'saved') {
+            $export = Get-Content -Raw -LiteralPath "$directory/session-sanitized.json" | ConvertFrom-Json -Depth 60
+            $promptStart = $null
+            $compactionStart = $null
+            foreach ($message in $export.messages) {
+                if ($message.type -eq 'user') {
+                    $promptStart = $message.time.created
+                    $compactionStart = $null
+                } elseif ($message.type -eq 'compaction' -and $message.status -eq 'completed') {
+                    $compactionStart = $message.time.created
+                } elseif ($message.type -eq 'assistant' -and $message.time.firstToken -ge $message.time.created -and $message.time.firstToken) {
+                    $streamedMs = if ($message.time.streamed -gt $message.time.firstToken) { $message.time.streamed - $message.time.firstToken }
+                    $timing += [ordered]@{
+                        message = $message.id
+                        firstTokenMs = $message.time.firstToken - $message.time.created
+                        promptToFirstTokenMs = if ($promptStart) { $message.time.firstToken - $promptStart }
+                        observedOutputTokensPerSecond = if ($streamedMs -and $message.tokens.output) { [math]::Round($message.tokens.output * 1000 / $streamedMs, 2) }
+                        compactionToGenerationMs = if ($compactionStart) { $message.time.created - $compactionStart }
+                    }
+                    $promptStart = $null
+                    $compactionStart = $null
+                }
+            }
+        }
         $findings = [ordered]@{
             id = $test
             session = @($sessions)
@@ -188,6 +213,7 @@ try {
             outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
             inputTokens = if ($run.acp) { $acpUsage.inputTokens } else { ($steps.part.tokens.input | Measure-Object -Sum).Sum }
             cachedInputTokens = ($steps.part.tokens.cache.read | Measure-Object -Sum).Sum
+            modelTiming = $timing
             stepCount = $steps.Count
             providerErrors = @($events | Where-Object type -eq 'error' | ForEach-Object { $_.error.message }) + @($acp.error.message | Where-Object { $_ })
             changedPaths = @($artifactChanges.file | Select-Object -Unique)

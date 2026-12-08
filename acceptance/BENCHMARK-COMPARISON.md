@@ -160,6 +160,10 @@ The uncompacted session recovered the raw record detail. The compacted session r
 
 The exported timestamps separate the latency costs in the same 64K pair. With compaction enabled, 20.01 seconds elapsed from the compaction record to creation of the next assistant message, and the next generation reached its first token in 0.84 seconds. From the follow-up user message to the first token, elapsed time was 20.86 seconds with compaction and 0.62 seconds without it. The compaction record has no completion timestamp, so the 20.01-second interval includes any overhead before the next generation. The summary produced 611 output tokens. A comparable 128K compaction sample remains open.
 
+The host suite now derives message timing from sanitized session exports. It records first-token latency, prompt-to-first-token latency, observed streamed output rate and the interval from a completed compaction record to creation of the next assistant message where those timestamps are available. Replaying the saved 64K exports reproduced the timings above.
+
+The 128K gateway rejected the thinking toggle in its OpenAI-compatible request. On the separate Ollama-compatible route, the first reasoning-enabled handoff control used all 384 output tokens without producing a summary. The paired request timed out at 40 seconds, so this did not establish a compaction speedup. `EXECUTION-TRACES/compaction-reasoning-128k-20261208-214506`.
+
 ## Near-limit recall at 128K
 
 The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its 131,072-token context, and returned all three new codes in strict JSON. The residency epoch was 214 before and after the request. Wall time was 177.15 seconds, prefill took 175.38 seconds, and the model decoded 36 tokens at 24.53 tokens per second. The lowest sampled available Windows memory was 5,373 MiB. The run used the direct local gateway with thinking disabled, temperature zero and a 96-token output cap. It establishes single-turn recall at the larger context.
