@@ -136,6 +136,12 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
             @($AllowedShell | ForEach-Object { "- $_" })
+        if ($Test -eq '08') {
+            $helpText += @(
+                '', 'Apply the supplied patch in the disposable repository. Use OCR delegate preview and rule for the changed file.',
+                'Read the supplied patch or use the approved git diff command to complete the review yourself.'
+            )
+        }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
             $helpText += @(
                 '', 'The evaluator supplied baseline coverage at coverage/lcov.info. Use the approved Crapper --use-existing-coverage command to score the original module.',
