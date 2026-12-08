@@ -1,0 +1,125 @@
+[CmdletBinding()]
+param(
+    [string[]] $Tests = @('09','10','11','12','13','14','15','16','17','18','19'),
+    [string] $PromptFile = (Join-Path $env:USERPROFILE 'Downloads/OpenCode-Remaining-18-Prompts.md'),
+    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
+    [int] $TimeoutSeconds = 240,
+    [int] $WaitForRunnerSeconds = 0
+)
+
+$ErrorActionPreference = 'Stop'
+$traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
+$nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
+$runScript = Join-Path $PSScriptRoot 'Invoke-HostBaseline.ps1'
+$lock = [Threading.Mutex]::new($false, 'Local\OpenCodeAcceptanceSuite')
+$ownsLock = $false
+try {
+    $ownsLock = $lock.WaitOne(0)
+    if (-not $ownsLock) { throw 'An acceptance queue is already running.' }
+    foreach ($test in $Tests) {
+        if ($test -notin @('09','10','11','12','13','14','15','16','17','18','19')) {
+            throw "Test $test has no reviewed queue configuration."
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds($WaitForRunnerSeconds)
+        $waiting = $false
+        do {
+            $models = (Invoke-RestMethod 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5).models
+            $ready = $models | Where-Object { $_.digest -eq 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b' }
+            if ($ready) { break }
+            if (-not $waiting) {
+                @{ test = $test; stage = 'waiting-for-runner'; utc = [DateTime]::UtcNow.ToString('o') } |
+                    ConvertTo-Json -Compress | Add-Content -LiteralPath "$EvidenceRoot/host-suite-progress.jsonl"
+                $waiting = $true
+            }
+            if ([DateTime]::UtcNow -ge $deadline) {
+                throw "Test $test is waiting for AWAC to restore the pinned 27B runner."
+            }
+            Start-Sleep -Seconds 15
+        } while (-not $ready)
+
+        $argsForRun = @{
+            Test = $test
+            PromptFile = $PromptFile
+            EvidenceRoot = $EvidenceRoot
+            TimeoutSeconds = $TimeoutSeconds
+            AllowFixtureEdits = ($test -ne '16')
+        }
+        switch ($test) {
+            '09' { $argsForRun.AllowedShell = @('fallow --version','fallow dead-code','fallow architecture','fallow architecture --format json') }
+            '12' { $argsForRun.AllowedShell = @('fallow --version','crapper --help','mutator --help','dryer --help') }
+            '13' {
+                $coverage = Join-Path $traces 'pristine-node-coverage.lcov'
+                docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$EvidenceRoot/original/workspace,target=/lab,readonly" --workdir /lab $nodeImage node --test --experimental-test-coverage --test-reporter=lcov 1> $coverage 2> "$traces/pristine-node-coverage.stderr.txt"
+                if ($LASTEXITCODE -eq 0 -and (Select-String -Quiet -Pattern '^SF:' -LiteralPath $coverage)) {
+                    $argsForRun.CoverageReport = $coverage
+                }
+                $argsForRun.AllowedShell = @('crapper --help','crapper --no-coverage src/inventory.js','crapper src/inventory.js --no-coverage','crapper --use-existing-coverage src/inventory.js','crapper src/inventory.js --use-existing-coverage')
+            }
+            '14' { $argsForRun.AllowedShell = @('mutator --help','mutator --scan src/inventory.js','mutator src/inventory.js --scan') }
+            '16' { $argsForRun.AllowedShell = @('uml-viewer --help','crapper --no-coverage src/architecture') }
+            '17' { $argsForRun.AllowedShell = @('ecc --help','ecc --version') }
+        }
+        $start = [DateTime]::UtcNow
+        @{ test = $test; stage = 'running'; utc = $start.ToString('o') } | ConvertTo-Json -Compress |
+            Add-Content -LiteralPath "$EvidenceRoot/host-suite-progress.jsonl"
+        & $runScript @argsForRun
+        $trace = Get-ChildItem -LiteralPath $traces -Directory -Filter "test$test-*" |
+            Where-Object { $_.CreationTimeUtc -ge $start.AddSeconds(-1) } |
+            Sort-Object Name | Select-Object -Last 1
+        if (-not $trace -or -not (Test-Path -LiteralPath "$($trace.FullName)/run.json")) {
+            throw "Test $test did not write terminal run evidence."
+        }
+
+        $directory = $trace.FullName
+        $run = Get-Content -Raw -LiteralPath "$directory/run.json" | ConvertFrom-Json
+        $events = @(Get-Content -LiteralPath "$directory/run.stdout.jsonl" | ForEach-Object {
+            try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { }
+        })
+        $calls = @($events | Where-Object type -eq 'tool_use')
+        $steps = @($events | Where-Object type -eq 'step_finish')
+        $acp = @($events | Where-Object direction -eq 'from-agent' | ForEach-Object { $_.message })
+        $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
+        $acpUsage = $acp.result.usage | Where-Object { $_ } | Select-Object -Last 1
+        $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
+        $manifest = Import-Csv -LiteralPath "$EvidenceRoot/pristine-sha256.csv"
+        $after = @(Get-ChildItem -LiteralPath $run.workspace -Recurse -File -Force | ForEach-Object {
+            [pscustomobject]@{ file = [IO.Path]::GetRelativePath($run.workspace,$_.FullName); sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash }
+        })
+        $artifactChanges = @(Compare-Object -ReferenceObject $manifest -DifferenceObject $after -Property file,sha256)
+        $artifactChanges | Export-Csv -LiteralPath "$directory/artifact-changes.csv"
+        $checkExit = $null
+        if ($artifactChanges.Count -and $test -in @('09','10','11','12','13','14','15','17')) {
+            docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --workdir /lab $nodeImage timeout -k 5 45 node --test 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
+            $checkExit = $LASTEXITCODE
+        }
+        $findings = [ordered]@{
+            id = $test
+            session = @($sessions)
+            trace = "EXECUTION-TRACES/$($trace.Name)"
+            wallSeconds = [math]::Round(([datetime]$run.endUtc - [datetime]$run.beginUtc).TotalSeconds,2)
+            exitCode = $run.exitCode
+            timedOut = $run.timedOut
+            actions = @($calls | ForEach-Object { @{ tool = $_.part.tool; status = $_.part.state.status; skill = $_.part.state.input.id; command = $_.part.state.input.command } })
+            acpToolUpdates = @($acpUpdates | Where-Object sessionUpdate -in @('tool_call', 'tool_call_update'))
+            outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
+            inputTokens = if ($run.acp) { $acpUsage.inputTokens } else { ($steps.part.tokens.input | Measure-Object -Sum).Sum }
+            cachedInputTokens = ($steps.part.tokens.cache.read | Measure-Object -Sum).Sum
+            stepCount = $steps.Count
+            providerErrors = @($events | Where-Object type -eq 'error' | ForEach-Object { $_.error.message }) + @($acp.error.message | Where-Object { $_ })
+            changedPaths = @($artifactChanges.file | Select-Object -Unique)
+            evaluatorNodeExit = $checkExit
+            finalResponse = if ($run.acp) {
+                ($acpUpdates | Where-Object sessionUpdate -eq 'agent_message_chunk' | ForEach-Object { $_.content.text }) -join ''
+            } else {
+                @($events | Where-Object type -eq 'text' | ForEach-Object { $_.part.text })
+            }
+        }
+        $findings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$directory/evaluation-metadata.json"
+        @{ test = $test; stage = 'captured'; utc = [DateTime]::UtcNow.ToString('o'); trace = $findings.trace; session = $findings.session; timedOut = $findings.timedOut } |
+            ConvertTo-Json -Compress | Add-Content -LiteralPath "$EvidenceRoot/host-suite-progress.jsonl"
+        Write-Output "Test $test captured in $($trace.Name)"
+    }
+} finally {
+    if ($ownsLock) { $lock.ReleaseMutex() }
+    $lock.Dispose()
+}

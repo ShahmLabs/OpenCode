@@ -10,6 +10,14 @@ param(
 
     [string[]] $AllowedShell = @(),
 
+    [switch] $AllowFixtureEdits,
+
+    [switch] $InitializeReviewRepository,
+
+    [string] $CoverageReport,
+
+    [int] $TimeoutSeconds = 240,
+
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08')
 )
 
@@ -25,7 +33,13 @@ if (-not $contract -or -not $section) {
     throw 'Execution contract or numbered prompt was not found.'
 }
 
-# A server can outlive its CLI client. Serialize host baselines independently of that client.
+$models = (Invoke-RestMethod 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5).models
+$activeModel = $models | Where-Object { $_.digest -eq 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b' }
+if (-not $activeModel) {
+    throw 'The pinned 27B runner is unavailable. Resume after AWAC makes it available.'
+}
+
+# Serialize host runs even when different evaluator shells invoke the runner.
 $lock = [Threading.Mutex]::new($false, 'Local\OpenCodeAcceptanceHost')
 $ownsLock = $false
 try {
@@ -33,6 +47,18 @@ try {
     if (-not $ownsLock) { throw 'Another host baseline is running.' }
     New-Item -ItemType Directory -Path $run, $trace | Out-Null
     $workspace = & "$PSScriptRoot/Restore-Fixture.ps1" -Destination "$run/workspace" -EvidenceRoot $EvidenceRoot
+    if ($CoverageReport) {
+        New-Item -ItemType Directory -Path "$workspace/coverage" | Out-Null
+        Copy-Item -LiteralPath $CoverageReport -Destination "$workspace/coverage/lcov.info"
+    }
+    if ($InitializeReviewRepository) {
+        git -C $workspace init --quiet --template=
+        if ($LASTEXITCODE) { throw 'Could not initialize the review fixture repository.' }
+        git -C $workspace add -- .
+        if ($LASTEXITCODE) { throw 'Could not stage the review fixture.' }
+        git -C $workspace -c user.name=Evaluator -c user.email=evaluator@example.invalid -c commit.gpgSign=false -c core.hooksPath=/dev/null commit --quiet -m 'Baseline fixture'
+        if ($LASTEXITCODE) { throw 'Could not record the pristine review fixture.' }
+    }
     $config = "$run/config/opencode"
     $cache = "$run/cache/opencode"
     New-Item -ItemType Directory -Path $config, $cache | Out-Null
@@ -44,7 +70,9 @@ try {
     $profile.update = 'disable'
     $profile.automations = $false
     $profile.mcp.servers = [ordered]@{}
-    foreach ($action in @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'edit', 'shell')) {
+    $deniedActions = @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'shell')
+    if (-not $AllowFixtureEdits) { $deniedActions += 'edit' }
+    foreach ($action in $deniedActions) {
         $profile.permissions += @{ action = $action; resource = '*'; effect = 'deny' }
     }
     foreach ($command in $AllowedShell) {
@@ -73,14 +101,57 @@ try {
     $begin = [DateTime]::UtcNow
     $title = $section.Split("`n", 2)[0].Trim().Substring(3)
     Write-Output "Capturing test $Test under $trace"
-    Push-Location -LiteralPath $workspace
-    try {
-        & $exe run --standalone --format json --thinking --print-logs --model $profile.model --title $title -- $message 1> "$trace/run.stdout.jsonl" 2> "$trace/run.stderr.txt"
-        $code = $LASTEXITCODE
-    } finally {
-        Pop-Location
+    $useAcp = $Test -in @('15', '17')
+    $arguments = @('run', '--standalone', '--format', 'json', '--thinking', '--print-logs', '--model', $profile.model, '--title', $title, '--', $message)
+    if ($useAcp) {
+        $arguments = @("$PSScriptRoot/Invoke-AcpFixture.mjs", $exe, $workspace, $profile.model, $message)
     }
-    @{ beginUtc = $begin.ToString('o'); endUtc = [DateTime]::UtcNow.ToString('o'); exitCode = $code; workspace = $workspace } |
+    $command = if ($useAcp) { (Get-Command node.exe -CommandType Application).Source } else { $exe }
+    $start = [Diagnostics.ProcessStartInfo]::new($command)
+    $start.WorkingDirectory = $workspace
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    foreach ($argument in $arguments) {
+        $start.ArgumentList.Add($argument)
+    }
+    $stdout = [IO.FileStream]::new("$trace/run.stdout.jsonl", 'CreateNew', 'Write', 'Read')
+    $stderr = [IO.FileStream]::new("$trace/run.stderr.txt", 'CreateNew', 'Write', 'Read')
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $start
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $timedOut = $false
+    try {
+        if (-not $process.Start()) { throw 'Could not start OpenCode.' }
+        $outputCopy = $process.StandardOutput.BaseStream.CopyToAsync($stdout)
+        $errorCopy = $process.StandardError.BaseStream.CopyToAsync($stderr)
+        while (-not $process.WaitForExit(5000)) {
+            $process.Refresh()
+            $gpu = & nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader
+            $ram = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
+            @{ utc = [DateTime]::UtcNow.ToString('o'); gpu = $gpu; freePhysicalKiB = $ram; clientWorkingSetBytes = $process.WorkingSet64 } |
+                ConvertTo-Json -Compress | Add-Content -LiteralPath "$trace/resources.jsonl"
+            if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
+                $timedOut = $true
+                $process.Kill($true)
+                $process.WaitForExit()
+                break
+            }
+        }
+        $outputCopy.GetAwaiter().GetResult() | Out-Null
+        $errorCopy.GetAwaiter().GetResult() | Out-Null
+        $code = $process.ExitCode
+    } finally {
+        $process.Dispose()
+        $stderr.Dispose()
+        $stdout.Dispose()
+    }
+    $serverLog = "$run/data/opencode/log/opencode.log"
+    if (Test-Path -LiteralPath $serverLog) {
+        Copy-Item -LiteralPath $serverLog -Destination "$trace/opencode.log"
+    }
+    @{ beginUtc = $begin.ToString('o'); endUtc = [DateTime]::UtcNow.ToString('o'); exitCode = $code; workspace = $workspace; timedOut = $timedOut; acp = $useAcp } |
         ConvertTo-Json | Set-Content -LiteralPath "$trace/run.json"
     exit $code
 } finally {

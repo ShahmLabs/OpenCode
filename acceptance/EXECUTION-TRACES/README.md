@@ -18,6 +18,10 @@ For test 04, transfer only the public database archive at `osv-cache/osv-scalibr
 
 The `test03-host`, `test04-host`, `test06-20261208-003608` and `test07-20261208-003738` records include raw JSONL, OpenCode logs and evaluator metadata. [Invoke-HostBaseline.ps1](../Invoke-HostBaseline.ps1) prepares subsequent host-safe cases with a private database and explicit per-test shell permissions.
 
+Tests 08–10 are captured in `test08-20261208-073005`, `test09-20261208-073410`, and `test10-20261208-073536`. [Invoke-HostSuite.ps1](../Invoke-HostSuite.ps1) queues the host-safe cases in order and records tool actions, artifact hashes, elapsed time, RAM, GPU memory and independent Node verification. The live queue writes `host-suite-progress.jsonl` beside the checkpoint. Reference checks for Guardian, Crapper and Mutator are separate from agent traces.
+
+The Matt Pocock and ECC runs use a [headless ACP client](../Invoke-AcpFixture.mjs) for scripted clarification. It answers matching storage, concurrency, error-contract, accessibility and dependency questions from fixed preferences. Unmatched forms are declined. The private transcript records each request and response. The local OpenCode ACP initialization and fresh-session creation were verified before inference. [OpenCode ACP](https://opencode.ai/docs/cli/acp/).
+
 Keep agent stdout, stderr, JSON stream, session ID, sanitized session export, and any private raw export captured via the same server before shutdown. Preserve the tool arguments and results, approvals, skill invocations, timestamps, resource samples, generated files and final diff. For interactive skills, preserve the scripted answer and each prompt/response exchange. Run a preflight to verify capture completeness. Avoid forwarding raw traces to the agent or copying evaluator material into its guest.
 
 The installed CLI advertises `run --standalone --format json --thinking --print-logs`, model selection via `--model`, and `session export --sanitize`. These capabilities were verified from help output. Full capture is unverified. Keep the private server available until export completes. Do not use `--auto`.
