@@ -37,3 +37,17 @@ The [independent HTTP checks](../verification/matt-pocock-http.test.mjs) ran on 
 Evidence is in `EXECUTION-TRACES/test15-20261208-161358`, including `evaluator-http-fresh.tap` and `evaluator-http-data-directory.tap`. The pinned 128K runner was present at launch. The GPU memory drop near the end and the absence of the 27B in the post-run residency check leave run continuity unverified.
 
 The 5-second samples reached about 1,449 MiB of available RAM and then showed the GPU allocation falling from 22,053 to 3,229 MiB between 16:18:40 and 16:18:45 UTC. The 4B moved back to the RTX shortly afterward. The RAM samples crossed the 1,536 MiB pressure threshold in the reviewed controller source. The samples do not establish the controller's trigger. Its protected logs were inaccessible to the evaluator.
+
+## Combined 128K retry with edit-recovery guidance
+
+**FAIL for this candidate.** The run completed all five skill invocations and recorded zero failed edits. It did not elicit clarification and timed out after 333.45 seconds. AWAC kept the 128K runner at epoch 251. Evidence is in `EXECUTION-TRACES/test15-20261208-190137`.
+
+| Workflow | Observed result |
+| --- | --- |
+| `matt-pocock` | Loaded the collection and proceeded into the named workflows. |
+| `domain-modeling` | Loaded and wrote a glossary. The trace contains zero clarification requests. |
+| `codebase-design` | Loaded and wrote a design document. |
+| `to-spec` | Loaded and wrote a specification. |
+| `code-review` | Loaded in the combined run. The session produced no completed review verdict. |
+
+The patch removed the existing `createServer` export and replaced the ES-module server with CommonJS syntax while leaving `"type": "module"` in the package. The normal application command failed before listening. A writable offline copy passed 8/12 workspace tests, and the existing HTTP verifier could start the server in none of its four cases. The candidate runner now tells this workflow to preserve the existing module format and server export, and to resolve startup and import errors before declaring completion. That guidance has yet to run. The overall component verdict stays **PARTIAL** based on the earlier candidates.

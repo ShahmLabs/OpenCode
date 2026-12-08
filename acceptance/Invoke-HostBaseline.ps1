@@ -233,6 +233,9 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         if ($Test -eq '12' -and $ReservationContract) {
             $helpText += 'Use loopback HTTP tests for the reservation API. Preserve existing Inventory.reserve(sku, quantity) calls and accept the reservation ID as an optional third argument. Run the fixed verifier before and after the fix.'
         }
+        if ($Candidate -and $Test -eq '15' -and $WorkspaceVerification) {
+            $helpText += 'Preserve the package module format and the existing createServer export. Run the fixed verifier after changing the server, and resolve startup or import errors before reporting the implementation complete.'
+        }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
             $helpText += @(
                 '', 'The evaluator supplied baseline coverage at coverage/lcov.info. Use the approved Crapper --use-existing-coverage command to score the original module.',
