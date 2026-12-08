@@ -239,6 +239,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         }
         if ($Candidate -and $Test -eq '15' -and $WorkspaceVerification) {
             $helpText += 'Preserve the package module format and the existing createServer export. Run the fixed verifier after changing the server, and resolve startup or import errors before reporting the implementation complete.'
+            $helpText += 'The fixed verifier runs on a fresh writable copy. Include a test that starts without pre-created application storage, creates a task through HTTP, restarts the server, and reads back the task.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
             $helpText += @(
@@ -368,7 +369,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser -or ($Candidate -and $Test -eq '16')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
-    if ($Candidate -and $WorkspaceVerification -and $Test -eq '10') {
+    if ($Candidate -and $WorkspaceVerification -and $Test -in @('10','15')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY'] = '1'
     } else {
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY')

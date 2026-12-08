@@ -146,7 +146,11 @@ try {
         $artifactChanges | Export-Csv -LiteralPath "$directory/artifact-changes.csv"
         $checkExit = $null
         if ($artifactChanges.Count -and $test -in @('09','10','11','12','13','14','15','17')) {
-            docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --workdir /lab $nodeImage timeout -k 5 45 node --test 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
+            $nodeTests = @('node', '--test')
+            if ($test -eq '15' -and $run.candidate -and $run.workspaceVerification) {
+                $nodeTests = @('sh', '-c', 'cp -R /lab /tmp/workspace && cd /tmp/workspace && exec "$@"', 'workspace-verifier') + $nodeTests
+            }
+            docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --workdir /lab $nodeImage timeout -k 5 45 @nodeTests 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
             $checkExit = $LASTEXITCODE
         }
         if ($heldOut) {

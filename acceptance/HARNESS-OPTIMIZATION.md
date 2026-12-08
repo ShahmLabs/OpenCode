@@ -33,6 +33,8 @@ The host runner now sets a `subagent` deny rule when building each isolated prof
 
 The UB-mode verifier reports both the workspace tests and the public reservation contract on each call. A failing workspace test still returns a failure exit code. Replaying a saved failure produced both reports for UB-mode and only the workspace failure for the standard reservation verifier, with exit 1 in both cases.
 
+For Matt Pocock candidates, the fixed workspace verifier and post-session replay run in writable copies created in container scratch space. The mounted workspace stays read-only. Candidate guidance calls for a first-write test that makes an HTTP request before application storage exists and verifies persistence after a restart. [Run evidence](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#128k-retry-with-writable-workspace-verification)
+
 For the test 11 candidate, `-ReservationContract` adds a second offline invocation of the same verification command. The [public contract](verification/reservation-contract.test.mjs) checks quantity validation, unchanged balances and overlapping reservations. The independent scorer remains outside both agent workspaces. The gate rejected an earlier patch that passed its own suite, then helped a fresh candidate pass all three private checks. It stays opt-in for this component pending replication. [Matched comparison](BENCHMARK-COMPARISON.md#reservation-contract-gate-at-128k)
 
 For held-out test 25, `-TimeWindowsContract` exercises the same verifier on calendar intervals. Both saved patches passed the public checks on replay. The independent checks caught a safe-integer boundary defect in the control. [Calendar results](BENCHMARK-COMPARISON.md#calendar-window-verification-at-128k)
