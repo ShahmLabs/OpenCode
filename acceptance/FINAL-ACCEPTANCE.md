@@ -27,7 +27,7 @@ The baseline resumed with the pinned model at 64K after the 128K load rolled bac
 | Karpathy | **PASS for the 128K contract candidate.** Fixed concurrent overselling and invalid quantities. The matched control passed zero private checks, and the candidate passed all three. Earlier results remain separate. |
 | UB-mode | **FAIL.** Sequential retry protection worked. Concurrent reservations and invalid quantities still failed, and no HTTP route was added. |
 | Crapper | **PARTIAL.** Baseline scoring and complexity reduction were verified. The copy matched 24 of 36 independent cases. |
-| Matt Pocock | **PARTIAL.** Verified the design and review skills in separate sessions. The combined implementation stopped during an AWAC memory-pressure hold. |
+| Matt Pocock | **PARTIAL.** The 128K retry completed four skill calls and wired the application routes. Independent HTTP verification passed 2/4 on a fresh copy and 3/4 after adding the missing data directory. The dashboard metrics are incomplete. Review was verified in a separate session. [Component results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#combined-128k-retry) |
 | ECC | **PARTIAL.** Both skills and project memory save and recall completed. The inventory API was incomplete and all three independent behavior checks failed. |
 | UML Viewer | **PASS for offline visualization.** OpenCode invoked the real viewer and reported the four displayed dependency edges. No quality metrics were available in the fixture. |
 

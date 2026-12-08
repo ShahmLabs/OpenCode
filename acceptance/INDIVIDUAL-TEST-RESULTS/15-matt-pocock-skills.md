@@ -27,3 +27,11 @@ Session `ses_da9c28ddeffehxLNLWWNjucPFH` exited after 196.76 seconds. Evidence i
 | `code-review` | Loaded successfully. A source-only review found the reservation regression in the supplied patch and separated specification and standards findings. The skill's parallel reviewer phase was unavailable in the sequential profile. Session `ses_da9b9d399ffeJ2gn6vw65n8mmL`, trace `test24-20261208-152928`. |
 
 The application workflow remains **PARTIAL**. The design and review invocations are verified independently of the interrupted implementation attempt.
+
+## Combined 128K retry
+
+**PARTIAL.** The agent completed `matt-pocock`, `domain-modeling`, `codebase-design` and `to-spec`, then wired task and reservation routes into the server and updated the dashboard. The trace captured no clarification exchange or `code-review` call. The session timed out after 332.19 seconds. The seven original tests passed. Both added test files failed to load because `@stdlib/testing` was unavailable.
+
+The [independent HTTP checks](../verification/matt-pocock-http.test.mjs) ran on writable copies in network-disabled containers. The fresh copy passed **2/4**. It rejected blank titles, applied concurrent reservation retries once, and kept stock unchanged after rejecting an oversized request. Valid task creation returned HTTP 400 on first launch. Creating the missing `data` directory in a second copy yielded **3/4**, including creation, listing, completion and persistence across a process restart. The dashboard route loaded, but `/metrics` omitted storage and service status in both copies. Accessibility was unverified.
+
+Evidence is in `EXECUTION-TRACES/test15-20261208-161358`, including `evaluator-http-fresh.tap` and `evaluator-http-data-directory.tap`. The pinned 128K runner was present at launch. The GPU memory drop near the end and the absence of the 27B in the post-run residency check leave run continuity unverified.
