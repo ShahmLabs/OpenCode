@@ -17,3 +17,7 @@ The installed Agent Scan ran `inspect` against a copy of the synthetic configura
 ## Live local MCP inspection
 
 The installed `inspect` command connected to a synthetic loopback-only MCP server after consent for that endpoint. The server observed `initialize`, `notifications/initialized` and `tools/list`. The scanner returned `fixture_status` in its JSON and exited 0. It used an empty OAuth token file, a private state file and a disabled loopback analysis destination. The result verifies live local discovery and inspection. Cloud analysis and a model-driven invocation were outside this check. Evidence is in `EXECUTION-TRACES/agent-scan-local-20261208-213205`.
+
+## OpenCode local inspection
+
+**PASS for local inspection.** A focused 128K OpenCode session invoked the installed scanner through one approved command. The native process exited 0 and discovered `fixture_status` on the synthetic loopback server. OpenCode reported the successful exit and discovery. The command used an empty token file and a loopback analysis address. The test exercised discovery without cloud analysis. Evidence is in `EXECUTION-TRACES/test03-20261208-214253` and the private `agent-scan-local-fixture` directory.
