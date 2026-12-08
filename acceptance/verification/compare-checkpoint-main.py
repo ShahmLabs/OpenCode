@@ -22,6 +22,7 @@ SHARDS = {0: (2, 4_842_451_936), 31: (6, 4_911_753_512), 63: (11, 4_911_732_744)
 PROJECTIONS = {'ffn_gate': 'gate_proj', 'ffn_up': 'up_proj', 'ffn_down': 'down_proj'}
 IQ4_VALUES = (-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113)
 IQ4_BLOCK = struct.Struct('<eH4s128s')
+Q5_BLOCK = struct.Struct('<ee12s32s128s')
 Q6_BLOCK = struct.Struct('<128s64s16be')
 
 
@@ -40,6 +41,23 @@ def cosine(left, right):
     return math.sumprod(left, right) / (math.hypot(*left) * math.hypot(*right))
 
 
+def dequantize_q5(raw):
+    for factor, minimum, packed_scales, high, low in Q5_BLOCK.iter_unpack(raw):
+        for group in range(8):
+            if group < 4:
+                scale = packed_scales[group] & 63
+                floor = packed_scales[group + 4] & 63
+            else:
+                packed = packed_scales[group + 4]
+                scale = (packed & 15) | ((packed_scales[group - 4] >> 6) << 4)
+                floor = (packed >> 4) | ((packed_scales[group] >> 6) << 4)
+            start = 32 * (group // 2)
+            shift = 4 * (group % 2)
+            for index in range(32):
+                code = ((low[start + index] >> shift) & 15) + (((high[index] >> group) & 1) << 4)
+                yield factor * scale * code - minimum * floor
+
+
 def dequantize_q6(raw):
     for low, high, *scales_and_factor in Q6_BLOCK.iter_unpack(raw):
         factor = scales_and_factor[-1]
@@ -55,9 +73,10 @@ def dequantize_q6(raw):
 
 def compare_rows(gguf, name, file, total, header, source_name, rows_to_check):
     (columns, rows), kind, offset = gguf[name]
-    if columns % 256 or kind not in (14, 23):
+    decoders = {13: (Q5_BLOCK, dequantize_q5), 14: (Q6_BLOCK, dequantize_q6), 23: (IQ4_BLOCK, dequantize)}
+    if columns % 256 or kind not in decoders:
         raise ValueError(f'Unexpected GGUF quantization or row width for {name}')
-    block, decoder = (IQ4_BLOCK, dequantize) if kind == 23 else (Q6_BLOCK, dequantize_q6)
+    block, decoder = decoders[kind]
     row_bytes = columns // 256 * block.size
     samples = []
     for row in rows_to_check:
@@ -97,13 +116,32 @@ def compare_vocabulary(gguf):
     return results
 
 
+def compare_attention(gguf):
+    projections = {'attn_q': 'q_proj', 'attn_k': 'k_proj', 'attn_v': 'v_proj', 'attn_output': 'o_proj'}
+    results = []
+    for shard, size, layers in ((6, 4_911_753_512, (3, 31)), (11, 4_911_732_744, (63,))):
+        file = f'model-{shard:05d}-of-00012.safetensors'
+        header = safetensors_header(file, size)
+        for layer in layers:
+            for target, source in projections.items():
+                name = f'blk.{layer}.{target}.weight'
+                source_name = f'model.language_model.layers.{layer}.self_attn.{source}.weight'
+                rows = gguf[name][0][1]
+                results.append(compare_rows(gguf, name, file, size, header, source_name, (0, rows // 2)))
+    return results
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--vocabulary', action='store_true', help='Sample token embeddings and the output projection')
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--vocabulary', action='store_true', help='Sample token embeddings and the output projection')
+    selection.add_argument('--attention', action='store_true', help='Sample full-attention projections in blocks 3, 31 and 63')
     args = parser.parse_args()
     tensors = read_gguf_header(fetch_range(ARCHIVE, 0, WEIGHTS_START, ARCHIVE_BYTES), read_tensors=True)
     if args.vocabulary:
         results = compare_vocabulary(tensors)
+    elif args.attention:
+        results = compare_attention(tensors)
     else:
         results = []
         for layer, (shard, size) in SHARDS.items():
