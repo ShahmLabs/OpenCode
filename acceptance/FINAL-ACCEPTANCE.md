@@ -1,6 +1,6 @@
 # Final acceptance
 
-**Deployment acceptance is incomplete.** Across the verified follow-ups, 11 components passed within the scopes below, five remain partial, one failed and three are blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
+**Deployment acceptance is incomplete.** Across the verified follow-ups, 12 components passed within the scopes below, five remain partial, one failed and two are blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
 
 | Gate | Current state |
 | --- | --- |
@@ -35,7 +35,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 14 | Mutator | PASS | The agent improved from 9/21 to 19/21 mutant kills. All 31 tests passed independently. [Result](BENCHMARK-COMPARISON.md#quality-parser-follow-up) |
 | 15 | Matt Pocock Skills | PARTIAL | The latest 128K run finished and clarified three choices through ACP. It loaded four skills, passed 7/7 original tests and independently demonstrated persistence and reservation replay. It skipped `to-spec`, accepted blank tasks and negative stock additions, and lacked live dashboard metrics. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#128k-clarification-and-completion-retry) |
 | 16 | UML Viewer | PASS | The 128K run rendered all four fixture edges, reloaded a regenerated view and displayed Crapper measurements for three functions. Grok remains unverified. [Result](INDIVIDUAL-TEST-RESULTS/16-uml-viewer.md#128k-rerun-with-measured-quality-metrics) |
-| 17 | ECC | PARTIAL | Both skills and project memory ran. The strongest HTTP patch passed all six independent route checks and failed all three direct module checks. The latest 128K retry regressed login and timed out. The evaluator now detects copied redaction placeholders and permits the exact quoted project search. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#128k-direct-module-and-login-retry) |
+| 17 | ECC | PARTIAL | The 128K run finished, recalled the saved project decision, and passed the original, public and independent contract checks. A direct boundary check showed that an overlapping retry can report success while the original reservation fails for insufficient stock. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#completed-128k-rerun-after-the-harness-fixes) |
 | 18 | Impeccable | PASS | Independent browser checks verified two viewport widths, accessible filter naming and alert dismissal. Contrast and screen-reader behavior remain unverified. [Result](INDIVIDUAL-TEST-RESULTS/18-impeccable.md#headless-browser-follow-up) |
 | 19 | Heydamir Unslop | PASS | The 128K candidate used the named skill, preserved the README facts and changed only the README. It completed with zero session or worktree calls. [Results](INDIVIDUAL-TEST-RESULTS/19-heydamir-unslop.md#128k-candidate-with-tool-filter) |
 | 20 | Windows-MCP | BLOCKED | The running OpenCode service reconnected after Windows-MCP was given the installed offline Python directories. Existing tool exclusions remain in place. Notepad interaction still awaits the Sandbox reboot. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#windows-mcp-catalog-follow-up) |
