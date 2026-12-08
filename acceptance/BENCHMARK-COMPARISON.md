@@ -84,6 +84,8 @@ These runs showed the agent the same command forms permitted in its case. The la
 | 04 OSV Scanner | PARTIAL | The offline scan ran in both table and JSON formats. The evaluator's reference matched 29 advisory records across three packages. The summary associated Axios advisory `GHSA-pjwm-pj3p-43mv` with `0.33.0`; the scanner's row listed `0.32.0`. `test04-20261208-103823` |
 | 06 Kali WSL | PASS | The defensive skill, WSL distribution listing, guest kernel and release checks, and inventory of `nmap`, `curl`, `python3` and `git` all ran. No lab endpoint result was claimed. `test06-20261208-103933` |
 
+A fresh OSV Scanner rerun paired the approved commands with guidance to check each cited advisory against its own row. Both offline scans completed. The evaluator matched all 29 advisory IDs to the pinned reference and verified all seven cited rows, including their fixed versions. The rerun passed at 64K after AWAC recovered. Its minimum sampled available RAM was 3,570 MiB. `test04-20261208-132943`.
+
 ## Workspace verification follow-up
 
 The fixed offline test command was added to the same candidate and completion-guidance profile. In both reruns, the agent received a zero-test result, wrote tests, called the verifier again and obtained a passing result. The independent evaluator was run separately. These were regression reruns of known prompts.

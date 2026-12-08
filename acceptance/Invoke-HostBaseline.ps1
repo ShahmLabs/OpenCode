@@ -168,6 +168,12 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
             @($AllowedShell | ForEach-Object { "- $_" })
+        if ($Test -eq '04') {
+            $helpText += @(
+                '', 'For each advisory you cite, verify its fixed version against the same advisory row in the scanner output.',
+                'Report a missing fixed version as unavailable in the scan. Keep the installed, fixed, and suggested upgrade versions distinct.'
+            )
+        }
         if ($Test -eq '08') {
             $helpText += @(
                 '', 'Apply the supplied patch in the disposable repository. Use OCR delegate preview and rule for the changed file.',
