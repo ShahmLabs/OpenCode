@@ -231,6 +231,9 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
                 'Read the supplied patch or use the approved git diff command to complete the review yourself.'
             )
         }
+        if ($Candidate -and $Test -eq '10' -and $WorkspaceVerification) {
+            $helpText += 'Keep the existing login handler and exported server entry point. Make targeted edits around masked tool output. In the writable verifier, check authenticated task creation and persistence across a restart, and connect the existing UI to the task routes.'
+        }
         if ($Test -eq '12' -and $ReservationContract) {
             $helpText += @(
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
@@ -387,8 +390,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'shipping'
-    } elseif ($Candidate -and $WorkspaceVerification -and $Test -eq '15') {
-        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'matt-pocock'
+    } elseif ($Candidate -and $WorkspaceVerification -and $Test -in @('10','15')) {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'redaction-check'
     } else {
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_CONTRACT')
     }

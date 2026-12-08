@@ -21,7 +21,7 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Workspace verification is already running.' }
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
-    if (-not $InventoryMutationWorker -and $contractName -eq 'matt-pocock') {
+    if (-not $InventoryMutationWorker -and $contractName -eq 'redaction-check') {
         $source = Get-ChildItem -Path 'src', 'tests' -Recurse -File -Include '*.js','*.mjs','*.cjs','*.ts'
         $markers = $source | Select-String -SimpleMatch -Pattern '[REDACTED]' -List
         if ($markers) {

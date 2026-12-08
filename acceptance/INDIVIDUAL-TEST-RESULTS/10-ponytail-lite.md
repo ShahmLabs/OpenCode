@@ -1,5 +1,11 @@
 # 10 Ponytail Lite
 
+## 128K retry with login-preservation guidance
+
+**FAIL for this candidate.** The agent loaded Ponytail, added task routes and wired task controls into the UI. It copied a redaction marker into `src/server.js`, and the existing login returned HTTP 400. The workspace replay passed 7/11. Both independent HTTP checks failed at login, so they could not verify task persistence in this patch. The session timed out after 199.54 seconds without a provider error.
+
+The Ponytail verifier now uses the same redaction-marker check as the Matt Pocock candidate. It reported the masked source line in the saved failing patch and stopped before running tests. The earlier 64K candidate still passed all seven workspace tests. Evidence is in `EXECUTION-TRACES/test10-20261208-220216`, including `evaluator-task-http.tap` and `evaluator-redaction-gate.tap`. Ponytail remains PARTIAL based on the earlier working authenticated API.
+
 ## 128K retry after the AWAC cache change
 
 **FAIL for this candidate.** OpenCode loaded Ponytail and wrote a task storage module and HTTP handlers. The module created and completed a task and loaded it into a fresh instance when given a writable path. The full suite passed 13/14 tests on a writable offline copy. The original login test now returned HTTP 400. A separate live HTTP request with a valid title also returned HTTP 400 and produced no task or data file. Both routes use a local `body` binding that shadows the request parser. The served UI matched the pristine fixture and had no task form.
