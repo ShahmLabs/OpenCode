@@ -10,6 +10,13 @@ Production baseline settings remain in place. The following are experiment speci
 
 The production Hyper-V role is enabled, but `Get-VM` returned access denied under the current token. The user waived the guest requirement for host-safe cases. The [host runner](Invoke-HostBaseline.ps1) uses a private server, database and workspace, disables desktop MCP and Code Mode, restricts external paths and allows only reviewed shell command strings. These are tool controls rather than an OS-level access boundary. The first runs exposed an important limitation of exact allowlists: equivalent command forms can be rejected, and the headless client cannot request approval interactively.
 
+## AWAC MCP tool plan
+
+- Add optional waiting to `awac_set_27b` and a read-only `awac_wait_for_state` for a transition by ID. A waiting call returns when the requested state is verified, the transition fails or rolls back, or the timeout expires. A successful load confirms the pinned digest and requested 64K or 128K context through Ollama. A timeout returns the last stage and transition ID so the caller can resume waiting without sending another load or unload.
+- Extend status with the last handoff result, failure stage and rollback destination. Include live RAM and VRAM headroom, the recovery hold, active inference and HEVC tickets so the caller can diagnose why a change is blocked. Keep these checks read-only.
+- Add a read-only context check that reports the AWAC target, the Ollama resident context and the limit OpenCode exposes for the same model. Return a mismatch with all three observed values. This check does not initiate a model handoff or refresh a profile.
+- Verify a successful 64K or 128K load, an unload, a failed load that restores the previous runner, and a timeout followed by a completed wait using the same transition ID. Exercise the comparison against both OpenCode context limits.
+
 ## Verified evaluator candidates
 
 - Fallow's raw JSON parsed correctly. Guardian 0.19.0 string sanitization replaced numeric `token_count` values with an unquoted marker and made the JSON invalid. Guardian's structured sanitizer preserved the numeric fields and redacted a synthetic token in the same object. The [reproducer](verification/guardian-json.mjs) verifies both properties. A live integration still needs a defined structured-output boundary and a comparable guarded session.
