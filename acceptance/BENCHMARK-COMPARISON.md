@@ -138,7 +138,9 @@ The added guidance produced no observed accuracy gain on these fixtures. Both va
 
 ## Guardian and Fallow JSON
 
-In two earlier guarded sessions, `fallow dupes --format json --quiet` returned malformed JSON because Guardian replaced the numeric token count with an unquoted marker. The same command in the isolated Guardian candidate returned valid JSON with the raw reference count of 135. Direct regression checks verified secret redaction for JSON objects, arrays and plain text. Fallow's combined report still appends gate warnings to the shell output, which leaves it outside the complete-JSON branch. `test07-20261208-003738`, `test07-20261208-095442`, and `test07-20261208-124005`.
+In two earlier guarded sessions, `fallow dupes --format json --quiet` returned malformed JSON because Guardian replaced the numeric token count with an unquoted marker. The same command in the isolated Guardian candidate returned valid JSON with the raw reference count of 135. Direct regression checks verified secret redaction for JSON objects, arrays and plain text. `test07-20261208-003738`, `test07-20261208-095442`, and `test07-20261208-124005`.
+
+Fallow writes its combined report to stdout and gate warnings to stderr. The ordinary shell result merges both. The fixed combined-report command delivered one valid JSON result through Guardian containing the report, the original gate warning, and exit code 0. The evaluator matched the count of 135 and the warning against the native streams. OpenCode reported four unused files, one duplication group, and zero unused exports. Its final response reported the successful exit but omitted the warning about failed gates. `test07-20261208-124350`.
 
 ## Quality parser follow-up
 

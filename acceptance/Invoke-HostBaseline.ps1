@@ -125,6 +125,14 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
             'The report lists survived mutants. After strengthening the tests, run it again to verify the change.'
         )
     }
+    if ($GuardianStructuredOutput) {
+        $fallowCommand = 'node "' + (Join-Path $PSScriptRoot 'Invoke-FallowReport.mjs') + '"'
+        $AllowedShell += $fallowCommand
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'Use this fixed Fallow command for combined JSON analysis:', $fallowCommand,
+            'The JSON result contains the Fallow report, diagnostics, and native exit code.'
+        )
+    }
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
             @($AllowedShell | ForEach-Object { "- $_" })
@@ -238,7 +246,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
         $start.Environment['TREE_SITTER_LANGUAGE_PACK_CACHE_DIR'] = $grammars
     }
-    if ($WorkspaceVerification -or $WorkspaceMutation) {
+    if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
     foreach ($argument in $arguments) {
