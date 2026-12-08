@@ -6,6 +6,8 @@
 
 The session timed out after 210.79 seconds with 7,065 output tokens and no recorded provider errors. Available physical RAM fell to 690 MiB. The pinned 128K runner remained loaded at the same residency epoch. This attempt leaves the overall Ponytail verdict **PARTIAL**, based on the prior candidate's working authenticated API and persistent storage. Evidence is in `EXECUTION-TRACES/test10-20261208-183913`.
 
+The candidate's workspace verifier now runs Ponytail's file-writing tests on a disposable writable copy in the offline container. Through the same verifier entry point, the saved 128K patch moved from 10/14 on the read-only mount to 13/14 on the scratch copy. The persistent task tests passed and the login regression still failed. The earlier 64K candidate passed 7/7 with the new mode. The saved workspace's file hashes were identical before and after verification. Evidence is in the three `evaluator-verifier-*.tap` files for the 128K run.
+
 ## Matched 64K candidate after the memory audit
 
 **PARTIAL.** OpenCode loaded `ponytail` and implemented task creation, listing and completion. The seven original tests passed. A separate Node test in an offline container copied only the task module into scratch storage, created a task, listed and completed it from fresh processes, and verified that invalid titles, priorities and IDs did not change persisted state. This verifies the storage module. AWAC stopped the provider before OpenCode finished its response. The session returned exit 1 after 255.4 seconds, reported 5,983 output tokens, and sampled 1,013 MiB minimum available physical memory. API behavior and the changed UI were outside this independent check.

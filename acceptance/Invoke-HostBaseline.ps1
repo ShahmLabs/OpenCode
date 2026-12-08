@@ -347,6 +347,11 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser -or ($Candidate -and $Test -eq '16')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
+    if ($Candidate -and $WorkspaceVerification -and $Test -eq '10') {
+        $start.Environment['OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY'] = '1'
+    } else {
+        [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY')
+    }
     if ($ReservationContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = if ($Test -eq '12') { 'reservation-idempotency' } else { 'reservation' }
     } elseif ($TimeWindowsContract) {

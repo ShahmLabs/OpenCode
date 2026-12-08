@@ -26,7 +26,11 @@ try {
         '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','512m','--cpus','1',
         '--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=16m',
         '--mount',"type=bind,source=$workspace,target=/lab,readonly",'--workdir','/lab')
-    $output = docker.exe @container $image timeout -k 2 25 node --test --test-reporter=tap @testFiles | Select-Object -Last 60
+    $testCommand = @('node', '--test', '--test-reporter=tap') + $testFiles
+    if (-not $InventoryMutationWorker -and $env:OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY -eq '1') {
+        $testCommand = @('sh', '-c', 'cp -R /lab /tmp/workspace && cd /tmp/workspace && exec "$@"', 'workspace-verifier') + $testCommand
+    }
+    $output = docker.exe @container $image timeout -k 2 25 @testCommand | Select-Object -Last 60
     $result = $LASTEXITCODE
     $output | Write-Output
     if ($result -ne 0) {
