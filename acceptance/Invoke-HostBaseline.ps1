@@ -106,7 +106,11 @@ try {
     if ($useAcp) {
         $arguments = @("$PSScriptRoot/Invoke-AcpFixture.mjs", $exe, $workspace, $profile.model, $message)
     }
-    $command = if ($useAcp) { (Get-Command node.exe -CommandType Application).Source } else { $exe }
+    $command = if ($useAcp) {
+        Get-Command node.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source
+    } else {
+        $exe
+    }
     $start = [Diagnostics.ProcessStartInfo]::new($command)
     $start.WorkingDirectory = $workspace
     $start.UseShellExecute = $false
