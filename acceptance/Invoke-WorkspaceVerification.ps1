@@ -38,7 +38,7 @@ try {
         exit 2
     }
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
-    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','time-windows')) {
+    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','time-windows','shipping')) {
         $contract = Join-Path $PSScriptRoot "verification/$contractName-contract.test.mjs"
         $checks = docker.exe @container --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
             $image timeout -k 2 25 node --test --test-reporter=tap /contract.test.mjs

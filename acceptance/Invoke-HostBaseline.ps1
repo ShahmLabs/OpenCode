@@ -26,6 +26,8 @@ param(
 
     [switch] $TimeWindowsContract,
 
+    [switch] $ShippingContract,
+
     [switch] $MatchRunnerContext,
 
     [switch] $QualityParserOverlay,
@@ -51,6 +53,9 @@ if ($ReservationContract -and ($Test -notin @('11','12','17') -or -not $Candidat
 }
 if ($TimeWindowsContract -and ($Test -ne '25' -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The time-windows contract is scoped to the test 25 candidate with workspace verification.'
+}
+if ($ShippingContract -and ($Test -ne '13' -or -not $Candidate -or -not $WorkspaceVerification)) {
+    throw 'The shipping contract is scoped to the test 13 candidate with workspace verification.'
 }
 if ($QualityParserOverlay -and $Test -notin @('12','13','14')) {
     throw 'The quality parser overlay is scoped to UB-mode, Crapper and Mutator.'
@@ -335,6 +340,8 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'reservation'
     } elseif ($TimeWindowsContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
+    } elseif ($ShippingContract) {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'shipping'
     } else {
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_CONTRACT')
     }
@@ -402,6 +409,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         workspaceVerification = $WorkspaceVerification.IsPresent
         reservationContract = $ReservationContract.IsPresent
         timeWindowsContract = $TimeWindowsContract.IsPresent
+        shippingContract = $ShippingContract.IsPresent
         matchRunnerContext = $MatchRunnerContext.IsPresent
         qualityParserOverlay = $QualityParserOverlay.IsPresent
         workspaceMutation = $WorkspaceMutation.IsPresent

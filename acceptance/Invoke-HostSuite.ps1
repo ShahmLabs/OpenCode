@@ -11,6 +11,7 @@ param(
     [switch] $WorkspaceVerification,
     [switch] $ReservationContract,
     [switch] $TimeWindowsContract,
+    [switch] $ShippingContract,
     [switch] $MatchRunnerContext,
     [switch] $QualityParserOverlay,
     [switch] $WorkspaceMutation,
@@ -61,6 +62,7 @@ try {
             WorkspaceVerification = $WorkspaceVerification
             ReservationContract = $ReservationContract
             TimeWindowsContract = $TimeWindowsContract
+            ShippingContract = $ShippingContract
             MatchRunnerContext = $MatchRunnerContext
             QualityParserOverlay = $QualityParserOverlay
             WorkspaceMutation = $WorkspaceMutation
@@ -161,6 +163,7 @@ try {
             workspaceVerification = $run.workspaceVerification
             reservationContract = $run.reservationContract
             timeWindowsContract = $run.timeWindowsContract
+            shippingContract = $run.shippingContract
             matchRunnerContext = $run.matchRunnerContext
             qualityParserOverlay = $run.qualityParserOverlay
             workspaceMutation = $run.workspaceMutation
