@@ -5,6 +5,7 @@ param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
     [int] $TimeoutSeconds = 240,
     [int] $WaitForRunnerSeconds = 0,
+    [switch] $Resume,
     [switch] $Candidate,
     [switch] $CompletionGuidance,
     [switch] $EditRecoveryGuidance,
@@ -23,13 +24,32 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
+$progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
 $runScript = Join-Path $PSScriptRoot 'Invoke-HostBaseline.ps1'
+$base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
+$profileDigest = (Get-FileHash -LiteralPath "$base/config/opencode/opencode.json").Hash
+$cli = Get-Item -LiteralPath "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
+$promptDigest = (Get-FileHash -LiteralPath $PromptFile).Hash
+$fixtureDigest = (Get-FileHash -LiteralPath "$EvidenceRoot/pristine-sha256.csv").Hash
+$revision = git -C $PSScriptRoot rev-parse HEAD
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify the evaluation harness revision.' }
+$harnessChanges = git -C $PSScriptRoot diff --no-ext-diff HEAD -- .
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify local harness changes.' }
 $lock = [Threading.Mutex]::new($false, 'Local\OpenCodeAcceptanceSuite')
 $ownsLock = $false
 try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'An acceptance queue is already running.' }
+    $checkpoints = @{ }
+    if ($Resume -and (Test-Path -LiteralPath $progress)) {
+        foreach ($line in Get-Content -LiteralPath $progress) {
+            try { $event = $line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
+            if ($event.stage -eq 'captured' -and $event.checkpoint -and $event.complete) {
+                $checkpoints[$event.checkpoint] = $event.trace
+            }
+        }
+    }
     foreach ($test in $Tests) {
         if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25')) {
             throw "Test $test has no reviewed queue configuration."
@@ -42,7 +62,7 @@ try {
             if ($ready) { break }
             if (-not $waiting) {
                 @{ test = $test; stage = 'waiting-for-runner'; utc = [DateTime]::UtcNow.ToString('o') } |
-                    ConvertTo-Json -Compress | Add-Content -LiteralPath "$EvidenceRoot/host-suite-progress.jsonl"
+                    ConvertTo-Json -Compress | Add-Content -LiteralPath $progress
                 $waiting = $true
             }
             if ([DateTime]::UtcNow -ge $deadline) {
@@ -71,6 +91,24 @@ try {
             GuardianStructuredOutput = $GuardianStructuredOutput
             ImpeccableBrowser = $ImpeccableBrowser
             EccProjectMemory = $EccProjectMemory
+        }
+        $options = [ordered]@{}
+        foreach ($key in ($argsForRun.Keys | Sort-Object)) {
+            $options[$key] = $argsForRun[$key]
+        }
+        $fingerprint = [ordered]@{
+            prompt = $promptDigest; fixture = $fixtureDigest; profile = $profileDigest
+            executableSize = $cli.Length; executableModified = $cli.LastWriteTimeUtc.Ticks
+            revision = $revision; localChanges = $harnessChanges
+            model = $ready.digest; context = $ready.context_length; options = $options
+        } | ConvertTo-Json -Depth 5 -Compress
+        $checkpoint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($fingerprint)))
+        $priorTrace = $checkpoints[$checkpoint]
+        if ($priorTrace -match "^EXECUTION-TRACES/test$test-\d{8}-\d{6}$" -and
+            (Test-Path -LiteralPath "$EvidenceRoot/$priorTrace/evaluation-metadata.json") -and
+            (Test-Path -LiteralPath "$EvidenceRoot/$priorTrace/run.stdout.jsonl")) {
+            Write-Output "Test $test already captured in $priorTrace"
+            continue
         }
         if ($test -eq '13' -or ($test -eq '16' -and $Candidate -and $QualityParserOverlay)) {
             $coverage = Join-Path $traces 'pristine-node-coverage.lcov'
@@ -105,7 +143,7 @@ try {
         }
         $start = [DateTime]::UtcNow
         @{ test = $test; stage = 'running'; utc = $start.ToString('o') } | ConvertTo-Json -Compress |
-            Add-Content -LiteralPath "$EvidenceRoot/host-suite-progress.jsonl"
+            Add-Content -LiteralPath $progress
         & $runScript @argsForRun
         $trace = Get-ChildItem -LiteralPath $traces -Directory -Filter "test$test-*" |
             Where-Object { $_.CreationTimeUtc -ge $start.AddSeconds(-1) } |
@@ -225,8 +263,11 @@ try {
             }
         }
         $findings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$directory/evaluation-metadata.json"
-        @{ test = $test; stage = 'captured'; utc = [DateTime]::UtcNow.ToString('o'); trace = $findings.trace; session = $findings.session; timedOut = $findings.timedOut } |
-            ConvertTo-Json -Compress | Add-Content -LiteralPath "$EvidenceRoot/host-suite-progress.jsonl"
+        @{
+            test = $test; stage = 'captured'; utc = [DateTime]::UtcNow.ToString('o'); trace = $findings.trace
+            session = $findings.session; timedOut = $findings.timedOut; checkpoint = $checkpoint
+            complete = $run.exitCode -eq 0 -and -not $run.timedOut -and -not $findings.providerErrors.Count -and $run.context -eq $ready.context_length
+        } | ConvertTo-Json -Compress | Add-Content -LiteralPath $progress
         Write-Output "Test $test captured in $($trace.Name)"
     }
 } finally {
