@@ -24,6 +24,8 @@ param(
 
     [switch] $ReservationContract,
 
+    [switch] $TimeWindowsContract,
+
     [switch] $MatchRunnerContext,
 
     [switch] $QualityParserOverlay,
@@ -46,6 +48,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($ReservationContract -and ($Test -ne '11' -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The reservation contract is scoped to the test 11 candidate with workspace verification.'
+}
+if ($TimeWindowsContract -and ($Test -ne '25' -or -not $Candidate -or -not $WorkspaceVerification)) {
+    throw 'The time-windows contract is scoped to the test 25 candidate with workspace verification.'
 }
 if ($QualityParserOverlay -and $Test -notin @('13','14')) {
     throw 'The quality parser overlay is scoped to Crapper and Mutator.'
@@ -86,10 +91,14 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Another host baseline is running.' }
     New-Item -ItemType Directory -Path $run, $trace | Out-Null
-    if ($Test -in @('21','22')) {
-        $module = if ($Test -eq '21') { 'rollup.mjs' } else { 'job-queue.mjs' }
+    if ($Test -in @('21','22','25')) {
+        $files = switch ($Test) {
+            '21' { 'rollup.mjs' }
+            '22' { 'job-queue.mjs' }
+            '25' { 'time-windows.mjs'; 'time-windows.test.mjs' }
+        }
         $workspace = (New-Item -ItemType Directory -Path "$run/workspace").FullName
-        Copy-Item -LiteralPath "$PSScriptRoot/held-out/$module" -Destination $workspace
+        Copy-Item -LiteralPath @($files | ForEach-Object { "$PSScriptRoot/held-out/$_" }) -Destination $workspace
     } else {
         $workspace = & "$PSScriptRoot/Restore-Fixture.ps1" -Destination "$run/workspace" -EvidenceRoot $EvidenceRoot
     }
@@ -316,9 +325,11 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
     if ($ReservationContract) {
-        $start.Environment['OPENCODE_ACCEPTANCE_RESERVATION_CONTRACT'] = '1'
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'reservation'
+    } elseif ($TimeWindowsContract) {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } else {
-        [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_RESERVATION_CONTRACT')
+        [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_CONTRACT')
     }
     if ($EccProjectMemory) {
         $start.Environment['ECC_MEMORY_PROJECT_ROOT'] = "$run/ecc-memory"
@@ -374,6 +385,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         commandGuidance = $CommandGuidance.IsPresent
         workspaceVerification = $WorkspaceVerification.IsPresent
         reservationContract = $ReservationContract.IsPresent
+        timeWindowsContract = $TimeWindowsContract.IsPresent
         matchRunnerContext = $MatchRunnerContext.IsPresent
         qualityParserOverlay = $QualityParserOverlay.IsPresent
         workspaceMutation = $WorkspaceMutation.IsPresent

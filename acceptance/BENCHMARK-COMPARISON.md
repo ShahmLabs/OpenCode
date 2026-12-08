@@ -232,3 +232,14 @@ The sensor-rollup exercise measures input validation, normalization, aggregation
 Use the separate `held-out-rollup` evidence root with [the host baseline runner](Invoke-HostBaseline.ps1), `-Test 21`, `-AllowFixtureEdits`, and [the held-out prompt](held-out/rollup-prompt.md). Restore only the seed module into the agent workspace. The evaluator should run [the private verification checks](verification/held-out-rollup.test.mjs) against the resulting module in a network-disabled container. Set `ACCEPTANCE_ROLLUP_MODULE` to the module path inside the container. Keep the prompt, fixtures and evaluator material out of training data.
 
 Use the same immutable fixture, seeded ordering, policy, model digest and settings for matched comparisons. Record task wall time, separate prefill and decode durations, token counts, tool errors, redundant calls, claim precision, missed findings, verifier exit codes, peak RAM and VRAM and the observed context at completion. Sample resources with timestamps during each session, distinguish system and process counters, and preserve raw metrics. Keep the reported 33–40 tokens/s range as a reference and report regressions and variance using repeated short and long prompts under the same load. Hold deployment until unseen-task accuracy and policy compliance improve and performance remains acceptable.
+
+## Calendar window verification at 128K
+
+Both runs started from a fresh copy of the same held-out calendar module and one workspace smoke test. They used the same prompt, permissions, model digest and 131,072-token context. The candidate enabled three additional public checks in the offline verifier. Four independent checks ran after each session and were unavailable to both agents.
+
+| Run | Workspace smoke | Public contract during run | Independent checks | Wall time | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `test25-20261208-160611` | 1/1 | — | 3/4 | 49.71 s | 1,576 |
+| `test25-20261208-160702` | 1/1 | 3/3 | 4/4 | 52.75 s | 1,631 |
+
+The control excluded `Number.MAX_SAFE_INTEGER`, a valid endpoint. Both saved patches passed all three public checks on replay, which places the defect outside their coverage. Only the candidate loaded Ponytail. Both runs finished with zero provider errors. This pair leaves the effect of the added checks on calendar correctness inconclusive.

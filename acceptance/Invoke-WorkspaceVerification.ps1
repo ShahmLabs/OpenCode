@@ -37,14 +37,15 @@ try {
         Write-Output 'Verification found no workspace tests. Add an assertion before retrying.'
         exit 2
     }
-    if (-not $InventoryMutationWorker -and $env:OPENCODE_ACCEPTANCE_RESERVATION_CONTRACT -eq '1') {
-        $contract = Join-Path $PSScriptRoot 'verification/reservation-contract.test.mjs'
+    $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
+    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','time-windows')) {
+        $contract = Join-Path $PSScriptRoot "verification/$contractName-contract.test.mjs"
         $checks = docker.exe @container --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
             $image timeout -k 2 25 node --test --test-reporter=tap /contract.test.mjs
         $result = $LASTEXITCODE
         $checks | Write-Output
         if ($result -ne 0 -or -not ($checks -cmatch '^# tests 3$') -or -not ($checks -cmatch '^# pass 3$')) {
-            Write-Output 'Workspace verification result: reservation contract failed.'
+            Write-Output "Workspace verification result: $contractName contract failed."
             exit 3
         }
     }

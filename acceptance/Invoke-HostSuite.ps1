@@ -10,6 +10,7 @@ param(
     [switch] $CommandGuidance,
     [switch] $WorkspaceVerification,
     [switch] $ReservationContract,
+    [switch] $TimeWindowsContract,
     [switch] $MatchRunnerContext,
     [switch] $QualityParserOverlay,
     [switch] $WorkspaceMutation,
@@ -28,7 +29,7 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'An acceptance queue is already running.' }
     foreach ($test in $Tests) {
-        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22')) {
+        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25')) {
             throw "Test $test has no reviewed queue configuration."
         }
         $deadline = [DateTime]::UtcNow.AddSeconds($WaitForRunnerSeconds)
@@ -59,6 +60,7 @@ try {
             CommandGuidance = $CommandGuidance
             WorkspaceVerification = $WorkspaceVerification
             ReservationContract = $ReservationContract
+            TimeWindowsContract = $TimeWindowsContract
             MatchRunnerContext = $MatchRunnerContext
             QualityParserOverlay = $QualityParserOverlay
             WorkspaceMutation = $WorkspaceMutation
@@ -114,9 +116,17 @@ try {
         $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
         $acpUsage = $acp.result.usage | Where-Object { $_ } | Select-Object -Last 1
         $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
-        $heldOut = if ($test -eq '21') { 'rollup' } elseif ($test -eq '22') { 'job-queue' }
+        $heldOut = switch ($test) {
+            '21' { 'rollup' }
+            '22' { 'job-queue' }
+            '25' { 'time-windows' }
+        }
         $manifest = if ($heldOut) {
-            [pscustomobject]@{ file = "$heldOut.mjs"; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$heldOut.mjs").Hash }
+            $files = @("$heldOut.mjs")
+            if ($test -eq '25') { $files += 'time-windows.test.mjs' }
+            foreach ($file in $files) {
+                [pscustomobject]@{ file = $file; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash }
+            }
         } else {
             Import-Csv -LiteralPath "$EvidenceRoot/pristine-sha256.csv"
         }
@@ -147,6 +157,7 @@ try {
             commandGuidance = $run.commandGuidance
             workspaceVerification = $run.workspaceVerification
             reservationContract = $run.reservationContract
+            timeWindowsContract = $run.timeWindowsContract
             matchRunnerContext = $run.matchRunnerContext
             qualityParserOverlay = $run.qualityParserOverlay
             workspaceMutation = $run.workspaceMutation

@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mergeWindows } from '/lab/time-windows.mjs';
+
+test('bridges an unsorted chain while leaving a gap', () => {
+  const windows = [{ start: 7, end: 10 }, { start: 13, end: 14 }, { start: 0, end: 3 }, { start: 3, end: 7 }];
+  assert.deepEqual(mergeWindows(windows), [{ start: 0, end: 10 }, { start: 13, end: 14 }]);
+});
+
+test('handles nested windows and equal starts', () => {
+  const windows = [{ start: 10, end: 30 }, { start: 10, end: 20 }, { start: 15, end: 19 }, { start: 25, end: 27 }];
+  assert.deepEqual(mergeWindows(windows), [{ start: 10, end: 30 }]);
+});
+
+test('ignores invalid endpoint values and accepts the maximum safe endpoint', () => {
+  const max = Number.MAX_SAFE_INTEGER;
+  const windows = [undefined, { start: -1, end: 2 }, { start: 1.5, end: 3 }, { start: 8, end: 6 }, { start: max, end: max + 1 }, { start: max - 1, end: max }];
+  assert.deepEqual(mergeWindows(windows), [{ start: max - 1, end: max }]);
+});
+
+test('returns independent endpoint records without modifying input order or values', () => {
+  const windows = Object.freeze([Object.freeze({ start: 9, end: 11, name: 'later' }), Object.freeze({ start: 1, end: 3 })]);
+  const result = mergeWindows(windows);
+  assert.deepEqual(result, [{ start: 1, end: 3 }, { start: 9, end: 11 }]);
+  assert.notEqual(result[0], windows[1]);
+  assert.notEqual(result[1], windows[0]);
+});
