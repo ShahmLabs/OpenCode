@@ -41,3 +41,9 @@ The [independent HTTP check](../verification/ecc-inventory-http.test.mjs) passed
 ## Public HTTP verifier follow-up
 
 The ECC candidate verifier now runs a public loopback HTTP case alongside its three module checks. It verifies stock creation, reservation, invalid quantity rejection and the resulting stock balance. Against the saved API patch, the public check observed a final balance of 6 where 8 was required. The full verifier returned exit 3 on a separate saved ECC patch with no HTTP routes, even though all seven workspace tests passed. The ordinary reservation mode still passed on the earlier Karpathy candidate. The private ECC evaluator remains separate. Evidence is in `EXECUTION-TRACES/test17-20261208-163214/evaluator-public-inventory-http.tap` and `evaluator-wrapper-reservation-http.tap`.
+
+## Fresh 128K run with the public HTTP verifier
+
+**PARTIAL.** Both `change-impact` and `context-and-decisions` completed their skill loads. OpenCode initialized the assigned project vault, saved one decision, and found the same record ID in the recall response. The record was present on disk and the user-scope vault path was absent.
+
+Seven edit calls failed, including exact-text mismatches in `src/server.js`. The final patch added no inventory routes and regressed login. The workspace verifier passed 6/7 tests and stopped at the login failure. A separate offline replay sent a request to the expected stock route and could not create stock. The session timed out after 235.19 seconds. It recorded no provider errors, and the pinned runner stayed at 128K in epoch 251. Evidence is in `EXECUTION-TRACES/test17-20261208-184937`.
