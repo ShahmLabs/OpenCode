@@ -243,3 +243,9 @@ Both runs started from a fresh copy of the same held-out calendar module and one
 | `test25-20261208-160702` | 1/1 | 3/3 | 4/4 | 52.75 s | 1,631 |
 
 The control excluded `Number.MAX_SAFE_INTEGER`, a valid endpoint. Both saved patches passed all three public checks on replay, which places the defect outside their coverage. Only the candidate loaded Ponytail. Both runs finished with zero provider errors. This pair leaves the effect of the added checks on calendar correctness inconclusive.
+
+## OpenCode catalog after 64K recovery
+
+After the 128K Matt Pocock retry, AWAC reported the 27B unloaded with desired residency off. The evaluator requested the same pinned model at 64K and waited for AWAC to report it loaded on CUDA0. The HEVC drain requests stayed in place, and AWAC reported zero active HEVC tickets. The local gateway and the OpenCode catalog both exposed **65,536** tokens. OpenCode reported 65,536 for both context and input. `OpenCode.cmd models` initialized the catalog before `OpenCode.cmd api GET /api/model` returned the model entry.
+
+The idle recovery sample showed 6,012 MiB of available host RAM and 3,777 MiB of free device memory. These figures describe that observation. Sustained headroom under the component workload remains unmeasured at the recovered context. Private evidence is in `EXECUTION-TRACES/live-opencode-catalog-64k-recovery-20261208.json`. [Interrupted component run](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#combined-128k-retry)
