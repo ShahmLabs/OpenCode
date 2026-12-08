@@ -23,6 +23,7 @@ The production Hyper-V role is enabled, but `Get-VM` returned access denied unde
 - Crapper and Mutator shared a dependency mismatch. The installed Tree-sitter Language Pack 2.0.0 removed both top-level calls required by the tools. A pinned 1.29.0 evaluator overlay restored Crapper scoring and Mutator site discovery without changing the installed package. Full mutation execution then failed when Windows refused the worker-directory symlink with WinError 1314. Keep the compatibility change and privilege constraint separate. [Tree-sitter Language Pack 2.0 release](https://github.com/xberg-io/tree-sitter-language-pack/releases/tag/v2.0.0).
 - After AWAC refused requests under memory pressure, the runner began checking for the pinned resident digest before launching another session. Provider retries remain in the evidence and do not count as model behavior.
 - The [copy-worker evaluator](verification/mutator-copy-workers.py) exercised the installed Mutator engine on a trusted disposable copy after the parser compatibility repair. Ordinary copies replaced symlinks for that run. Mutator executed 21 mutants and recorded 9 killed and 12 surviving. The installed Windows environment remains unchanged.
+- For test 14, `-QualityParserOverlay -WorkspaceMutation` adds a fixed Mutator command to the isolated profile. It copies the inventory module and its tests outside the agent workspace and runs each test in a network-disabled container. Mutator exits with code 3 when mutants survive and prints the survivors for the next test revision.
 
 ## Local model experiments
 

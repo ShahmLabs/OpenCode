@@ -10,7 +10,8 @@ param(
     [switch] $CommandGuidance,
     [switch] $WorkspaceVerification,
     [switch] $MatchRunnerContext,
-    [switch] $QualityParserOverlay
+    [switch] $QualityParserOverlay,
+    [switch] $WorkspaceMutation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,7 @@ try {
             WorkspaceVerification = $WorkspaceVerification
             MatchRunnerContext = $MatchRunnerContext
             QualityParserOverlay = $QualityParserOverlay
+            WorkspaceMutation = $WorkspaceMutation
         }
         switch ($test) {
             '02' { $argsForRun.AllowedShell = @('echo hello', 'Write-Output hello') }
@@ -135,6 +137,7 @@ try {
             workspaceVerification = $run.workspaceVerification
             matchRunnerContext = $run.matchRunnerContext
             qualityParserOverlay = $run.qualityParserOverlay
+            workspaceMutation = $run.workspaceMutation
             profileContext = $run.profileContext
             runtimeContext = $run.context
             modelDigest = $run.digest

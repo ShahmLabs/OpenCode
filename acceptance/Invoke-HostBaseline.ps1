@@ -26,6 +26,8 @@ param(
 
     [switch] $QualityParserOverlay,
 
+    [switch] $WorkspaceMutation,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -36,6 +38,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($QualityParserOverlay -and $Test -notin @('13','14')) {
     throw 'The quality parser overlay is scoped to Crapper and Mutator.'
+}
+if ($WorkspaceMutation -and ($Test -ne '14' -or -not $QualityParserOverlay)) {
+    throw 'Workspace mutation testing is scoped to test 14 with the quality parser overlay.'
 }
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
@@ -105,6 +110,14 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
             '', 'After editing, verify your workspace tests with this fixed offline command:', $verifyCommand,
             'Use its test result in your final answer.'
+        )
+    }
+    if ($WorkspaceMutation) {
+        $mutationCommand = 'pwsh -NoProfile -File "' + (Join-Path $PSScriptRoot 'Invoke-WorkspaceMutation.ps1') + '"'
+        $AllowedShell += $mutationCommand
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'Run Mutator on the inventory tests with this fixed offline command:', $mutationCommand,
+            'The report lists survived mutants. After strengthening the tests, run it again to verify the change.'
         )
     }
     if ($CommandGuidance -and $AllowedShell.Count) {
@@ -200,7 +213,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
         $start.Environment['TREE_SITTER_LANGUAGE_PACK_CACHE_DIR'] = $grammars
     }
-    if ($WorkspaceVerification) {
+    if ($WorkspaceVerification -or $WorkspaceMutation) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
     foreach ($argument in $arguments) {
@@ -254,6 +267,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         workspaceVerification = $WorkspaceVerification.IsPresent
         matchRunnerContext = $MatchRunnerContext.IsPresent
         qualityParserOverlay = $QualityParserOverlay.IsPresent
+        workspaceMutation = $WorkspaceMutation.IsPresent
         profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
         context = $activeModel.context_length
         digest = $activeModel.digest

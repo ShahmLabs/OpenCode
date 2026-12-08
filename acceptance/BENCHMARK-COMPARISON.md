@@ -107,6 +107,9 @@ Both sessions used the pinned parser in the isolated child environment. The orig
 | --- | --- | --- |
 | 13 Crapper | PARTIAL | The agent measured shipping complexity and wrote a refactored copy before timing out. The evaluator measured baseline CRAP at 72.8 with 25% coverage, confirmed complexity fell from 12 to 5, and checked matching shipping results across 18 cases. `test13-20261208-115134/evaluator-crapper` |
 | 14 Mutator | PARTIAL | The agent scanned 21 sites and its expanded suite passed 26 tests. It produced no full mutation run. The evaluator ran all 21 mutants on both test suites with identical inventory source, copy-based workers and offline Node containers. The original suite killed 9 and the agent's expanded suite killed 16. `test14-20261208-115537/evaluator-mutation` |
+| 14 Mutator with the fixed workspace command | PASS | OpenCode ran Mutator twice, revised the tests after inspecting the survivors, and improved from 9/21 (42.9%) to 19/21 (90.5%). The inventory file had the same hash in both runs. All 31 tests passed in an independent offline rerun. The two surviving changes replaced `??` with `\|\|` in `add` and `reserve`. `test14-20261208-120658` |
+
+The fixed-command trial used a 330-second session limit to accommodate two full mutation runs, so it does not establish a speed improvement over the earlier trial.
 
 ## Deployment decision
 
@@ -123,7 +126,7 @@ The same compatible Mutator runtime, source and 21 mutation sites were used for 
 | Original inventory tests | 5 | 9 | 12 | 42.9% |
 | Original inventory tests plus boundary tests | 8 | 18 | 3 | 85.7% |
 
-The improvement measures assertion coverage. Agent invocation and its own test improvements remain open for test 14.
+This evaluator-only comparison measures assertion coverage. The quality parser follow-up above records the separate agent trial.
 
 ## Held-out coding fixture
 
