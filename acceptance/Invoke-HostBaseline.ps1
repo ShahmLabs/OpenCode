@@ -28,6 +28,8 @@ param(
 
     [switch] $WorkspaceMutation,
 
+    [switch] $GuardianStructuredOutput,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -41,6 +43,9 @@ if ($QualityParserOverlay -and $Test -notin @('13','14')) {
 }
 if ($WorkspaceMutation -and ($Test -ne '14' -or -not $QualityParserOverlay)) {
     throw 'Workspace mutation testing is scoped to test 14 with the quality parser overlay.'
+}
+if ($GuardianStructuredOutput -and $Test -ne '07') {
+    throw 'The Guardian structured output candidate is scoped to test 07.'
 }
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
@@ -133,6 +138,20 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     }
     New-Item -ItemType Junction -Path "$config/skills" -Target (Resolve-Path "$PSScriptRoot/../.opencode/skills").ProviderPath | Out-Null
     Copy-Item -LiteralPath "$base/cache/opencode/npm" -Destination $cache -Recurse
+    if ($GuardianStructuredOutput) {
+        $module = Join-Path $cache 'npm/opencode-guardian@0.19.0/1796679125202/node_modules/opencode-guardian/dist/secrets/sanitizer.js'
+        $expected = '8A46AAEF020BA317F8D9B75EA3E1DF6D7DD18BC039D95ED2479DF4448BAB937B'
+        if ((Get-FileHash -LiteralPath $module).Hash -ne $expected) {
+            throw 'The copied Guardian sanitizer digest did not match.'
+        }
+        $source = Get-Content -LiteralPath $module -Raw
+        $pattern = '(?m)^ {16}if \(objResult\.redactedCount > 0\) \{\r?\n(?<body>(?: {20}[^\r\n]*\r?\n)+) {16}\}'
+        $block = [regex]::Match($source, $pattern)
+        if (-not $block.Success) { throw 'The copied Guardian JSON branch did not match.' }
+        $body = $block.Groups['body'].Value.TrimEnd("`r", "`n") -replace '(?m)^ {4}', ''
+        $patched = $source.Substring(0, $block.Index) + $body + $source.Substring($block.Index + $block.Length)
+        [IO.File]::WriteAllText($module, $patched)
+    }
 
     $profile = Get-Content -Raw -LiteralPath "$base/config/opencode/opencode.json" | ConvertFrom-Json -AsHashtable
     if ($MatchRunnerContext) {
@@ -274,6 +293,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         matchRunnerContext = $MatchRunnerContext.IsPresent
         qualityParserOverlay = $QualityParserOverlay.IsPresent
         workspaceMutation = $WorkspaceMutation.IsPresent
+        guardianStructuredOutput = $GuardianStructuredOutput.IsPresent
         profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
         context = $activeModel.context_length
         digest = $activeModel.digest

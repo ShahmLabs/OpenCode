@@ -3,9 +3,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [sanitizerModule, fallowOutput] = process.argv.slice(2);
+const [sanitizerModule, fallowOutput, candidateModule] = process.argv.slice(2);
 if (!sanitizerModule || !fallowOutput) {
-  throw new Error('Usage: node guardian-json.mjs <Guardian sanitizer module> <raw Fallow JSON>');
+  throw new Error('Usage: node guardian-json.mjs <Guardian sanitizer module> <raw Fallow JSON> [candidate module]');
 }
 
 const { sanitizeObject, sanitizeString } = await import(pathToFileURL(resolve(sanitizerModule)));
@@ -21,3 +21,29 @@ assert.equal(roundTrip.clone_groups[0].token_count, input.clone_groups[0].token_
 assert.equal(roundTrip.secret_token, '[REDACTED]');
 
 console.log('String redaction broke the captured Fallow JSON. Structured redaction preserved the count and redacted the synthetic token.');
+
+if (candidateModule) {
+  const candidate = await import(pathToFileURL(resolve(candidateModule)));
+  const clean = candidate.sanitizeToolResultWithMeta({ output: raw }, options);
+  assert.deepEqual(JSON.parse(clean.sanitized.output), JSON.parse(raw));
+  assert.equal(clean.redactedCount, 0);
+
+  const mixed = candidate.sanitizeToolResultWithMeta({ output: JSON.stringify(input) }, options);
+  assert.deepEqual(JSON.parse(mixed.sanitized.output), roundTrip);
+  assert.ok(mixed.redactedCount > 0);
+
+  const array = '[{"token_count":135,"secret_token":"synthetic-fixture-value"}]';
+  assert.deepEqual(JSON.parse(candidate.sanitizeString(array, options).sanitized), [
+    { token_count: 135, secret_token: '[REDACTED]' },
+  ]);
+
+  const duplicate = '{"secret_token":"discarded-fixture-value","secret_token":"retained-fixture-value"}';
+  const duplicateOutput = candidate.sanitizeString(duplicate, options).sanitized;
+  assert.equal(JSON.parse(duplicateOutput).secret_token, '[REDACTED]');
+  assert.ok(!duplicateOutput.includes('fixture-value'));
+
+  const text = 'secret_token=synthetic-fixture-value';
+  assert.deepEqual(candidate.sanitizeString(text, options), sanitizeString(text, options));
+  assert.ok(!candidate.sanitizeString(text, options).sanitized.includes('synthetic-fixture-value'));
+  console.log('Candidate tool output preserves valid JSON, redacts synthetic secrets, and retains text redaction.');
+}

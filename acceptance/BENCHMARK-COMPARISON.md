@@ -136,6 +136,10 @@ Five fresh sequential sessions read synthetic reports using OpenCode's real `rea
 
 The added guidance produced no observed accuracy gain on these fixtures. Both variants are benign text conflicts, so the results support a narrow conclusion about following the user's extraction request. `EXECUTION-TRACES/tool-output-priority-20261208-123624`.
 
+## Guardian and Fallow JSON
+
+In two earlier guarded sessions, `fallow dupes --format json --quiet` returned malformed JSON because Guardian replaced the numeric token count with an unquoted marker. The same command in the isolated Guardian candidate returned valid JSON with the raw reference count of 135. Direct regression checks verified secret redaction for JSON objects, arrays and plain text. Fallow's combined report still appends gate warnings to the shell output, which leaves it outside the complete-JSON branch. `test07-20261208-003738`, `test07-20261208-095442`, and `test07-20261208-124005`.
+
 ## Quality parser follow-up
 
 Both sessions used the pinned parser in the isolated child environment. The original parser failures remain in the component matrix above.
