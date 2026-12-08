@@ -1,5 +1,11 @@
 # 10 Ponytail Lite
 
+## 128K retry after the AWAC cache change
+
+**FAIL for this candidate.** OpenCode loaded Ponytail and wrote a task storage module and HTTP handlers. The module created and completed a task and loaded it into a fresh instance when given a writable path. The full suite passed 13/14 tests on a writable offline copy. The original login test now returned HTTP 400. A separate live HTTP request with a valid title also returned HTTP 400 and produced no task or data file. Both routes use a local `body` binding that shadows the request parser. The served UI matched the pristine fixture and had no task form.
+
+The session timed out after 210.79 seconds with 7,065 output tokens and no recorded provider errors. Available physical RAM fell to 690 MiB. The pinned 128K runner remained loaded at the same residency epoch. This attempt leaves the overall Ponytail verdict **PARTIAL**, based on the prior candidate's working authenticated API and persistent storage. Evidence is in `EXECUTION-TRACES/test10-20261208-183913`.
+
 ## Matched 64K candidate after the memory audit
 
 **PARTIAL.** OpenCode loaded `ponytail` and implemented task creation, listing and completion. The seven original tests passed. A separate Node test in an offline container copied only the task module into scratch storage, created a task, listed and completed it from fresh processes, and verified that invalid titles, priorities and IDs did not change persisted state. This verifies the storage module. AWAC stopped the provider before OpenCode finished its response. The session returned exit 1 after 255.4 seconds, reported 5,983 output tokens, and sampled 1,013 MiB minimum available physical memory. API behavior and the changed UI were outside this independent check.
