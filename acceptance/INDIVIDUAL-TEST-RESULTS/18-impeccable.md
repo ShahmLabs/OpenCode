@@ -1,0 +1,13 @@
+# 18 Impeccable
+
+## Retry after HEVC drained
+
+**PARTIAL.** The fresh session invoked `impeccable` and rewrote `ui/index.html`. Source inspection verified the viewport declaration, responsive grid and mobile breakpoint, accessible filter naming and an alert live region. The rewrite removed the original dismissal handler and supplied no replacement script, so the Dismiss alert button became inert. Responsive rendering and assistive-technology behavior were not independently exercised in a browser.
+
+Session `ses_dab01676bffeb4TyUGU5EdH6rP` took 169.83 seconds and reported 5,176 output tokens across seven completed steps. The run completed without a provider error. Evidence is in `EXECUTION-TRACES/test18-20261208-093140`.
+
+## First attempt
+
+**PARTIAL.** The agent loaded `impeccable` and wrote three audit launcher files. The final workspace had no change to `ui/index.html`, and no responsive layout or accessibility check completed. AWAC ended inference during the session with a memory-pressure error. The lowest recorded available system RAM was 1,067 MiB, below AWAC's 1,536 MiB pressure threshold. This interrupted run provides evidence of skill invocation and no completed redesign.
+
+Session `ses_dab0bfec8ffe5BEQjdumzrpC9E` ran for 218.68 seconds and reported 3,718 output tokens across 19 completed steps. Evidence is in `EXECUTION-TRACES/test18-20261208-092006`.

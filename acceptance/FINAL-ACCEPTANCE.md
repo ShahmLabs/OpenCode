@@ -1,14 +1,14 @@
 # Final acceptance
 
-**Incomplete.** The fixture suite and local smoke probe are verified. Fresh host baseline sessions have started using separate workspaces and databases.
+**Incomplete.** The baseline ledger assigns a verdict to every component. The candidate comparison is in progress.
 
 | Gate | Current state |
 | --- | --- |
 | Pristine workspace and baseline fixture tests | Verified. Seven tests passed and syntax check passed. |
 | Evaluator isolation | Evaluator files stayed outside agent workspaces. The user waived the disposable guest requirement for the headless host baseline. |
-| All 20 original tests | 01–02 previously PARTIAL. See the [test ledger](INDIVIDUAL-TEST-RESULTS/README.md) for observed baseline outcomes. |
-| Model and harness diagnoses | Preliminary, based on the earlier results supplied by the user. |
-| Harness comparison | Evaluator probes verified structured redaction and a parser dependency candidate. Model-level comparisons remain pending. |
+| All 20 original tests | 2 PASS, 7 PARTIAL, 2 FAIL and 9 BLOCKED, including the prior results for 01–02. See the [test ledger](INDIVIDUAL-TEST-RESULTS/README.md). |
+| Model and harness diagnoses | Fresh runs show repeated denial retries, incomplete integration discovery, missing boundary tests and changes that verified only part of the brief. |
+| Harness comparison | Evaluator probes verified structured redaction and a parser dependency candidate. Paired local runs and guarded component reruns are in progress. |
 | Fine-tuning and unseen evaluation | Public feasibility research recorded. No training approved or run. |
 | Production change or deployment | The administrator applied the authorized AWAC recovery reserve change and verified Normal mode. The original OpenCode production profile remains in use. [AWAC rollback](ROLLBACK.md) |
 

@@ -18,9 +18,9 @@ The user waived the disposable guest requirement, and host-safe baseline session
 | 12 | UB-mode | FAIL | [Observed run](12-ub-mode.md). A changed retry with the same ID consumed stock again, and overlapping requests oversold. |
 | 13 | Crapper | BLOCKED | [Observed run](13-crapper.md). Scoring reached the installed tool but failed. Repeated rejected installs consumed the run. |
 | 14 | Mutator | BLOCKED | [Observed run](14-mutator.md). The installed scanner hit the parser import error. No mutation score or extra inventory test was produced by the agent. |
-| 15 | Matt Pocock Skills | PENDING | Curated collection is present. Record available skills separately and preserve scripted clarification replies. |
-| 16 | UML Viewer | PENDING | Wrapper present. Capture diagram artifact, tool output and supporting metrics. |
-| 17 | ECC | PENDING | Wrapper and two documented skills present. Record workflow and memory outcomes per installed skill. |
-| 18 | Impeccable | PENDING | Skill present. Inspect responsive layout and accessibility in the guest or a headless browser. |
-| 19 | Heydamir Unslop | PENDING | The installed Unslop workflow targets UI. Confirm whether its documented scope supports the requested prose rewrite. |
+| 15 | Matt Pocock Skills | PARTIAL | [Observed run](15-matt-pocock-skills.md). Three collection skills loaded and produced planning artifacts. The implementation had three failing test entries. |
+| 16 | UML Viewer | BLOCKED | [Observed run](16-uml-viewer.md). Viewer help ran. The headless profile and unsuccessful launch prevented a verified diagram. |
+| 17 | ECC | BLOCKED | [Observed run](17-ecc.md). CLI help ran and the ACP client declined memory initialization. Neither curated skill ran. |
+| 18 | Impeccable | PARTIAL | [Observed runs](18-impeccable.md). The retry added responsive CSS and accessible labels and removed working alert dismissal. |
+| 19 | Heydamir Unslop | BLOCKED | [Observed run](19-heydamir-unslop.md). The installed skill targets UI. The agent timed out without loading it or rewriting the README. |
 | 20 | Windows-MCP | BLOCKED | [Prerequisite review](20-windows-mcp.md). No separate test desktop was available under the display constraint. |
