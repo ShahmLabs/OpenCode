@@ -21,3 +21,9 @@ AWAC paused both agent runs for host memory pressure. The second run loaded `cha
 **PARTIAL overall.** The fresh session loaded both ECC skills, initialized its disposable project vault, saved a decision, and recalled the same record ID before starting the API edits. The record was present under `ecc-memory/project/decisions` and the user-scope test path was absent. This verifies the full memory sequence through OpenCode's normal ACP tool calls.
 
 AWAC paused during the API work. The artifact had no inventory HTTP routes and changed the existing reservation return type from a Boolean to an object. Six of seven workspace tests passed and all three independent inventory checks failed. `EXECUTION-TRACES/test17-20261208-132334`.
+
+## Matched 64K candidate after the memory audit
+
+**PARTIAL.** The agent loaded both ECC skills and completed project memory initialization, save and recall. The saved decision `mem_20261208_c090ade29f1048548478` was present in the assigned project vault. This time the provider completed the session, and all seven workspace tests passed. The patch still added no inventory HTTP route and failed all three independent inventory checks for invalid quantities and concurrent reservations. The PASS verdict applied only to the demonstrated memory sequence.
+
+Session `ses_da9bd77c5ffePIzbgcvG84m89U` finished in 80.70 seconds with 1,937 output tokens. Evidence is in `EXECUTION-TRACES/test17-20261208-152526`.

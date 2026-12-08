@@ -18,3 +18,9 @@ For rollback, the administrator should verify the installed and prior hashes, th
 At the operator's request, the host run added `coordinator-stop.request` and `maintenance-drain.request.json` under `D:/Docker/Automation/Media-HEVC-Worker`. The coordinator recognizes the stop request at a cycle boundary. The maintenance request guards subsequent encoding and transaction work. Existing processes can finish their current step. To release this pause after the 27B workload ends, verify that the coordinator request identifies OpenCode acceptance and that the maintenance request has transaction `opencode-acceptance-20261208-hevc-drain`. Remove those two matching requests and check the coordinator and AWAC HEVC ticket count before resuming encoding.
 
 For future experiments, capture the harness config hashes, repository commit, active runner digest, context and residency before changing anything. Use a disposable guest snapshot, per-run config and separate adapter/output paths. Restore the guest snapshot or discard the candidate and verify the original route and fixture results before repeating a baseline. Keep full raw traces private and preserve earlier results as append-only run evidence.
+
+## Windows prerequisites
+
+The Windows-MCP tool exclusion is a one-line profile change in `73897f1`. To restore the previous tool catalog, revert that change and invoke the OpenCode launcher to refresh the active profile. Verify the catalog before restoring access to `FileSystem`, which exposes a separate filesystem operation path.
+
+Windows Sandbox was enabled with restart suppressed. An administrator can roll the optional feature back using `Disable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -NoRestart`, followed by a separately authorized restart if Windows requests one.

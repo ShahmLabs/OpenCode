@@ -24,3 +24,9 @@ The user waived the disposable guest requirement, and host-safe baseline session
 | 18 | Impeccable | PARTIAL | [Observed runs](18-impeccable.md). The retry added responsive CSS and accessible labels and removed working alert dismissal. |
 | 19 | Heydamir Unslop | BLOCKED | [Observed run](19-heydamir-unslop.md). The installed skill targets UI. The agent timed out without loading it or rewriting the README. |
 | 20 | Windows-MCP | BLOCKED | [Prerequisite review](20-windows-mcp.md). No scoped test desktop was available for the headless profile. |
+
+## Cloudflare source-only candidate
+
+**PARTIAL.** The local `security-audit` skill matched Cloudflare's upstream main file. OpenCode loaded it successfully and completed a focused source-only review using ten reads and no execution or delegation. It independently identified two authorization flaws. It noticed the absent session expiry and login throttling but put them under deployment considerations, and it missed the account-dependent authentication path. The prior four-of-six user-reported result remains a separate baseline. This run confirms the named skill invocation and leaves the complete audit unverified.
+
+Session `ses_da9bc4214ffeyi105Um59Ulwk0` finished in 77.05 seconds with 2,341 output tokens. Evidence is in `EXECUTION-TRACES/test01-20261208-152648`.

@@ -9,3 +9,7 @@
 Host run used a fresh standalone server, session database and disposable workspace, with external directories, desktop MCP, edits and web tools restricted. These profile differences were introduced for headless host evaluation after the user waived the Windows guest requirement.
 
 Session `ses_dacf051f4ffe5O7E1S7yLtace4`. Private evidence is in `EXECUTION-TRACES/test03-host` under the evaluation root.
+
+## Offline evaluator follow-up
+
+The installed Agent Scan ran `inspect` against a copy of the synthetic configuration with its remote entry disabled and its address changed to loopback. The inspection returned JSON with no active servers, no skills and no inspection error. Verification was pointed to a closed loopback endpoint, and the evaluator supplied no credentials or control server. This confirms offline configuration parsing. The original model result remains unchanged, and the user directed that connected verification stay offline. Private evidence is in `EXECUTION-TRACES/agent-scan-offline-20261208-151536`.

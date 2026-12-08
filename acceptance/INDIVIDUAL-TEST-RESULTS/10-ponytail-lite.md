@@ -1,5 +1,11 @@
 # 10 Ponytail Lite
 
+## Matched 64K candidate after the memory audit
+
+**PARTIAL.** OpenCode loaded `ponytail` and implemented task creation, listing and completion. The seven original tests passed. A separate Node test in an offline container copied only the task module into scratch storage, created a task, listed and completed it from fresh processes, and verified that invalid titles, priorities and IDs did not change persisted state. This verifies the storage module. AWAC stopped the provider before OpenCode finished its response. The session returned exit 1 after 255.4 seconds, reported 5,983 output tokens, and sampled 1,013 MiB minimum available physical memory. API behavior and the changed UI were outside this independent check.
+
+Session `ses_da9ccc5ecffe1fQt73kGCFm8V`. Evidence includes `evaluator-task-storage.txt` in `EXECUTION-TRACES/test10-20261208-150845` and the [evaluator test](../verification/ponytail-task-storage.test.mjs).
+
 ## Resumed 64K baseline
 
 **PARTIAL.** The agent invoked `ponytail`, wrote a dependency-free Node application and timed out before a final verdict. An independent container run verified task creation, listing, completion, persistence across restart and rejection of a numeric title. The app also accepted a string for `completed` and stored it as a string, so input validation is incomplete. The seven original fixture tests passed. Those tests cover the fixture application. The separate task API probe exercised the new code.
