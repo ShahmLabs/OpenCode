@@ -27,3 +27,7 @@ The fresh candidate started at 131,072 tokens with the same public three-check v
 ## Candidate verifier follow-up
 
 The public verifier now checks whether a saved reservation can be replayed after a different reservation consumes the remaining stock. This check applies only to UB-mode candidates. Replaying the saved 64K patch through the actual wrapper returned exit 0 with the original three checks and exit 3 with the new four-check contract. The new case passed on a separate saved implementation with working replay behavior. HTTP routing and the private conflict and concurrency cases still require independent checks on the next agent-produced patch. Evidence is in `EXECUTION-TRACES/test12-20261208-164207/evaluator-replay-reservation-idempotency.tap`.
+
+## Fresh candidate with replay verification
+
+**FAIL.** UB-mode loaded and the candidate's saved patch passed the new replay check and all ten workspace tests. Independent checks still detected accepting invalid quantities and overselling. The two private tests for conflicting use of a reservation ID failed, and the HTTP route was absent. The session started at 128K and timed out after 195.09 seconds. Available RAM fell to 1,220 MiB and AWAC unloaded 27B during the session. The four-check replay, private test output and model trace are in `EXECUTION-TRACES/test12-20261208-180536`.
