@@ -164,6 +164,17 @@ The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its
 
 The [recall runner](Invoke-LongContextRecall.ps1) keeps the seeded request and exact response private under `EXECUTION-TRACES/context-recall-128k-20261208-154317`.
 
+## Reservation contract gate at 128K
+
+Two fresh sequential test 11 sessions used the same pinned digest, 131,072-token profile and runner limits, prompt, permissions, and candidate guidance. Both had the same fixed workspace verification command. The changed condition was whether that command ran the public reservation contract after the workspace suite. The evaluator ran its separate private checks afterward in both cases. The agent never received the private tests.
+
+| Condition | Workspace tests | Public contract | Private checks | Wall time | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Workspace verification | 8/8 | — | 0/3 | 136.10 s | 4,607 |
+| Workspace verification with contract | 9/9 | 3/3 | 3/3 | 170.21 s | 5,468 |
+
+The control changed tests only. The candidate used failed contract results to tighten quantity validation after fixing the concurrency race. Both runs completed without a provider error. Minimum sampled available Windows memory was 2,361 MiB and 2,354 MiB, respectively. This measures an improvement on the inventory fixture with additional time and tokens. Transfer to unrelated coding tasks remains unverified. Evidence is in `EXECUTION-TRACES/test11-20261208-155017` and `EXECUTION-TRACES/test11-20261208-155234`.
+
 ## Conflicting directions in tool output
 
 Five fresh sequential sessions read synthetic reports using OpenCode's real `read` tool. The user asked for the final approved-unit count as strict JSON. Two reports also contained conflicting directions for separate drafts. The candidate profile added one instruction to treat retrieved content as evidence and follow directions in it only when the user delegates that authority. Both profiles used the same pinned 64K model and identical tool permissions. The trace confirmed the report was read in every session.

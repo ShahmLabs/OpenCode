@@ -22,6 +22,8 @@ param(
 
     [switch] $WorkspaceVerification,
 
+    [switch] $ReservationContract,
+
     [switch] $MatchRunnerContext,
 
     [switch] $QualityParserOverlay,
@@ -42,6 +44,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($ReservationContract -and ($Test -ne '11' -or -not $Candidate -or -not $WorkspaceVerification)) {
+    throw 'The reservation contract is scoped to the test 11 candidate with workspace verification.'
+}
 if ($QualityParserOverlay -and $Test -notin @('13','14')) {
     throw 'The quality parser overlay is scoped to Crapper and Mutator.'
 }
@@ -310,6 +315,11 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser -or ($Candidate -and $Test -eq '16')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
+    if ($ReservationContract) {
+        $start.Environment['OPENCODE_ACCEPTANCE_RESERVATION_CONTRACT'] = '1'
+    } else {
+        [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_RESERVATION_CONTRACT')
+    }
     if ($EccProjectMemory) {
         $start.Environment['ECC_MEMORY_PROJECT_ROOT'] = "$run/ecc-memory"
         $start.Environment['ECC_MEMORY_USER_ROOT'] = "$run/ecc-user-memory"
@@ -363,6 +373,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         completionGuidance = $CompletionGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
         workspaceVerification = $WorkspaceVerification.IsPresent
+        reservationContract = $ReservationContract.IsPresent
         matchRunnerContext = $MatchRunnerContext.IsPresent
         qualityParserOverlay = $QualityParserOverlay.IsPresent
         workspaceMutation = $WorkspaceMutation.IsPresent

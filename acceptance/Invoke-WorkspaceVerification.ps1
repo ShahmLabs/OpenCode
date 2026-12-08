@@ -22,11 +22,11 @@ try {
     if (-not $ownsLock) { throw 'Workspace verification is already running.' }
     $image = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
     $testFiles = if ($InventoryMutationWorker) { @('tests/inventory.test.js') } else { @() }
-    $output = docker.exe run --rm --pull never --network none --read-only --user 1000:1000 `
-        --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --cpus 1 `
-        --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m `
-        --mount "type=bind,source=$workspace,target=/lab,readonly" --workdir /lab $image `
-        timeout -k 2 25 node --test --test-reporter=tap @testFiles | Select-Object -Last 60
+    $container = @('run','--rm','--pull','never','--network','none','--read-only','--user','1000:1000',
+        '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','512m','--cpus','1',
+        '--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=16m',
+        '--mount',"type=bind,source=$workspace,target=/lab,readonly",'--workdir','/lab')
+    $output = docker.exe @container $image timeout -k 2 25 node --test --test-reporter=tap @testFiles | Select-Object -Last 60
     $result = $LASTEXITCODE
     $output | Write-Output
     if ($result -ne 0) {
@@ -36,6 +36,17 @@ try {
     if (-not ($output -cmatch '^# tests [1-9][0-9]*$')) {
         Write-Output 'Verification found no workspace tests. Add an assertion before retrying.'
         exit 2
+    }
+    if (-not $InventoryMutationWorker -and $env:OPENCODE_ACCEPTANCE_RESERVATION_CONTRACT -eq '1') {
+        $contract = Join-Path $PSScriptRoot 'verification/reservation-contract.test.mjs'
+        $checks = docker.exe @container --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
+            $image timeout -k 2 25 node --test --test-reporter=tap /contract.test.mjs
+        $result = $LASTEXITCODE
+        $checks | Write-Output
+        if ($result -ne 0 -or -not ($checks -cmatch '^# tests 3$') -or -not ($checks -cmatch '^# pass 3$')) {
+            Write-Output 'Workspace verification result: reservation contract failed.'
+            exit 3
+        }
     }
     Write-Output 'Workspace verification result: passed.'
 } finally {

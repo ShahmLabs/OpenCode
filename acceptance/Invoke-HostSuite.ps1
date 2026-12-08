@@ -9,6 +9,7 @@ param(
     [switch] $CompletionGuidance,
     [switch] $CommandGuidance,
     [switch] $WorkspaceVerification,
+    [switch] $ReservationContract,
     [switch] $MatchRunnerContext,
     [switch] $QualityParserOverlay,
     [switch] $WorkspaceMutation,
@@ -57,6 +58,7 @@ try {
             CompletionGuidance = $CompletionGuidance
             CommandGuidance = $CommandGuidance
             WorkspaceVerification = $WorkspaceVerification
+            ReservationContract = $ReservationContract
             MatchRunnerContext = $MatchRunnerContext
             QualityParserOverlay = $QualityParserOverlay
             WorkspaceMutation = $WorkspaceMutation
@@ -144,6 +146,7 @@ try {
             completionGuidance = $run.completionGuidance
             commandGuidance = $run.commandGuidance
             workspaceVerification = $run.workspaceVerification
+            reservationContract = $run.reservationContract
             matchRunnerContext = $run.matchRunnerContext
             qualityParserOverlay = $run.qualityParserOverlay
             workspaceMutation = $run.workspaceMutation

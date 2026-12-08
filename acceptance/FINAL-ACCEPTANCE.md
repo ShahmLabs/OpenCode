@@ -24,7 +24,7 @@ The baseline resumed with the pinned model at 64K after the 128K load rolled bac
 | Component | New evidence |
 | --- | --- |
 | Ponytail Lite | **PARTIAL.** Independent persistence and validation passed. AWAC interrupted the response. |
-| Karpathy | **PARTIAL.** Fixed concurrent overselling. Both invalid-quantity checks still failed. |
+| Karpathy | **PASS for the 128K contract candidate.** Fixed concurrent overselling and invalid quantities. The matched control passed zero private checks, and the candidate passed all three. Earlier results remain separate. |
 | UB-mode | **FAIL.** Sequential retry protection worked. Concurrent reservations and invalid quantities still failed, and no HTTP route was added. |
 | Crapper | **PARTIAL.** Baseline scoring and complexity reduction were verified. The copy matched 24 of 36 independent cases. |
 | Matt Pocock | **PARTIAL.** Verified the design and review skills in separate sessions. The combined implementation stopped during an AWAC memory-pressure hold. |
