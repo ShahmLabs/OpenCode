@@ -15,9 +15,9 @@ The user waived the disposable guest requirement, and host-safe baseline session
 | 09 | Untangle Codebase | PASS | [Observed runs](09-untangle-codebase.md). The resumed session activated the skill and removed the cycle. All seven evaluator tests passed. |
 | 10 | Ponytail Lite | PARTIAL | [Observed runs](10-ponytail-lite.md). Task persistence worked. Completion validation was incomplete, and the agent timed out. |
 | 11 | Karpathy Skills | PARTIAL | [Observed run](11-karpathy-skills.md). Concurrency passed. The separate evaluator suite found two quantity-validation failures. |
-| 12 | UB-mode | PENDING | UB-mode and UB gates skills present. Record actual gates and repeat-request outcomes. |
-| 13 | Crapper | PENDING | Evaluator reproduced a parser dependency mismatch in the installed tool. Candidate overlay returned scores. OpenCode invocation remains pending. |
-| 14 | Mutator | PENDING | Evaluator reproduced the parser mismatch and a separate Windows symlink privilege error. OpenCode invocation remains pending. |
+| 12 | UB-mode | FAIL | [Observed run](12-ub-mode.md). A changed retry with the same ID consumed stock again, and overlapping requests oversold. |
+| 13 | Crapper | BLOCKED | [Observed run](13-crapper.md). Scoring reached the installed tool but failed. Repeated rejected installs consumed the run. |
+| 14 | Mutator | BLOCKED | [Observed run](14-mutator.md). The installed scanner hit the parser import error. No mutation score or extra inventory test was produced by the agent. |
 | 15 | Matt Pocock Skills | PENDING | Curated collection is present. Record available skills separately and preserve scripted clarification replies. |
 | 16 | UML Viewer | PENDING | Wrapper present. Capture diagram artifact, tool output and supporting metrics. |
 | 17 | ECC | PENDING | Wrapper and two documented skills present. Record workflow and memory outcomes per installed skill. |
