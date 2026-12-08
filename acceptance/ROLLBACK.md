@@ -21,6 +21,8 @@ At the operator's request, the host run added `coordinator-stop.request` and `ma
 
 The [deployment helper](deploy-awac-prompt-cache.py) changes the host prompt-cache budget from 2,048 to 256 MiB for the 128K 27B profile. Five launcher argument checks verified the scope and the reverse launcher hash. The change may trade prompt-cache reuse for lower host memory usage. The installed controller still uses the original budget pending an elevated deployment and a measured 128K comparison. [llama.cpp prompt-cache configuration](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#server-specific-params)
 
+The same helper accepts `--pressure-grace` to change the automatic unload delay from 20 to 300 seconds of continuous sampled pressure. A healthy sample or a gap longer than 25 seconds resets the timer. Isolated clock tests reproduced a premature unload on the original module, then verified the 300-second threshold for RAM and VRAM separately, timer resets, and the existing 90-second recovery to the prior context. The flag selects only the pressure policy. Use it with `--apply` in elevated Maintenance or `--rollback` to restore the original pressure delay. Both options validate the launcher and source hashes and restore Normal mode before requesting 128K.
+
 Run the helper in an administrator PowerShell or elevated SSH session with the AWAC candidate directory and `--apply`. It verifies the installed hashes, uses drained Maintenance, installs the pinned profile, returns AWAC to Normal, and verifies the pinned 27B at 128K. Use the same helper with `--rollback` to restore the prior profile through the same checks. Keep the HEVC drain during the comparison.
 
 ## Kuma UDP heartbeat timing
