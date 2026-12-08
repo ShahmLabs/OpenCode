@@ -61,3 +61,9 @@ The public verifier now checks whether a saved reservation can be replayed after
 The 128K rerun passed 9/9 workspace tests, timed out after 212.42 seconds, and did not complete a quality gate. The agent proposed moving the routes ahead of authentication because the public verifier sent unauthenticated requests. The verifier now signs in through the fixture login, and the candidate instructions explicitly require preserving session checks.
 
 Replaying the saved patch with authenticated requests passed 1/8 contract checks. A stronger earlier UB-mode patch passed 6/8, with negative stock additions and conflicting reservation IDs still failing. The ECC control passed all six contract checks. These were offline replays through the workspace verifier. The latest run and replay are in `EXECUTION-TRACES/test12-20261208-222824`.
+
+## 128K rerun with the authenticated verifier
+
+The pinned runner started at 131,072 tokens, epoch 268. OpenCode loaded UB-mode, added two assertions to the inventory tests, and invoked the workspace verifier. The session ended after 176.34 seconds with a provider error while AWAC entered Maintenance and its controller restarted. The saved workspace contained test changes only. Offline replay passed 9/10 workspace tests, 0/8 public contract checks and 0/3 independent idempotency checks. The interrupted run gives no end-to-end comparison of the authenticated verifier's effect on the implementation.
+
+Available physical memory reached 3,100 MiB and Windows commit headroom reached 594 MiB in the sampled interval. An earlier 128K process logged a CUDA out-of-memory error, but the runner used for this session did not log that error. The controller log records the Maintenance transition, and the reason it was requested remains unverified. Evidence is in `EXECUTION-TRACES/test12-20261208-223803`.
