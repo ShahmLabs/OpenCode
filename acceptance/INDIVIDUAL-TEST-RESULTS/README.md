@@ -12,9 +12,9 @@ The user waived the disposable guest requirement, and host-safe baseline session
 | 06 | Kali WSL | BLOCKED | [Observed run](06-kali-wsl.md). The defensive skill loaded, but the selected shell commands were denied. |
 | 07 | Fallow | PASS | [Observed run](07-fallow.md). Skill activation and both analyzer invocations verified. Reported findings matched the evaluator reference. |
 | 08 | Open Code Review | PARTIAL | [Observed run](08-open-code-review.md). Delegate preview and rules ran. The patch review did not finish. |
-| 09 | Untangle Codebase | BLOCKED | [Observed run](09-untangle-codebase.md). AWAC rejected inference before the first model step. |
-| 10 | Ponytail Lite | BLOCKED | [Observed run](10-ponytail-lite.md). AWAC rejected inference before the first model step. |
-| 11 | Karpathy Skills | PENDING | Guidelines skill present. Verify the proposed reservation behavior with tests. |
+| 09 | Untangle Codebase | PASS | [Observed runs](09-untangle-codebase.md). The resumed session activated the skill and removed the cycle. All seven evaluator tests passed. |
+| 10 | Ponytail Lite | PARTIAL | [Observed runs](10-ponytail-lite.md). Task persistence worked. Completion validation was incomplete, and the agent timed out. |
+| 11 | Karpathy Skills | PARTIAL | [Observed run](11-karpathy-skills.md). Concurrency passed. The separate evaluator suite found two quantity-validation failures. |
 | 12 | UB-mode | PENDING | UB-mode and UB gates skills present. Record actual gates and repeat-request outcomes. |
 | 13 | Crapper | PENDING | Evaluator reproduced a parser dependency mismatch in the installed tool. Candidate overlay returned scores. OpenCode invocation remains pending. |
 | 14 | Mutator | PENDING | Evaluator reproduced the parser mismatch and a separate Windows symlink privilege error. OpenCode invocation remains pending. |

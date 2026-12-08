@@ -10,8 +10,8 @@
 | Model and harness diagnoses | Preliminary, based on the earlier results supplied by the user. |
 | Harness comparison | Evaluator probes verified structured redaction and a parser dependency candidate. Model-level comparisons remain pending. |
 | Fine-tuning and unseen evaluation | Public feasibility research recorded. No training approved or run. |
-| Production change or deployment | None. |
+| Production change or deployment | The administrator applied the authorized AWAC recovery reserve change and verified Normal mode. The original OpenCode production profile remains in use. [AWAC rollback](ROLLBACK.md) |
 
 Under the user's waiver, continue host-safe cases with the local inference route, fresh workspaces and permission controls. Preserve the original prompts and run one inference session at a time. Test 05 still needs a strictly defensive scope. The Windows-MCP acceptance test still needs a desktop session authorized for interaction.
 
-Resume test 09 when AWAC restores the pinned 27B runner. Preserve its first attempt and test 10's first attempt. Start each remaining case in a new session and keep its workspace, evidence and verdict separate. Review the original 20 plus unseen cases before comparing or deploying candidates.
+The baseline resumed with the pinned model at 64K after the 128K load rolled back. Tests 09 and 10 each have separate traces for the provider outage and the resumed agent run. The [test ledger](INDIVIDUAL-TEST-RESULTS/README.md) records the evaluated results.

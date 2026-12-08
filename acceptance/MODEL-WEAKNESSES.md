@@ -1,6 +1,6 @@
 # Model weaknesses
 
-The sample includes two prior partial tests, initial host baseline runs and a seven-token no-tool gateway smoke result. It cannot establish broad coding quality, long-context degradation or a quantization effect.
+The sample includes two prior partial tests, fresh host baseline runs and a seven-token no-tool gateway smoke result. It supports task-specific findings. Broad coding quality, long-context degradation and quantization effects require controlled comparisons.
 
 | Prior observation | Attribution to test |
 | --- | --- |
@@ -10,5 +10,7 @@ The sample includes two prior partial tests, initial host baseline runs and a se
 | Guardian run confused a harmless command with an approval test and conflated preflight inspection with execution evidence. | Model evidence discipline and harness observability. Capture distinct authorization, execution and verification records. |
 
 Host Agent Scan provides a second observation of tool-denial handling. The model continued with repetitive discovery and tried Code Mode after the shell denial. OSV Scanner exposed an outdated CLI flag and an incorrect inference about all shell access from three denied commands. The host runner's explicit tool constraints contributed to both measured outcomes.
+
+Untangle Codebase independently verified a correct two-file refactor, despite repeated denials of the same test command. The evidence points to tool recovery and wasted turns on that case. Ponytail Lite independently verified task persistence across a restart, but the app accepted a string in a Boolean completion field. The extra service features and launch wrappers consumed time while a core validation requirement remained incomplete. Agent-authored smoke scripts printed responses without asserting expected behavior. These findings are about the generated artifacts and captured runs at 64K.
 
 For future attribution, pin runner identity and vary one factor at a time. Use replicated unseen cases to distinguish harness improvements from sampling variance. Compare quantizations of the same source checkpoint with the same effective template, context and decoding parameters.

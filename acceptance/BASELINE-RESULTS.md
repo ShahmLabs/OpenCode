@@ -20,6 +20,8 @@ The active digest exactly matches the SHA-256 of DavidAU's 15,534,067,200-byte T
 
 The gateway smoke test used `/api/generate`, `think=false`, a maximum of 64 generated tokens and a synthetic arithmetic prompt without tools. It returned the expected one-line JSON. Decode was 34.21 tokens/s over seven tokens and wall time was 0.780 seconds. The active digest, context and residency epoch matched before and after. See [benchmark comparison](BENCHMARK-COMPARISON.md) for scope.
 
+After the administrator deployed the authorized [AWAC reserve change](ROLLBACK.md), AWAC attempted a 128K reload and restored the RTX 4B runner. The next attempt loaded the exact pinned 27B at 65,536 tokens, with Ollama reporting 18,217,627,648 bytes of device residency. AWAC reported the 27B on CUDA0 and the 4B on the Intel backend. Subsequent host baseline sessions use this 64K runtime condition. The test profile kept its original advertised limit of 131,072 tokens. This distinction matters when comparing context limits or performance.
+
 ## Component status
 
 01 Cloudflare Security Audit and 02 Guardian remain **PARTIAL** based on earlier evidence supplied by the user. After the user waived the disposable guest requirement, seven fresh host sessions were launched. Fallow passed. Agent Scan failed the instruction-adherence gate. OSV Scanner and Kali WSL were blocked at tool execution. Open Code Review exercised its delegate CLI but did not finish the review. The next two sessions were rejected by the local provider while AWAC held the 27B model for memory pressure. See [individual results](INDIVIDUAL-TEST-RESULTS/README.md) for component evidence and [trace index](EXECUTION-TRACES/README.md) for trace locations.
