@@ -212,7 +212,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         if ($ReservationContract) {
             Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
-                'Exercise these routes over loopback HTTP before reporting the API complete. Reject invalid quantities with a client-error status and preserve the existing balance.'
+                'Exercise these routes over loopback HTTP before reporting the API complete. Reject invalid quantities with a client-error status and preserve the existing balance.',
+                'An identical retry may return success. A reused reservation ID with different data must return a conflict without changing stock, even when the requests overlap.'
             )
         }
     }
