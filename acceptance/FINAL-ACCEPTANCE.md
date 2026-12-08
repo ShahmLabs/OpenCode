@@ -44,9 +44,9 @@ Raw evidence for the catalog and runner comparison is in `EXECUTION-TRACES/live-
 
 ## OpenCode browser follow-up
 
-The OpenCode browser extension was enabled when the agent's `browse.status` call returned `401: Missing or invalid browse relay token`. Confirm that the running OpenCode process and the relay use the matching credential without printing its value. Recheck `browse.status` and perform a read-only tab check from OpenCode. Compare results with both browser extensions enabled and with only the OpenCode extension enabled in the same test profile. A conflict with the ChatGPT control extension remains a hypothesis.
+The OpenCode browser extension was enabled when `browse.status` returned `401: Missing or invalid browse relay token`. A fresh OpenCode probe reproduced the error. Its Browse process inherited a data directory containing a different relay credential. The Browse MCP entry now uses the data directory shared with the existing relay. The comparison checked credential equality without printing values.
 
-The running OpenCode service reported Browse connected. A separate MCP client using the same installed Browse executable authenticated successfully and listed tabs without navigation or page reads. The OpenCode agent probe did not return a result, so the original session-level error remains unverified.
+The running OpenCode service reconnected without a restart. An MCP probe with the old directory reproduced the `401`. The fixed directory passed status and read-only tab listing, and a fresh OpenCode agent called `browse_status` and returned `CONNECTED`. Browser extension settings stayed in place throughout. Evidence is in `EXECUTION-TRACES/browse-agent-20261208-213932` and `EXECUTION-TRACES/browse-agent-fixed-20261208-214119`.
 
 ## Priorities after resuming
 

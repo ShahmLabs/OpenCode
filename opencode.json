@@ -86,6 +86,9 @@
       "browse": {
         "type": "local",
         "command": ["{env:USERPROFILE}/.local/bin/browse.exe", "mcp"],
+          "environment": {
+            "XDG_DATA_HOME": "{env:USERPROFILE}/.local/share"
+          },
         "timeout": 30000
       },
       "windows-mcp": {
