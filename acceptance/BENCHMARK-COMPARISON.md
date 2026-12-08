@@ -177,6 +177,18 @@ Two matched pairs used fresh isolated sessions, the pinned 27B, identical synthe
 
 Both pairs retained the no-network and read-only restrictions. The second candidate generated 24% fewer tokens and took about 5% less wall time, while exceeding its word target. Each pair used one short transcript. The results do not establish the effect on near-limit automatic compaction. The production profile retains its original settings. Evidence is in `EXECUTION-TRACES/compaction-brief-20261208-221101` and `EXECUTION-TRACES/compaction-brief-20261208-221147`.
 
+### Manual compaction on a 55K history
+
+The [long compaction benchmark](Measure-LongCompaction.ps1) used fresh private sessions, the same synthetic history, and the pinned 128K runner at epoch 271. It denied tools, left no retained tail, and measured the time from the compaction request until the private session reported idle. The output cap was 480 tokens and changed only the compaction request options. [OpenCode compaction](https://opencode.ai/docs/compaction/), [plugin model request hooks](https://opencode.ai/docs/build/plugins/server/).
+
+| Configuration | Compaction | Cached input tokens | Summary output tokens | Follow-up first token | Follow-up wall time | Fields recalled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Default | 19.01 s | 55,179 | 618 | 0.66 s | 3.16 s | 5/5 |
+| 45-word system instruction | 75.53 s | 0 | 440 | 1.26 s | 3.77 s | 5/5 |
+| 480-token output cap | 12.39 s | 55,179 | 384 | 0.70 s | 3.31 s | 5/5 |
+
+The instruction changed the prefix and the runner processed the entire prompt again. The output-cap trial retained the cached prefix and completed compaction 35% faster than the default in this comparison. All three summaries kept the two permission restrictions and the other task fields. The trials ran in the listed order. The seeded user input was identical, while the preceding model replies varied. These were single trials at roughly 55K input tokens with manual compaction. Automatic compaction near the 128K limit remains unverified, and the production profile retains its original settings. Evidence is in `EXECUTION-TRACES/compaction-long-128k-20261208-231114` and `EXECUTION-TRACES/compaction-long-128k-20261208-231545`.
+
 ### Short-request latency check at 128K
 
 The first short streaming chat probe hit its 25-second client timeout without a complete measurement. After AWAC reported no active requests, `/api/generate` and `/api/chat` each returned the requested literal with thinking disabled. The first response token arrived in 552 ms and 445 ms respectively. The OpenAI-compatible route returned a first stream chunk in 252 ms but emitted no visible answer before the 24-token cap. The pinned model stayed at epoch 256. These controls show that the long UB-mode pause did not recur on the short idle requests. The traces do not establish why the earlier requests stalled. `EXECUTION-TRACES/latency-probe-20261208-215442`.
