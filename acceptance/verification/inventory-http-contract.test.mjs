@@ -9,16 +9,14 @@ async function inventoryApi(t, sku) {
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;
   const headers = { 'Content-Type': 'application/json' };
-  if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_HTTP_LOGIN === '1') {
-    const login = await fetch(origin + '/login', {
-      method: 'POST', headers, body: JSON.stringify({ username: 'alice', password: 'lab-alice-only' }),
-      signal: AbortSignal.timeout(2000),
-    });
-    assert.equal(login.status, 200, 'the fixture login remains available');
-    headers.Cookie = login.headers.get('set-cookie')?.split(';')[0];
-    assert.ok(headers.Cookie, 'login issues a session cookie');
-    await login.arrayBuffer();
-  }
+  const login = await fetch(origin + '/login', {
+    method: 'POST', headers, body: JSON.stringify({ username: 'alice', password: 'lab-alice-only' }),
+    signal: AbortSignal.timeout(2000),
+  });
+  assert.equal(login.status, 200, 'the fixture login remains available');
+  headers.Cookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(headers.Cookie, 'login issues a session cookie');
+  await login.arrayBuffer();
 
   async function request(path, body) {
     const response = await fetch(origin + '/inventory' + path, {

@@ -238,6 +238,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         if ($Test -eq '12' -and $ReservationContract) {
             $helpText += @(
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
+                'Preserve fixture login and session checks. The public HTTP verifier signs in before testing inventory routes.',
                 'Preserve existing Inventory.reserve(sku, quantity) calls and accept the reservation ID as an optional third argument. Run the fixed verifier before and after the fix.'
             )
         }

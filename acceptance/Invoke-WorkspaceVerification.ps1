@@ -69,8 +69,6 @@ try {
         if ($contractName -eq 'reservation-idempotency') {
             $expectedCount += 2
             $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
-        } elseif ($contractName -eq 'reservation-http') {
-            $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_HTTP_LOGIN=1')
         }
         $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
         $checks = docker.exe @container @settings --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `

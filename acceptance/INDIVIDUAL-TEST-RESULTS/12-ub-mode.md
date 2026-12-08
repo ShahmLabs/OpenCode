@@ -55,3 +55,9 @@ The public verifier now checks whether a saved reservation can be replayed after
 ## Fresh candidate with replay verification
 
 **FAIL.** UB-mode loaded and the candidate's saved patch passed the new replay check and all ten workspace tests. Independent checks still detected accepting invalid quantities and overselling. The two private tests for conflicting use of a reservation ID failed, and the HTTP route was absent. The session started at 128K and timed out after 195.09 seconds. Available RAM fell to 1,220 MiB and AWAC unloaded 27B during the session. The four-check replay, private test output and model trace are in `EXECUTION-TRACES/test12-20261208-180536`.
+
+## Authenticated inventory verifier
+
+The 128K rerun passed 9/9 workspace tests, timed out after 212.42 seconds, and did not complete a quality gate. The agent proposed moving the routes ahead of authentication because the public verifier sent unauthenticated requests. The verifier now signs in through the fixture login, and the candidate instructions explicitly require preserving session checks.
+
+Replaying the saved patch with authenticated requests passed 1/8 contract checks. A stronger earlier UB-mode patch passed 6/8, with negative stock additions and conflicting reservation IDs still failing. The ECC control passed all six contract checks. These were offline replays through the workspace verifier. The latest run and replay are in `EXECUTION-TRACES/test12-20261208-222824`.
