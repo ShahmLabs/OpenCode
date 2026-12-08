@@ -19,3 +19,7 @@ Session `ses_da9c5ba40ffeeQEQokwWWWwze3` finished in 84.28 seconds with 2,535 ou
 The [independent idempotency tests](../verification/ub-reservation.test.mjs) passed **0/3**. An identical retry was rejected when the original operation left too little stock, a changed quantity with the same ID was accepted, and concurrent requests using the same ID on different items were both accepted. The patch had no HTTP reservation route. The session timed out after 154.46 seconds with zero provider errors.
 
 The evaluator used Crapper with the reviewed parser overlay and coverage disabled. Reservation complexity rose from 3 to 7. Coverage and CRAP scores were unavailable. UB-mode did not invoke the quality gates during its session. The evaluator's Crapper invocation produced a metrics file in the disposable workspace after the agent artifact manifest was captured. Evidence is in `EXECUTION-TRACES/test12-20261208-164207`.
+
+## 128K contract retry during host pressure
+
+The fresh candidate started at 131,072 tokens with the same public three-check verifier. It loaded UB-mode, added reservation tests, and timed out after 153.88 seconds without an implementation or HTTP reservation route. Independent replay of the saved artifact failed all three idempotency checks. This was not a sustained 128K comparison. Available physical RAM fell to 1,143 MiB, AWAC entered its pressure hold, and the 27B runner was unloaded during the session. Session evidence and independent results are in `EXECUTION-TRACES/test12-20261208-175119`.
