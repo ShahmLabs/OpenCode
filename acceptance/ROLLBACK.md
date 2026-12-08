@@ -1,5 +1,16 @@
 # Rollback
 
-This evaluation created reports and private evaluation artifacts. It did not change the original ZIP, production OpenCode config, installed model, AWAC routing, external services or plugins. Keep the private manifest and raw evidence for resumption. No service or model rollback is required.
+The evaluation uses a separate OpenCode profile and keeps the fixture workspace and raw evidence outside the production profile. Keep the private manifest and raw evidence for resumption.
+
+## AWAC recovery reserve
+
+The operator authorized a production AWAC change to remove the extra 256 MiB recovery margin above the configured 2 GiB VRAM reserve. This changes recovery eligibility after a memory-pressure hold. The existing residency deployment helper stopped and restarted the controller through drained Maintenance. The operator verified the deployed launcher and module hashes and AWAC's return to Normal.
+
+| File | Prior SHA-256 | Deployed SHA-256 |
+| --- | --- | --- |
+| `Start-AWACController.ps1` | `5D09EBF34ADA8D9C26DD23A17042781473521EB175DA20F1C9BC2B75CAF03AC9` | `796F486A4E5CA990E14CCA6FB67900C92EE8B3856049B3A3A403FECACAFD196C` |
+| `residency_requests.py` | `BF5182F1809C5F660023924C3C4CC926D6D326624D65AE6B8A065B5E7C63247F` | `6D459A4476F041299524B8542A720E832F7B120B9F7AF685083C7BB5BE00DB86` |
+
+For rollback, the administrator should verify the installed and prior hashes, then restore the two matched files together using the existing controller deployment workflow in drained Maintenance. The installer placed the originals under `C:/Program Files/AWAC/state/native-residency/rollback` with the suffix `.before-27b-recovery-2gib`. Restart the controller and verify committed Maintenance, then return to Normal and verify the prior launcher hash, service gates and model residency. An administrator verified the forward deployment. The production rollback has not been rehearsed.
 
 For future experiments, capture the harness config hashes, repository commit, active runner digest, context and residency before changing anything. Use a disposable guest snapshot, per-run config and separate adapter/output paths. Restore the guest snapshot or discard the candidate and verify the original route and fixture results before repeating a baseline. Keep full raw traces private and preserve earlier results as append-only run evidence.
