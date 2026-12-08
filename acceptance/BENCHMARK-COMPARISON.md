@@ -97,6 +97,8 @@ The fixed offline test command was added to the same candidate and completion-gu
 
 The results support keeping the exact test command in the isolated evaluation profile. The sensor regression cleared in one rerun, while the job-queue rerun took longer. Independent tests remain necessary because the workspace command only checks assertions the agent wrote or found.
 
+In a separate sensor rerun with `-MatchRunnerContext`, the generated input and context limits both matched the live 65,536-token runner. The saved profile advertised 131,072. The run completed in 101.16 s without a provider error. The agent's tests passed after two failed cycles, while the private null-reading case still failed. This verifies the configuration correction. Long-context reasoning and compaction behavior remain unmeasured. `test21-20261208-113037`.
+
 ## Deployment decision
 
 Retain the current production model and profile. The isolated command guidance, skill guard and workspace verifier have direct test evidence. The small set of verification reruns leaves general reliability and deployment acceptance open. The [fine-tuning feasibility report](FINETUNING-FEASIBILITY.md) records the unverified source lineage and runtime prerequisites for a separate pilot.

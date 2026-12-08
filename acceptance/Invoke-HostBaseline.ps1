@@ -22,6 +22,8 @@ param(
 
     [switch] $WorkspaceVerification,
 
+    [switch] $MatchRunnerContext,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -106,6 +108,18 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     Copy-Item -LiteralPath "$base/cache/opencode/npm" -Destination $cache -Recurse
 
     $profile = Get-Content -Raw -LiteralPath "$base/config/opencode/opencode.json" | ConvertFrom-Json -AsHashtable
+    if ($MatchRunnerContext) {
+        $modelConfig = $profile.providers.ollama.models[$activeModel.name]
+        $runnerContext = [int]$activeModel.context_length
+        if ($profile.model -cne "ollama/$($activeModel.name)" -or -not $modelConfig -or $runnerContext -le 0) {
+            throw 'The pinned runner must report a context length for the selected profile model.'
+        }
+        if (-not $modelConfig.limit) { $modelConfig.limit = @{} }
+        $priorContext = [int]$modelConfig.limit.context
+        $priorInput = [int]$modelConfig.limit.input
+        $modelConfig.limit.context = if ($priorContext -gt 0) { [Math]::Min($priorContext, $runnerContext) } else { $runnerContext }
+        $modelConfig.limit.input = if ($priorInput -gt 0) { [Math]::Min($priorInput, $modelConfig.limit.context) } else { $modelConfig.limit.context }
+    }
     $profile.update = 'disable'
     $profile.automations = $false
     $profile.mcp.servers = [ordered]@{}
@@ -209,6 +223,8 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         completionGuidance = $CompletionGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
         workspaceVerification = $WorkspaceVerification.IsPresent
+        matchRunnerContext = $MatchRunnerContext.IsPresent
+        profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
         context = $activeModel.context_length
         digest = $activeModel.digest
     } | ConvertTo-Json | Set-Content -LiteralPath "$trace/run.json"
