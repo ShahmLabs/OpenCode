@@ -31,17 +31,18 @@ try {
         $testCommand = @('sh', '-c', 'cp -R /lab /tmp/workspace && cd /tmp/workspace && exec "$@"', 'workspace-verifier') + $testCommand
     }
     $output = docker.exe @container $image timeout -k 2 25 @testCommand | Select-Object -Last 60
-    $result = $LASTEXITCODE
-    $output | Write-Output
-    if ($result -ne 0) {
-        Write-Output "Workspace verification result: failed (exit $result)."
-        exit $result
-    }
-    if (-not ($output -cmatch '^# tests [1-9][0-9]*$')) {
-        Write-Output 'Verification found no workspace tests. Add an assertion before retrying.'
-        exit 2
-    }
+    $workspaceResult = $LASTEXITCODE
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
+    $output | Write-Output
+    if ($workspaceResult -ne 0) {
+        Write-Output "Workspace verification result: failed (exit $workspaceResult)."
+    } elseif (-not ($output -cmatch '^# tests [1-9][0-9]*$')) {
+        Write-Output 'Verification found no workspace tests. Add an assertion before retrying.'
+        $workspaceResult = 2
+    }
+    if ($workspaceResult -ne 0 -and ($InventoryMutationWorker -or $contractName -ne 'reservation-idempotency')) {
+        exit $workspaceResult
+    }
     if (-not $InventoryMutationWorker -and $contractName -in @('reservation','reservation-idempotency','reservation-http','time-windows','shipping')) {
         $contractFile = $contractName
         $expectedCount = 3
@@ -65,9 +66,11 @@ try {
         $checks | Write-Output
         if ($result -ne 0 -or ('# tests {0}' -f $expectedCount) -cnotin $checks -or ('# pass {0}' -f $expectedCount) -cnotin $checks) {
             Write-Output "Workspace verification result: $contractName contract failed."
+            if ($workspaceResult -ne 0) { exit $workspaceResult }
             exit 3
         }
     }
+    if ($workspaceResult -ne 0) { exit $workspaceResult }
     Write-Output 'Workspace verification result: passed.'
 } finally {
     if ($ownsLock) { $lock.ReleaseMutex() }

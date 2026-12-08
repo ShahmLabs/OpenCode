@@ -1,5 +1,11 @@
 # 12 UB-mode
 
+## 128K retry with both test reports available on failure
+
+**FAIL for the API.** The agent loaded UB-mode, observed a failing agent-written test and all five public contract failures in its first verifier call, then revised the module and server. Its saved patch passed all 11 workspace tests and four of five public checks. Independent replay confirmed that negative additions still reduced stock from eight to four. Identical reservation retries passed, but changed-quantity ID reuse and concurrent same-ID requests on different items both failed. The independent idempotency score was 1/3, compared with 0/3 in the preceding 128K run.
+
+The agent invoked the verifier four times and completed no quality gate. It timed out after 231.81 seconds with zero provider errors and no final verdict. The 128K model stayed at residency epoch 254. Evidence is in `EXECUTION-TRACES/test12-20261208-194858`, including the workspace and public test output, three independent idempotency checks and the 23-message sanitized session export.
+
 ## 128K edit-recovery retry and HTTP verifier follow-up
 
 **FAIL for the API.** UB-mode loaded and Crapper completed. Dryer help ran, and Mutator did not complete. The patch passed all nine workspace tests and all four public module checks. The independent idempotency suite passed 1/3. An identical retry succeeded, but two conflicting-ID cases failed. The patch added no HTTP reservation route. The session timed out after 232.49 seconds with no provider errors.
