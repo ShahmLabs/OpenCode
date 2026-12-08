@@ -15,3 +15,9 @@ The evaluator ran the installed UML Viewer generator on a fresh fixture and capt
 **PASS for the offline fixture visualization.** OpenCode invoked the fixed launcher, identified all four dependency edges and reported the absence of supplied quality metrics. The evaluator verified the generated EDN and captured PNG. The renderer used the isolated software display. The interactive cloud companion and its regeneration workflow were outside the run.
 
 Session `ses_da9b85f90ffenkdAQbPfSjQyfZ` completed in 107.72 seconds with 2,219 output tokens. Evidence is in `EXECUTION-TRACES/test16-20261208-153103`.
+
+## 128K offline diagram reload
+
+**PASS for dependency rendering and local mailbox reload.** The launcher generated the original policy and a second policy that hides the Report-to-Notifications edge. It displayed the original on Xvfb, sent a local `:display` command, and captured the updated view from the same window. The viewer emptied the mailbox queue. Independent screenshot inspection confirmed four arrows in the original view and three in the regenerated view. All 27 original fixture files retained their hashes.
+
+The 128K OpenCode candidate invoked the launcher and reported all four original dependencies in 73.59 seconds with zero provider errors. Windows and Kali did not resolve the Grok executable, so the cloud companion itself remains unverified. The fixture supplied no architecture quality snapshots. Evidence is in `EXECUTION-TRACES/uml-mailbox-20261208-195533` and `EXECUTION-TRACES/test16-20261208-195631`.

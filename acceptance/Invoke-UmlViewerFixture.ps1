@@ -29,11 +29,15 @@ $linuxSource = ConvertTo-WslPath (Join-Path $workspace 'src/architecture')
 $source = ConvertTo-Json -InputObject $linuxSource -Compress
 "{:prefix `"architecture`" :lang :typescript :hierarchical true :src $source}" |
     Set-Content -LiteralPath (Join-Path $output.FullName 'architecture.policy.edn')
+"{:title `"Architecture reload`" :prefix `"architecture`" :lang :typescript :hierarchical true :src $source :omit-edges [[:report :notifications]]}" |
+    Set-Content -LiteralPath (Join-Path $output.FullName 'reload.policy.edn')
 
 $check = @'
 set -eu
 cd "$ACCEPTANCE_UML_OUTPUT"
 java -Xmx96m -cp "$ACCEPTANCE_UML_CLASSPATH" clojure.main -m uml-viewer.main.ir-generator architecture.policy.edn architecture.edn
+java -Xmx96m -cp "$ACCEPTANCE_UML_CLASSPATH" clojure.main -m uml-viewer.main.ir-generator reload.policy.edn reload.edn
+mkdir .metrics .uml-viewer
 # Reload the generated diagram directly so the default launcher cannot start Grok.
 java -Xmx160m -cp "$ACCEPTANCE_UML_CLASSPATH" clojure.main -m uml-viewer.main.uml-viewer --restart architecture.edn > viewer.log 2>&1 &
 viewer=$!
@@ -46,12 +50,28 @@ for second in $(seq 1 25); do
         sleep 2
         xwd -silent -id "$window" | convert xwd:- diagram.png
         test -s diagram.png
-        exit 0
+        break
+    fi
+    sleep 1
+done
+if [ ! -s diagram.png ]; then cat viewer.log; exit 2; fi
+initial_pixels=$(identify -format '%#' diagram.png)
+
+printf '%s\n' '{:id 1 :op :display :path "reload.edn"}' > .uml-viewer/display.tmp
+mv .uml-viewer/display.tmp .uml-viewer/to-viewer.edn
+for second in $(seq 1 8); do
+    if ! kill -0 "$viewer" 2>/dev/null; then cat viewer.log; exit 1; fi
+    if grep -Fq ':queue []' .uml-viewer/to-viewer.edn; then
+        sleep 1
+        xwd -silent -id "$window" | convert xwd:- diagram-reloaded.png
+        test -s diagram-reloaded.png
+        reloaded_pixels=$(identify -format '%#' diagram-reloaded.png)
+        if [ "$initial_pixels" != "$reloaded_pixels" ]; then exit 0; fi
     fi
     sleep 1
 done
 cat viewer.log
-exit 2
+exit 3
 '@
 ($check.Replace("`r", '') + "`n") | wsl.exe -d kali-linux --exec env "ACCEPTANCE_UML_OUTPUT=$linuxOutput" `
     "ACCEPTANCE_UML_CLASSPATH=$linuxClasspath" LIBGL_ALWAYS_SOFTWARE=1 timeout 45s `
@@ -61,4 +81,5 @@ if ($LASTEXITCODE -ne 0) { throw "UML Viewer did not render (exit $LASTEXITCODE)
 $diagram = Join-Path $output.FullName 'architecture.edn'
 Select-String -LiteralPath $diagram -Pattern ':from\s' | ForEach-Object { $_.Line.Trim() }
 Write-Output "Rendered UML Viewer screenshot: $($output.Name)/diagram.png"
+Write-Output "Reloaded a regenerated diagram through the viewer's local mailbox: $($output.Name)/diagram-reloaded.png"
 Write-Output 'Architecture quality metrics were not supplied; the offline check verified dependency rendering.'
