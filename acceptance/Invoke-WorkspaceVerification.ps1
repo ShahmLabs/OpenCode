@@ -61,13 +61,13 @@ try {
         $contracts = @('/contract.test.mjs')
         if ($contractName -in @('reservation-idempotency','reservation-http')) {
             $contractFile = 'reservation'
-            $expectedCount = 4
+            $expectedCount = 6
             $httpContract = Join-Path $PSScriptRoot 'verification/inventory-http-contract.test.mjs'
             $settings = @('--mount', "type=bind,source=$httpContract,target=/http-contract.test.mjs,readonly")
             $contracts += '/http-contract.test.mjs'
         }
         if ($contractName -eq 'reservation-idempotency') {
-            $expectedCount++
+            $expectedCount += 2
             $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
         }
         $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
