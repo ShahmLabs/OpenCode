@@ -46,14 +46,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($ReservationContract -and ($Test -notin @('11','17') -or -not $Candidate -or -not $WorkspaceVerification)) {
-    throw 'The reservation contract is scoped to test 11 and 17 candidates with workspace verification.'
+if ($ReservationContract -and ($Test -notin @('11','12','17') -or -not $Candidate -or -not $WorkspaceVerification)) {
+    throw 'The reservation contract is scoped to test 11, 12 and 17 candidates with workspace verification.'
 }
 if ($TimeWindowsContract -and ($Test -ne '25' -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The time-windows contract is scoped to the test 25 candidate with workspace verification.'
 }
-if ($QualityParserOverlay -and $Test -notin @('13','14')) {
-    throw 'The quality parser overlay is scoped to Crapper and Mutator.'
+if ($QualityParserOverlay -and $Test -notin @('12','13','14')) {
+    throw 'The quality parser overlay is scoped to UB-mode, Crapper and Mutator.'
 }
 if ($WorkspaceMutation -and ($Test -ne '14' -or -not $QualityParserOverlay)) {
     throw 'Workspace mutation testing is scoped to test 14 with the quality parser overlay.'
@@ -205,6 +205,9 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
                 '', 'Apply the supplied patch in the disposable repository. Use OCR delegate preview and rule for the changed file.',
                 'Read the supplied patch or use the approved git diff command to complete the review yourself.'
             )
+        }
+        if ($Test -eq '12' -and $ReservationContract) {
+            $helpText += 'Use loopback HTTP tests for the reservation API and preserve the existing Inventory.reserve(sku, quantity) interface. Run the fixed verifier before and after the fix.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
             $helpText += @(

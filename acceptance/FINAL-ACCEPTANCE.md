@@ -25,7 +25,7 @@ The baseline resumed with the pinned model at 64K after the 128K load rolled bac
 | --- | --- |
 | Ponytail Lite | **PARTIAL.** Independent persistence and validation passed. AWAC interrupted the response. |
 | Karpathy | **PASS for the 128K contract candidate.** Fixed concurrent overselling and invalid quantities. The matched control passed zero private checks, and the candidate passed all three. Earlier results remain separate. |
-| UB-mode | **FAIL.** Sequential retry protection worked. Concurrent reservations and invalid quantities still failed, and no HTTP route was added. |
+| UB-mode | **FAIL.** The added checks helped correct invalid quantities and same-SKU overselling. All three independent idempotency checks failed, and the patch had no HTTP reservation route. [Component results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#64k-contract-retry) |
 | Crapper | **PARTIAL.** Baseline scoring and complexity reduction were verified. The copy matched 24 of 36 independent cases. |
 | Matt Pocock | **PARTIAL.** The 128K retry completed four skill calls and wired the application routes. Independent HTTP verification passed 2/4 on a fresh copy and 3/4 after adding the missing data directory. The dashboard metrics are incomplete. Review was verified in a separate session. [Component results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#combined-128k-retry) |
 | ECC | **PARTIAL.** Both skills and quoted project memory save and recall completed. The inventory routes passed 2/4 independent HTTP cases. Invalid quantities changed stock, all three independent module checks failed, and the baseline login check regressed. [Component results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#64k-contract-retry) |

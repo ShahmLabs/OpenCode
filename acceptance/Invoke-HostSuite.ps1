@@ -78,7 +78,10 @@ try {
                 $argsForRun.AllowedShell = @('ocr --version','ocr delegate preview','ocr delegate preview --format json','ocr delegate rule --format json src/inventory.js','ocr delegate rule src/inventory.js --format json','git status','git status --short','git apply fixtures/review/change.patch','git apply --check fixtures/review/change.patch','git diff','git diff -- src/inventory.js','git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- src/inventory.js','git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "src/inventory.js"')
             }
             '09' { $argsForRun.AllowedShell = @('fallow --version','fallow dead-code','fallow architecture','fallow architecture --format json') }
-            '12' { $argsForRun.AllowedShell = @('fallow --version','crapper --help','mutator --help','dryer --help') }
+            '12' {
+                $argsForRun.AllowedShell = @('fallow --version','crapper --help','mutator --help','dryer --help')
+                if ($QualityParserOverlay) { $argsForRun.AllowedShell += 'crapper --no-coverage src/inventory.js' }
+            }
             '13' {
                 $coverage = Join-Path $traces 'pristine-node-coverage.lcov'
                 docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$EvidenceRoot/original/workspace,target=/lab,readonly" --workdir /lab $nodeImage node --test --experimental-test-coverage --test-reporter=lcov 1> $coverage 2> "$traces/pristine-node-coverage.stderr.txt"

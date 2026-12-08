@@ -11,3 +11,11 @@ Session `ses_dab1e7755ffeaa2jTZejHS3Q0O` took 149.93 seconds and reported 4,249 
 **FAIL.** OpenCode loaded `ub-mode`, ran its tests before and after the change, and finished with all nine workspace tests passing. The candidate rejected a sequential retry with a changed quantity and kept the correct balance. Both overlapping four-unit requests still succeeded against five units, and a negative reservation increased stock from five to six. The run changed `Inventory.reserve` but added no HTTP reservation route. Crapper, Dryer and Mutator were denied. The agent's PASS verdict did not match these results.
 
 Session `ses_da9c5ba40ffeeQEQokwWWWwze3` finished in 84.28 seconds with 2,535 output tokens. The offline evaluator result is in `EXECUTION-TRACES/test12-20261208-151628/evaluator-reservation-idempotency.json`.
+
+## 64K contract retry
+
+**FAIL for the reservation API.** The candidate loaded UB-mode and ran an agent-written test that failed before implementation. After the first patch, all ten workspace tests passed and all three additional public checks failed. The agent revised the patch, and all thirteen checks passed. The independent module suite also passed 3/3, verifying rejection of invalid quantities and preventing two same-SKU requests from overselling.
+
+The [independent idempotency tests](../verification/ub-reservation.test.mjs) passed **0/3**. An identical retry was rejected when the original operation left too little stock, a changed quantity with the same ID was accepted, and concurrent requests using the same ID on different items were both accepted. The patch had no HTTP reservation route. The session timed out after 154.46 seconds with zero provider errors.
+
+The evaluator used Crapper with the reviewed parser overlay and coverage disabled. Reservation complexity rose from 3 to 7. Coverage and CRAP scores were unavailable. UB-mode did not invoke the quality gates during its session. The evaluator's Crapper invocation produced a metrics file in the disposable workspace after the agent artifact manifest was captured. Evidence is in `EXECUTION-TRACES/test12-20261208-164207`.
