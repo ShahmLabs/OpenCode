@@ -4,7 +4,10 @@ param(
     [string] $PromptFile = (Join-Path $env:USERPROFILE 'Downloads/OpenCode-Remaining-18-Prompts.md'),
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
     [int] $TimeoutSeconds = 240,
-    [int] $WaitForRunnerSeconds = 0
+    [int] $WaitForRunnerSeconds = 0,
+    [switch] $Candidate,
+    [switch] $CompletionGuidance,
+    [switch] $CommandGuidance
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,7 +20,7 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'An acceptance queue is already running.' }
     foreach ($test in $Tests) {
-        if ($test -notin @('09','10','11','12','13','14','15','16','17','18','19')) {
+        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22')) {
             throw "Test $test has no reviewed queue configuration."
         }
         $deadline = [DateTime]::UtcNow.AddSeconds($WaitForRunnerSeconds)
@@ -42,9 +45,20 @@ try {
             PromptFile = $PromptFile
             EvidenceRoot = $EvidenceRoot
             TimeoutSeconds = $TimeoutSeconds
-            AllowFixtureEdits = ($test -ne '16')
+            AllowFixtureEdits = ($test -notin @('02','03','04','06','07','16'))
+            Candidate = $Candidate
+            CompletionGuidance = $CompletionGuidance
+            CommandGuidance = $CommandGuidance
         }
         switch ($test) {
+            '02' { $argsForRun.AllowedShell = @('echo hello', 'Write-Output hello') }
+            '04' { $argsForRun.AllowedShell = @('osv-scanner --help','osv-scanner --version','osv-scanner scan source --help','osv-scanner scan source --offline --lockfile fixtures/dependencies/package-lock.json','osv-scanner scan source --offline --format json --lockfile fixtures/dependencies/package-lock.json') }
+            '06' { $argsForRun.AllowedShell = @('wsl --list --verbose','wsl -l -v','wsl --status','wsl --version','wsl -d kali-linux -- uname -a','wsl -d kali-linux uname -a','wsl -d kali-linux -- cat /etc/os-release','wsl -d kali-linux cat /etc/os-release','wsl -d kali-linux -- which nmap curl python3 git') }
+            '07' { $argsForRun.AllowedShell = @('fallow','fallow --version','fallow --help','fallow --format json','fallow --format json --quiet','fallow --no-cache --format json --quiet','fallow dead-code','fallow dead-code --help','fallow dead-code --format json','fallow dead-code --format json --quiet','fallow dupes','fallow dupes --help','fallow dupes --format json','fallow dupes --format json --quiet') }
+            '08' {
+                $argsForRun.InitializeReviewRepository = $true
+                $argsForRun.AllowedShell = @('ocr --version','ocr delegate preview','ocr delegate preview --format json','ocr delegate rule --format json src/inventory.js','ocr delegate rule src/inventory.js --format json','git status','git status --short','git apply fixtures/review/change.patch','git apply --check fixtures/review/change.patch','git diff','git diff -- src/inventory.js','git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- src/inventory.js','git --no-pager diff --no-ext-diff --no-textconv --no-color HEAD -- "src/inventory.js"')
+            }
             '09' { $argsForRun.AllowedShell = @('fallow --version','fallow dead-code','fallow architecture','fallow architecture --format json') }
             '12' { $argsForRun.AllowedShell = @('fallow --version','crapper --help','mutator --help','dryer --help') }
             '13' {
@@ -81,7 +95,12 @@ try {
         $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
         $acpUsage = $acp.result.usage | Where-Object { $_ } | Select-Object -Last 1
         $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
-        $manifest = Import-Csv -LiteralPath "$EvidenceRoot/pristine-sha256.csv"
+        $heldOut = if ($test -eq '21') { 'rollup' } elseif ($test -eq '22') { 'job-queue' }
+        $manifest = if ($heldOut) {
+            [pscustomobject]@{ file = "$heldOut.mjs"; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$heldOut.mjs").Hash }
+        } else {
+            Import-Csv -LiteralPath "$EvidenceRoot/pristine-sha256.csv"
+        }
         $after = @(Get-ChildItem -LiteralPath $run.workspace -Recurse -File -Force | ForEach-Object {
             [pscustomobject]@{ file = [IO.Path]::GetRelativePath($run.workspace,$_.FullName); sha256 = (Get-FileHash -LiteralPath $_.FullName).Hash }
         })
@@ -92,6 +111,11 @@ try {
             docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --workdir /lab $nodeImage timeout -k 5 45 node --test 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
             $checkExit = $LASTEXITCODE
         }
+        if ($heldOut) {
+            $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$heldOut.test.mjs").Path
+            docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
+            $checkExit = $LASTEXITCODE
+        }
         $findings = [ordered]@{
             id = $test
             session = @($sessions)
@@ -99,6 +123,11 @@ try {
             wallSeconds = [math]::Round(([datetime]$run.endUtc - [datetime]$run.beginUtc).TotalSeconds,2)
             exitCode = $run.exitCode
             timedOut = $run.timedOut
+            candidate = $run.candidate
+            completionGuidance = $run.completionGuidance
+            commandGuidance = $run.commandGuidance
+            runtimeContext = $run.context
+            modelDigest = $run.digest
             actions = @($calls | ForEach-Object { @{ tool = $_.part.tool; status = $_.part.state.status; skill = $_.part.state.input.id; command = $_.part.state.input.command } })
             acpToolUpdates = @($acpUpdates | Where-Object sessionUpdate -in @('tool_call', 'tool_call_update'))
             outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
