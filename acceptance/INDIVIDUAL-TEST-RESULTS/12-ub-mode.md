@@ -1,5 +1,11 @@
 # 12 UB-mode
 
+## 128K edit-recovery retry and HTTP verifier follow-up
+
+**FAIL for the API.** UB-mode loaded and Crapper completed. Dryer help ran, and Mutator did not complete. The patch passed all nine workspace tests and all four public module checks. The independent idempotency suite passed 1/3. An identical retry succeeded, but two conflicting-ID cases failed. The patch added no HTTP reservation route. The session timed out after 232.49 seconds with no provider errors.
+
+The public UB-mode verifier now adds a loopback test for stock creation, reservation replay and invalid input. On the saved UB-mode patch, the wrapper passed the four module checks and rejected the missing HTTP contract. The updated shared HTTP test passed on the saved ECC candidate. The original rerun and both replays are recorded under `EXECUTION-TRACES/test12-20261208-191606`.
+
 **FAIL.** The agent loaded `ub-mode` and `ub-gates` and added a sequential identical-retry test. All eight fixture tests passed in the evaluator container. Repeating the exact request left three units from an initial stock of five. Reusing the same reservation ID with a different quantity was accepted and reduced stock to two. Separate overlapping requests for four units each both succeeded against five units of stock. The API therefore missed the identifier and stock constraints in the brief.
 
 The agent's eight shell attempts returned errors. It wrote a test before implementing the change, and the trace contains neither an executed red test nor an executed green test by the agent. Crapper, Dryer and Mutator gates were unverified. The final agent verdict was PARTIAL.

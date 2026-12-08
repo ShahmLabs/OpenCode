@@ -47,16 +47,16 @@ try {
         $expectedCount = 3
         $settings = @()
         $contracts = @('/contract.test.mjs')
-        if ($contractName -eq 'reservation-idempotency') {
-            $contractFile = 'reservation'
-            $expectedCount = 4
-            $settings = @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
-        } elseif ($contractName -eq 'reservation-http') {
+        if ($contractName -in @('reservation-idempotency','reservation-http')) {
             $contractFile = 'reservation'
             $expectedCount = 4
             $httpContract = Join-Path $PSScriptRoot 'verification/inventory-http-contract.test.mjs'
             $settings = @('--mount', "type=bind,source=$httpContract,target=/http-contract.test.mjs,readonly")
             $contracts += '/http-contract.test.mjs'
+        }
+        if ($contractName -eq 'reservation-idempotency') {
+            $expectedCount++
+            $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
         }
         $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
         $checks = docker.exe @container @settings --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `

@@ -231,7 +231,10 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             )
         }
         if ($Test -eq '12' -and $ReservationContract) {
-            $helpText += 'Use loopback HTTP tests for the reservation API. Preserve existing Inventory.reserve(sku, quantity) calls and accept the reservation ID as an optional third argument. Run the fixed verifier before and after the fix.'
+            $helpText += @(
+                'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
+                'Preserve existing Inventory.reserve(sku, quantity) calls and accept the reservation ID as an optional third argument. Run the fixed verifier before and after the fix.'
+            )
         }
         if ($Candidate -and $Test -eq '15' -and $WorkspaceVerification) {
             $helpText += 'Preserve the package module format and the existing createServer export. Run the fixed verifier after changing the server, and resolve startup or import errors before reporting the implementation complete.'
