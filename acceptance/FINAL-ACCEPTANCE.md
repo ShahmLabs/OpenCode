@@ -41,3 +41,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 20 | Windows-MCP | BLOCKED | The profile and tool exclusion were verified. Notepad interaction still awaits the deferred Sandbox reboot. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#windows-mcp-catalog-follow-up) |
 
 Raw evidence for the catalog and runner comparison is in `EXECUTION-TRACES/live-opencode-catalog-64k-20261208.json`, `live-opencode-128k-transition-20261208.json` and `live-opencode-catalog-128k-20261208.json`. The observations remain separate from the original component baseline.
+
+## OpenCode browser follow-up
+
+The OpenCode browser extension was enabled when the agent's `browse.status` call returned `401: Missing or invalid browse relay token`. Confirm that the running OpenCode process and the relay use the matching credential without printing its value. Recheck `browse.status` and perform a read-only tab check from OpenCode. Compare results with both browser extensions enabled and with only the OpenCode extension enabled in the same test profile. A conflict with the ChatGPT control extension remains a hypothesis.
