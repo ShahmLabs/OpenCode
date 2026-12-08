@@ -240,6 +240,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         if ($Candidate -and $Test -eq '15' -and $WorkspaceVerification) {
             $helpText += 'Preserve the package module format and the existing createServer export. Run the fixed verifier after changing the server, and resolve startup or import errors before reporting the implementation complete.'
             $helpText += 'The fixed verifier runs on a fresh writable copy. Include a test that starts without pre-created application storage, creates a task through HTTP, restarts the server, and reads back the task.'
+            $helpText += 'Treat [REDACTED] in a tool result as missing text. Leave masked lines in place, use targeted edits anchored on unmasked text, and never write [REDACTED] into source or tests. Reuse the fixture login flow for authenticated checks.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
             $helpText += @(
@@ -386,6 +387,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'shipping'
+    } elseif ($Candidate -and $WorkspaceVerification -and $Test -eq '15') {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'matt-pocock'
     } else {
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_CONTRACT')
     }

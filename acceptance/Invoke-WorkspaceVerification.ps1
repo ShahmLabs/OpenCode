@@ -20,6 +20,18 @@ $ownsLock = $false
 try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Workspace verification is already running.' }
+    $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
+    if (-not $InventoryMutationWorker -and $contractName -eq 'matt-pocock') {
+        $source = Get-ChildItem -Path 'src', 'tests' -Recurse -File -Include '*.js','*.mjs','*.cjs','*.ts'
+        $markers = $source | Select-String -SimpleMatch -Pattern '[REDACTED]' -List
+        if ($markers) {
+            foreach ($marker in $markers) {
+                $path = [IO.Path]::GetRelativePath($workspace, $marker.Path)
+                Write-Output "Redaction placeholder in $($path) at line $($marker.LineNumber). Preserve any masked original lines using targeted edits."
+            }
+            exit 3
+        }
+    }
     $image = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
     $testFiles = if ($InventoryMutationWorker) { @('tests/inventory.test.js') } else { @() }
     $container = @('run','--rm','--pull','never','--network','none','--read-only','--user','1000:1000',
@@ -32,7 +44,6 @@ try {
     }
     $output = docker.exe @container $image timeout -k 2 25 @testCommand | Select-Object -Last 60
     $workspaceResult = $LASTEXITCODE
-    $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
     $output | Write-Output
     if ($workspaceResult -ne 0) {
         Write-Output "Workspace verification result: failed (exit $workspaceResult)."
