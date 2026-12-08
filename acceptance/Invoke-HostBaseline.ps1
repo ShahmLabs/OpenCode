@@ -198,7 +198,10 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
             'Then implement the inventory API portion of the brief. Preserve the existing exports used by the fixture tests and run workspace verification.'
         ))
         if ($ReservationContract) {
-            Add-Content -LiteralPath "$config/AGENTS.md" -Value 'Add a workspace test that exercises the new inventory routes over loopback HTTP before reporting the API complete.'
+            Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+                'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
+                'Exercise these routes over loopback HTTP before reporting the API complete. Reject invalid quantities with a client-error status and preserve the existing balance.'
+            )
         }
     }
     if ($CommandGuidance -and $AllowedShell.Count) {
@@ -353,7 +356,13 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY')
     }
     if ($ReservationContract) {
-        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = if ($Test -eq '12') { 'reservation-idempotency' } else { 'reservation' }
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = if ($Test -eq '12') {
+            'reservation-idempotency'
+        } elseif ($EccProjectMemory) {
+            'reservation-http'
+        } else {
+            'reservation'
+        }
     } elseif ($TimeWindowsContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {

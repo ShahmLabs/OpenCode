@@ -42,18 +42,25 @@ try {
         exit 2
     }
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
-    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','reservation-idempotency','time-windows','shipping')) {
+    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','reservation-idempotency','reservation-http','time-windows','shipping')) {
         $contractFile = $contractName
         $expectedCount = 3
         $settings = @()
+        $contracts = @('/contract.test.mjs')
         if ($contractName -eq 'reservation-idempotency') {
             $contractFile = 'reservation'
             $expectedCount = 4
             $settings = @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
+        } elseif ($contractName -eq 'reservation-http') {
+            $contractFile = 'reservation'
+            $expectedCount = 4
+            $httpContract = Join-Path $PSScriptRoot 'verification/inventory-http-contract.test.mjs'
+            $settings = @('--mount', "type=bind,source=$httpContract,target=/http-contract.test.mjs,readonly")
+            $contracts += '/http-contract.test.mjs'
         }
         $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
         $checks = docker.exe @container @settings --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
-            $image timeout -k 2 25 node --test --test-reporter=tap /contract.test.mjs
+            $image timeout -k 2 25 node --test --test-reporter=tap @contracts
         $result = $LASTEXITCODE
         $checks | Write-Output
         if ($result -ne 0 -or ('# tests {0}' -f $expectedCount) -cnotin $checks -or ('# pass {0}' -f $expectedCount) -cnotin $checks) {
