@@ -6,7 +6,9 @@
 
 Session `ses_da9ccc5ecffe1fQt73kGCFm8V`. Evidence includes `evaluator-task-storage.txt` in `EXECUTION-TRACES/test10-20261208-150845` and the [evaluator test](../verification/ponytail-task-storage.test.mjs).
 
-The [independent HTTP check](../verification/ponytail-task-http.test.mjs) ran the saved app in an offline container with scratch storage. Both cases passed. The authenticated API created and completed a task, then returned it after a real server-process restart. Invalid titles, priorities and missing task IDs were rejected without changing the task list. The overall result remains **PARTIAL** because the agent did not finish its response and the revised UI was outside this check. Evidence is in `EXECUTION-TRACES/test10-20261208-150845/evaluator-task-http.tap`.
+The [independent HTTP check](../verification/ponytail-task-http.test.mjs) ran the saved app in an offline container with scratch storage. Both cases passed. The authenticated API created and completed a task, then returned it after a real server-process restart. Invalid titles, priorities and missing task IDs were rejected without changing the task list. Evidence is in `EXECUTION-TRACES/test10-20261208-150845/evaluator-task-http.tap`.
+
+A separate offline HTTP check confirmed that the served page matched the captured artifact hash. Replaying the exact sign-in request supplied by the page returned HTTP 401 and issued no session cookie. The task list likewise returned HTTP 401, while the health endpoint returned HTTP 200. Source inspection also found no label for the priority selector and no code that updates the stock display. The overall result remains **PARTIAL**. The authenticated API passed, the supplied UI could not sign in on first load, and AWAC interrupted the agent's response. Evidence is in `EXECUTION-TRACES/test10-20261208-150845/evaluator-task-ui.json`.
 
 ## Resumed 64K baseline
 
