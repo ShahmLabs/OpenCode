@@ -28,7 +28,7 @@ The baseline resumed with the pinned model at 64K after the 128K load rolled bac
 | UB-mode | **FAIL.** Sequential retry protection worked. Concurrent reservations and invalid quantities still failed, and no HTTP route was added. |
 | Crapper | **PARTIAL.** Baseline scoring and complexity reduction were verified. The copy matched 24 of 36 independent cases. |
 | Matt Pocock | **PARTIAL.** The 128K retry completed four skill calls and wired the application routes. Independent HTTP verification passed 2/4 on a fresh copy and 3/4 after adding the missing data directory. The dashboard metrics are incomplete. Review was verified in a separate session. [Component results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#combined-128k-retry) |
-| ECC | **PARTIAL.** Both skills and project memory save and recall completed. The inventory API was incomplete and all three independent behavior checks failed. |
+| ECC | **PARTIAL.** Both skills and quoted project memory save and recall completed. The inventory routes passed 2/4 independent HTTP cases. Invalid quantities changed stock, all three independent module checks failed, and the baseline login check regressed. [Component results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#64k-contract-retry) |
 | UML Viewer | **PASS for offline visualization.** OpenCode invoked the real viewer and reported the four displayed dependency edges. No quality metrics were available in the fixture. |
 
 Raw evidence for the catalog and runner comparison is in `EXECUTION-TRACES/live-opencode-catalog-64k-20261208.json`, `live-opencode-128k-transition-20261208.json` and `live-opencode-catalog-128k-20261208.json`. The observations remain separate from the original component baseline.
