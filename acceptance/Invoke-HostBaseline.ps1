@@ -355,9 +355,18 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         while (-not $process.WaitForExit(5000)) {
             $process.Refresh()
             $gpu = & nvidia-smi --query-gpu=memory.used,utilization.gpu --format=csv,noheader
-            $ram = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
-            @{ utc = [DateTime]::UtcNow.ToString('o'); gpu = $gpu; freePhysicalKiB = $ram; clientWorkingSetBytes = $process.WorkingSet64 } |
-                ConvertTo-Json -Compress | Add-Content -LiteralPath "$trace/resources.jsonl"
+            $memory = Get-CimInstance Win32_PerfRawData_PerfOS_Memory -Property AvailableBytes,CommittedBytes,CommitLimit
+            $runtime = Get-Process -Name llama-server,vmmemWSL -ErrorAction SilentlyContinue
+            @{
+                utc = [DateTime]::UtcNow.ToString('o')
+                gpu = $gpu
+                freePhysicalKiB = [long]($memory.AvailableBytes / 1KB)
+                committedBytes = $memory.CommittedBytes
+                commitLimitBytes = $memory.CommitLimit
+                clientWorkingSetBytes = $process.WorkingSet64
+                nativeRunnerPrivateBytes = [long](($runtime | Where-Object ProcessName -eq 'llama-server' | Measure-Object PrivateMemorySize64 -Sum).Sum)
+                wslPrivateBytes = [long](($runtime | Where-Object ProcessName -eq 'vmmemWSL' | Measure-Object PrivateMemorySize64 -Sum).Sum)
+            } | ConvertTo-Json -Compress | Add-Content -LiteralPath "$trace/resources.jsonl"
             if ($timer.Elapsed.TotalSeconds -ge $TimeoutSeconds) {
                 $timedOut = $true
                 $process.Kill($true)
