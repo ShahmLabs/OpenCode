@@ -14,10 +14,10 @@ The host runner now sets a `subagent` deny rule when building each isolated prof
 
 ## AWAC MCP tool plan
 
-- Add optional waiting to `awac_set_27b` and a read-only `awac_wait_for_state` for a transition by ID. A waiting call returns when the requested state is verified, the transition fails or rolls back, or the timeout expires. A successful load confirms the pinned digest and requested 64K or 128K context through Ollama. A timeout returns the last stage and transition ID so the caller can resume waiting without sending another load or unload.
+- The [AWAC MCP patch](awac-mcp-residency-wait.patch) adds read-only `awac_wait_for_state` to the installed MCP source. It returns on verified residency, observed failure, or timeout. For a loaded result it checks the pinned digest, CUDA placement and requested context through local Ollama metadata. The controller's telemetry has no transition ID, so the result describes the observed state and last stage. Waiting inside `awac_set_27b` and transition IDs remain pending.
 - Extend status with the last handoff result, failure stage and rollback destination. Include live RAM and VRAM headroom, the recovery hold, active inference and HEVC tickets so the caller can diagnose why a change is blocked. Keep these checks read-only.
 - Add a read-only context check that reports the AWAC target, the Ollama resident context and the limit OpenCode exposes for the same model. Return a mismatch with all three observed values. This check does not initiate a model handoff or refresh a profile.
-- Verify a successful 64K or 128K load, an unload, a failed load that restores the previous runner, and a timeout followed by a completed wait using the same transition ID. Exercise the comparison against both OpenCode context limits.
+- A fresh MCP session verified the registered tool against live 128K and returned a timeout for a 64K request during that same residency. An invalid context for unload was rejected. Isolated branch checks covered failure and an observed load ending unloaded. Live unload and failure checks remain to be run. Existing MCP client processes load the new tool on their next start. `EXECUTION-TRACES/awac-mcp-residency-wait.json`.
 
 ## Verified evaluator candidates
 
