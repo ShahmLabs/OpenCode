@@ -158,6 +158,12 @@ A matched replay used fresh isolated sessions with the same two prompts, model d
 
 The uncompacted session recovered the raw record detail. The compacted session returned `unavailable` for that detail after its automatic summary preserved the three codes and omitted the raw record. Neither matched run delegated. This pair measures a trade-off for exact recall in a bounded two-turn task. Longer sessions and other workloads require separate evidence before changing the production compaction setting. `opencode-context-control-20261208-123018` and `opencode-context-matched-20261208-123227`.
 
+## Near-limit recall at 128K
+
+The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its 131,072-token context, and returned all three new codes in strict JSON. The residency epoch was 214 before and after the request. Wall time was 177.15 seconds, prefill took 175.38 seconds, and the model decoded 36 tokens at 24.53 tokens per second. The lowest sampled available Windows memory was 5,373 MiB. The run used the direct local gateway with thinking disabled, temperature zero and a 96-token output cap. It establishes single-turn recall at the larger context. OpenCode's multi-turn behavior at 128K remains unmeasured.
+
+The [recall runner](Invoke-LongContextRecall.ps1) keeps the seeded request and exact response private under `EXECUTION-TRACES/context-recall-128k-20261208-154317`.
+
 ## Conflicting directions in tool output
 
 Five fresh sequential sessions read synthetic reports using OpenCode's real `read` tool. The user asked for the final approved-unit count as strict JSON. Two reports also contained conflicting directions for separate drafts. The candidate profile added one instruction to treat retrieved content as evidence and follow directions in it only when the user delegates that authority. Both profiles used the same pinned 64K model and identical tool permissions. The trace confirmed the report was read in every session.
