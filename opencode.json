@@ -50,6 +50,11 @@
   ],
   "mcp": {
     "servers": {
+      "browse": {
+        "type": "local",
+        "command": ["{env:USERPROFILE}/.local/bin/browse.exe", "mcp"],
+        "timeout": 30000
+      },
       "windows-mcp": {
         "codemode": false,
         "timeout": 30000,
