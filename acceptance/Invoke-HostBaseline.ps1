@@ -202,7 +202,10 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             'ecc memory search Inventory --scope project --json'
         )
         $AllowedShell += $memoryCommands
-        $AllowedShell += 'ecc memory save --scope project --title "Inventory" --kind decision --body-file ecc-session-note.txt --json'
+        $AllowedShell += @(
+            'ecc memory save --scope project --title "Inventory" --kind decision --body-file ecc-session-note.txt --json',
+            'ecc memory search "Inventory" --scope project --json'
+        )
         Add-Content -LiteralPath "$config/AGENTS.md" -Value (@(
             '', 'Read fixtures/planning/brief.md and load change-impact and context-and-decisions.',
             'Before coding, write one decision from the brief in ecc-session-note.txt and verify ECC project memory with these exact commands in order:'
@@ -211,8 +214,9 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         ))
         if ($ReservationContract) {
             Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+                'The public verifier calls canReserve and Inventory directly. Keep quantity validation and the stock check and update in src/inventory.js, preserve its existing exports and return values, and call that module from the HTTP routes.',
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
-                'Exercise these routes over loopback HTTP before reporting the API complete. Reject invalid quantities with a client-error status and preserve the existing balance.',
+                'Preserve fixture login and session checks with targeted edits around masked tool output. Run the fixed verifier for both the module and authenticated loopback routes before reporting completion. Reject invalid quantities with a client-error status and preserve the existing balance.',
                 'An identical retry may return success. A reused reservation ID with different data must return a conflict without changing stock, even when the requests overlap.'
             )
         }
