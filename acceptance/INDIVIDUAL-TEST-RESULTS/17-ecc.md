@@ -27,3 +27,9 @@ AWAC paused during the API work. The artifact had no inventory HTTP routes and c
 **PARTIAL.** The agent loaded both ECC skills and completed project memory initialization, save and recall. The saved decision `mem_20261208_c090ade29f1048548478` was present in the assigned project vault. This time the provider completed the session, and all seven workspace tests passed. The patch still added no inventory HTTP route and failed all three independent inventory checks for invalid quantities and concurrent reservations. The PASS verdict applied only to the demonstrated memory sequence.
 
 Session `ses_da9bd77c5ffePIzbgcvG84m89U` finished in 80.70 seconds with 1,937 output tokens. Evidence is in `EXECUTION-TRACES/test17-20261208-152526`.
+
+## 64K contract retry
+
+**PARTIAL.** The candidate reused the public reservation checks and requested loopback HTTP coverage for the new API. It called both ECC skills and initialized the project vault. The exact-command policy denied a save with a quoted `"Inventory"` title. After several denied variants, the approved unquoted command saved one record. AWAC stopped inference for memory pressure before recall or API edits. The session ended after 170.22 seconds and sampled as little as 69 MiB of available RAM. All seven original tests passed on the unchanged application. The agent never reached the added contract checks. `EXECUTION-TRACES/test17-20261208-162700`.
+
+The isolated ECC profile now permits the single quoted spelling along with the existing command. It still requires project scope, the same relative note file, and JSON output. A separate CLI check initialized a disposable project vault, saved with the quoted title, and recalled the same record ID. The user-scope path stayed absent. The repaired permission path still needs an end-to-end OpenCode run. `EXECUTION-TRACES/ecc-quoted-save-20261208-162913`.

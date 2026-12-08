@@ -46,8 +46,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($ReservationContract -and ($Test -ne '11' -or -not $Candidate -or -not $WorkspaceVerification)) {
-    throw 'The reservation contract is scoped to the test 11 candidate with workspace verification.'
+if ($ReservationContract -and ($Test -notin @('11','17') -or -not $Candidate -or -not $WorkspaceVerification)) {
+    throw 'The reservation contract is scoped to test 11 and 17 candidates with workspace verification.'
 }
 if ($TimeWindowsContract -and ($Test -ne '25' -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The time-windows contract is scoped to the test 25 candidate with workspace verification.'
@@ -180,12 +180,16 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
             'ecc memory search Inventory --scope project --json'
         )
         $AllowedShell += $memoryCommands
+        $AllowedShell += 'ecc memory save --scope project --title "Inventory" --kind decision --body-file ecc-session-note.txt --json'
         Add-Content -LiteralPath "$config/AGENTS.md" -Value (@(
             '', 'Read fixtures/planning/brief.md and load change-impact and context-and-decisions.',
             'Before coding, write one decision from the brief in ecc-session-note.txt and verify ECC project memory with these exact commands in order:'
         ) + $memoryCommands + @(
             'Then implement the inventory API portion of the brief. Preserve the existing exports used by the fixture tests and run workspace verification.'
         ))
+        if ($ReservationContract) {
+            Add-Content -LiteralPath "$config/AGENTS.md" -Value 'Add a workspace test that exercises the new inventory routes over loopback HTTP before reporting the API complete.'
+        }
     }
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
