@@ -83,6 +83,16 @@
   ],
   "mcp": {
     "servers": {
+      "awac": {
+        "type": "local",
+        "command": [
+          "D:/AI/AWAC-MCP/.venv/Scripts/pythonw.exe",
+          "-B",
+          "D:/AI/AWAC-MCP/server.py",
+          "--opencode-read-only"
+        ],
+        "timeout": 250000
+      },
       "docs-mcp-server": {
         "type": "remote",
         "url": "http://127.0.0.1:6280/mcp",
