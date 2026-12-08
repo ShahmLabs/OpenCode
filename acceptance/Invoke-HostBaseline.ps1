@@ -352,6 +352,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     if ($QualityParserOverlay) {
+        $start.Environment['PYTHONUTF8'] = '1'
         $quality = Join-Path $EvidenceRoot 'quality-candidate'
         $wheel = Join-Path $quality 'tree_sitter_language_pack-1.29.0-cp311-abi3-win_amd64.whl'
         $digest = 'bb8e061effa46f57dc4dc47b910ace81c730e592d5e7efcea4b53cde923ca0aa'
