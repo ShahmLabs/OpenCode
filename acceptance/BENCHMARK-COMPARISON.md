@@ -204,6 +204,19 @@ The default control reused 117,131 cached input tokens. Its compaction record an
 
 The first short streaming chat probe hit its 25-second client timeout without a complete measurement. After AWAC reported no active requests, `/api/generate` and `/api/chat` each returned the requested literal with thinking disabled. The first response token arrived in 552 ms and 445 ms respectively. The OpenAI-compatible route returned a first stream chunk in 252 ms but emitted no visible answer before the 24-token cap. The pinned model stayed at epoch 256. These controls show that the long UB-mode pause did not recur on the short idle requests. The traces do not establish why the earlier requests stalled. `EXECUTION-TRACES/latency-probe-20261208-215442`.
 
+### Matched gateway throughput at 64K and 128K
+
+The pinned 27B answered the same two streaming `/api/generate` requests at both context settings, with thinking disabled and the same temperature, seed and output cap. Request hashes and response bytes matched across settings. All four answers returned the exact batch and 32 ordered readings. Each result used one request, with stable residency during the two requests at each setting.
+
+| Input | Context | First token | Decode tokens/s | Total time |
+| --- | ---: | ---: | ---: | ---: |
+| 1,620 tokens | 64K | 2.11 s | 48.63 | 8.84 s |
+| 1,620 tokens | 128K | 2.00 s | 48.12 | 8.80 s |
+| 25,382 tokens | 64K | 24.68 s | 41.32 | 32.61 s |
+| 25,382 tokens | 128K | 24.59 s | 41.08 | 32.56 s |
+
+Each answer used 327 output tokens. The configured context differed by a factor of two, and the observed total time differed by at most 50 ms. The longer input added about 23 seconds to first-token latency in both settings. These measurements support reducing prompt size for this workload. They do not establish repeat-run variance, an OpenCode tool-loop speedup, or performance above 25,382 input tokens. Requests and results are in `EXECUTION-TRACES/throughput-matched-20261209`.
+
 ## Near-limit recall at 128K
 
 The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its 131,072-token context, and returned all three new codes in strict JSON. The residency epoch was 214 before and after the request. Wall time was 177.15 seconds, prefill took 175.38 seconds, and the model decoded 36 tokens at 24.53 tokens per second. The lowest sampled available Windows memory was 5,373 MiB. The run used the direct local gateway with thinking disabled, temperature zero and a 96-token output cap. It establishes single-turn recall at the larger context.
