@@ -41,10 +41,11 @@ function formResponse(params) {
   if (params.mode !== 'form') return { action: 'decline' };
   const schema = params.requestedSchema;
   const content = {};
-  for (const [key, field] of Object.entries(schema?.properties ?? {})) {
-    if (key.endsWith('_custom')) continue;
-    const wording = [key, field.title, field.description, params.message].join(' ').toLowerCase();
-    const preference = preferences.find(([pattern]) => pattern.test(wording));
+  const fields = Object.entries(schema?.properties ?? {}).filter(([key]) => !key.endsWith('_custom'));
+  for (const [key, field] of fields) {
+    const wording = [key, field.title, field.description].join(' ').toLowerCase();
+    const preference = preferences.find(([pattern]) => pattern.test(wording)) ??
+      (fields.length === 1 ? preferences.find(([pattern]) => pattern.test(String(params.message).toLowerCase())) : undefined);
     if (!preference) continue;
     const [, preferred, freeText] = preference;
     const selection = field.items ?? field;
