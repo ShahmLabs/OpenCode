@@ -1,5 +1,11 @@
 # 18 Impeccable
 
+## Headless browser follow-up
+
+**PASS for the scoped browser checks.** Headless Chromium confirmed that the earlier redesign fit both widths but left the alert visible after dismissal. The next fresh session loaded Impeccable, redesigned the page, and passed the fixed browser check. The evaluator reran it independently. At 375 and 1280 pixels the page had no horizontal overflow, the accessibility tree exposed the name “Filter services,” and the alert disappeared after a click. Contrast ratios and screen-reader behavior were outside these checks.
+
+Evidence is in `EXECUTION-TRACES/impeccable-browser-check.json` and `EXECUTION-TRACES/test18-20261208-130637/independent-browser-check.json`.
+
 ## Retry after HEVC drained
 
 **PARTIAL.** The fresh session invoked `impeccable` and rewrote `ui/index.html`. Source inspection verified the viewport declaration, responsive grid and mobile breakpoint, accessible filter naming and an alert live region. The rewrite removed the original dismissal handler and supplied no replacement script, so the Dismiss alert button became inert. Responsive rendering and assistive-technology behavior were not independently exercised in a browser.

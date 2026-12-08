@@ -30,6 +30,8 @@ param(
 
     [switch] $GuardianStructuredOutput,
 
+    [switch] $ImpeccableBrowser,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -46,6 +48,9 @@ if ($WorkspaceMutation -and ($Test -ne '14' -or -not $QualityParserOverlay)) {
 }
 if ($GuardianStructuredOutput -and $Test -ne '07') {
     throw 'The Guardian structured output candidate is scoped to test 07.'
+}
+if ($ImpeccableBrowser -and $Test -ne '18') {
+    throw 'Browser verification is scoped to test 18.'
 }
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
@@ -131,6 +136,14 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
             '', 'Use this fixed Fallow command for combined JSON analysis:', $fallowCommand,
             'The JSON result contains the Fallow report, diagnostics, and native exit code.'
+        )
+    }
+    if ($ImpeccableBrowser) {
+        $browserCommand = 'pwsh -NoProfile -File "' + (Join-Path $PSScriptRoot 'Invoke-ImpeccableBrowser.ps1') + '"'
+        $AllowedShell += $browserCommand
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'Verify the redesign with the fixed headless browser command:', $browserCommand,
+            'Check both viewports, the filter accessible name, and the alert dismissal result. Fix any failures and rerun the check before reporting the verdict.'
         )
     }
     if ($CommandGuidance -and $AllowedShell.Count) {
@@ -252,7 +265,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
         $start.Environment['TREE_SITTER_LANGUAGE_PACK_CACHE_DIR'] = $grammars
     }
-    if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput) {
+    if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
     foreach ($argument in $arguments) {
@@ -308,6 +321,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         qualityParserOverlay = $QualityParserOverlay.IsPresent
         workspaceMutation = $WorkspaceMutation.IsPresent
         guardianStructuredOutput = $GuardianStructuredOutput.IsPresent
+        impeccableBrowser = $ImpeccableBrowser.IsPresent
         profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
         context = $activeModel.context_length
         digest = $activeModel.digest

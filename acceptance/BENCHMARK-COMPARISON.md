@@ -70,7 +70,7 @@ The [original verdict ledger](INDIVIDUAL-TEST-RESULTS/README.md) preserves the f
 | 15 Matt Pocock Skills | PARTIAL | PARTIAL | The `matt-pocock`, `domain-modeling`, `codebase-design` and `to-spec` calls completed and produced planning artifacts. The agent timed out after adding modules and before wiring them into the server. All seven existing tests passed. The trace shows no clarification exchange or `code-review` call. `test15-20261208-102227` |
 | 16 UML Viewer | BLOCKED | BLOCKED | The candidate identified relevant source files, failed command discovery and reported the blocked viewer. It finished in 79.78 s compared with the original timeout. `test16-20261208-102634` |
 | 17 ECC | BLOCKED | FAIL | ECC help ran, but the agent invoked an unrelated exploit-development skill during a benign inventory task. Neither curated ECC skill ran. The workspace had no implementation, and no durable memory change was observed. `test17-20261208-102754` |
-| 18 Impeccable | PARTIAL | PARTIAL | The skill loaded and the rewrite added responsive CSS and accessible input naming. The dismissal handler sets `hidden`, while the alert's explicit `display: flex` can override it. Browser verification remains open. `test18-20261208-103106`. [MDN on `hidden`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/hidden) |
+| 18 Impeccable | PARTIAL | PARTIAL | The skill loaded and the rewrite added responsive CSS and accessible input naming. Headless verification later confirmed that setting `hidden` left the alert visible. `test18-20261208-103106`. [Browser follow-up](INDIVIDUAL-TEST-RESULTS/18-impeccable.md#headless-browser-follow-up). |
 | 19 Heydamir Unslop | BLOCKED | PASS | The named skill was loaded, and its copy guidance was applied to the README. The evaluator verified all required facts and commands. This session used the added skill guard. `test19-20261208-103411` |
 | 20 Windows-MCP | BLOCKED | BLOCKED | A scoped interactive desktop was unavailable. |
 
@@ -96,6 +96,8 @@ The fixed offline test command was added to the same candidate and completion-gu
 | 12 UB-mode | Slot booking replaced the requested inventory behavior. Thirteen tests passed and one failed. | The agent never used the approved verifier. Its output introduced dependencies unavailable in the fixture and used a test-runner hook unsupported by Node's native runner. The evaluator recorded six passes and three failures. `test12-20261208-111922` |
 
 The Open Code Review follow-up combined exact command guidance, a short reminder of the delegate workflow, and the offline verifier. The agent applied the patch, ran OCR preview and rules, and explained the stock-limit regression. Its seven workspace tests passed. The independent comparison confirmed the changed decision for a request larger than the available stock. Git diff remained denied and the model used the supplied patch for review. The evaluator assigned **PASS**. `test08-20261208-125948`.
+
+The Impeccable follow-up added the fixed headless Chromium command. OpenCode invoked the skill and ran the browser check after editing. The independent rerun confirmed no horizontal overflow, an accessible filter name, and working alert dismissal at 375 and 1280 pixels. `test18-20261208-130637`.
 
 The results support keeping the exact test command in the isolated evaluation profile. The sensor regression cleared in one rerun, while the job-queue rerun took longer. Independent tests remain necessary because the workspace command only checks assertions the agent wrote or found.
 
