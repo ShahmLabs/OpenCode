@@ -151,6 +151,14 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
             'Check both viewports, the filter accessible name, and the alert dismissal result. Fix any failures and rerun the check before reporting the verdict.'
         )
     }
+    if ($Candidate -and $Test -eq '16') {
+        $viewerCommand = 'pwsh -NoProfile -File "' + (Join-Path $PSScriptRoot 'Invoke-UmlViewerFixture.ps1') + '"'
+        $AllowedShell += $viewerCommand
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'Use this fixed offline UML Viewer command in the assigned workspace:', $viewerCommand,
+            'Use its dependency and rendering evidence. Report whether quality metrics were available.'
+        )
+    }
     if ($EccProjectMemory) {
         $memoryCommands = @(
             'ecc memory init --scope project --json',
@@ -188,7 +196,16 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         }
         Add-Content -LiteralPath "$config/AGENTS.md" -Value $helpText
     }
-    New-Item -ItemType Junction -Path "$config/skills" -Target (Resolve-Path "$PSScriptRoot/../.opencode/skills").ProviderPath | Out-Null
+    if ($Test -eq '01') {
+        $auditSkill = Join-Path $env:USERPROFILE '.agents/skills/security-audit'
+        if ((Get-FileHash -LiteralPath "$auditSkill/SKILL.md").Hash -ne '2A68AB5531DFCCEDAC2B054E0814F2B6517DAAE9887B3EE40AFCC5D8A7063C3A') {
+            throw 'The Cloudflare skill does not match the reviewed source-only test version.'
+        }
+        New-Item -ItemType Directory -Path "$config/skills" | Out-Null
+        Copy-Item -LiteralPath $auditSkill -Destination "$config/skills" -Recurse
+    } else {
+        New-Item -ItemType Junction -Path "$config/skills" -Target (Resolve-Path "$PSScriptRoot/../.opencode/skills").ProviderPath | Out-Null
+    }
     Copy-Item -LiteralPath "$base/cache/opencode/npm" -Destination $cache -Recurse
     if ($GuardianStructuredOutput) {
         $module = Join-Path $cache 'npm/opencode-guardian@0.19.0/1796679125202/node_modules/opencode-guardian/dist/secrets/sanitizer.js'
@@ -290,7 +307,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
         $start.Environment['TREE_SITTER_LANGUAGE_PACK_CACHE_DIR'] = $grammars
     }
-    if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser) {
+    if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser -or ($Candidate -and $Test -eq '16')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
     if ($EccProjectMemory) {
