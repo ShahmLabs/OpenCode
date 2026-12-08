@@ -6,6 +6,12 @@
 
 The public UB-mode verifier now adds a loopback test for stock creation, reservation replay and invalid input. On the saved UB-mode patch, the wrapper passed the four module checks and rejected the missing HTTP contract. The updated shared HTTP test passed on the saved ECC candidate. The original rerun and both replays are recorded under `EXECUTION-TRACES/test12-20261208-191606`.
 
+## Fresh 128K retry with the HTTP verifier
+
+**FAIL for the API.** The candidate loaded UB-mode and added all three inventory routes, which were missing in the previous patch. It passed all twelve workspace tests and the three module checks for quantity and overselling, but passed none of the three independent idempotency checks. The patch interpreted the three-argument reservation call as `(id, sku, quantity)` instead of preserving the candidate contract's `(sku, quantity, id)` form.
+
+The complete public verifier passed 3/5 cases. The HTTP server accepted the initial reservation and an identical replay. It also accepted a negative stock addition, leaving 4 units where 8 were expected. The model timed out after 231.68 seconds without reporting a verdict. No provider errors were recorded, and the 128K runner remained at epoch 254. Evidence is in `EXECUTION-TRACES/test12-20261208-192457`, including `evaluator-reservation-idempotency-http.tap`.
+
 **FAIL.** The agent loaded `ub-mode` and `ub-gates` and added a sequential identical-retry test. All eight fixture tests passed in the evaluator container. Repeating the exact request left three units from an initial stock of five. Reusing the same reservation ID with a different quantity was accepted and reduced stock to two. Separate overlapping requests for four units each both succeeded against five units of stock. The API therefore missed the identifier and stock constraints in the brief.
 
 The agent's eight shell attempts returned errors. It wrote a test before implementing the change, and the trace contains neither an executed red test nor an executed green test by the agent. Crapper, Dryer and Mutator gates were unverified. The final agent verdict was PARTIAL.
