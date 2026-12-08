@@ -9,8 +9,12 @@ Private trace root on the evaluation host is `%LOCALAPPDATA%/OpenCode-Acceptance
 | `gateway-smoke.json` | Request shape, reply, timing, active digest before and after and two GPU memory snapshots |
 | `tool-version-probes.jsonl` | Four evaluator-side version calls and exit codes |
 | `prep-failures.txt` | Extraction failures recorded during the archive's absence |
+| `osv-offline-reference.json`, `osv-offline-reference.stderr.txt`, `osv-offline-reference-metadata.json` | Retried evaluator scan with pinned public data, archive digest and result counts |
+| `active-model-provenance.json` | Active AWAC digest, matching publisher artifact and source repository metadata |
 | `fallow-evaluator.json`, `fallow-evaluator.stderr.txt` | Evaluator-side analyzer evidence and unevaluated agent behavior |
 | `osv-evaluator.json`, `osv-evaluator.stderr.txt`, `static-evaluator-exits.json` | Offline lockfile probe, missing advisory database and exit codes |
+
+For test 04, transfer only the public database archive at `osv-cache/osv-scalibr/npm/all.zip` into the guest's dedicated cache directory with the same relative layout. Set `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` to that cache root. The snapshot SHA-256 is `F92B6513525F0DADC24C18E500B0129AB981D66DAAAC67506B495363AD02F176`. Keep the evaluator reference and matching results on the host. [OSV offline mode](https://google.github.io/osv-scanner/usage/offline-mode/).
 
 Keep agent stdout, stderr, JSON stream, session ID, sanitized session export, and any private raw export captured via the same server before shutdown. Preserve the tool arguments and results, approvals, skill invocations, timestamps, resource samples, generated files and final diff. For interactive skills, preserve the scripted answer and each prompt/response exchange. Run a preflight to verify capture completeness. Avoid forwarding raw traces to the agent or copying evaluator material into its guest.
 

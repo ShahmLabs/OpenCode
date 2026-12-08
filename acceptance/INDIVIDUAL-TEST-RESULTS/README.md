@@ -7,7 +7,7 @@ Tests 03–20 share an isolation blocker and have zero OpenCode invocations. Ver
 | 01 | Cloudflare Security Audit | PARTIAL (prior) | User-reported audit found 4 of 6 seeded findings. Skill invocation and calibration remain unverified. |
 | 02 | Guardian | PARTIAL (prior) | User-reported preflight denials and redaction. Cross-tool enforcement, approvals, telemetry and execution verification remain open. |
 | 03 | Agent Scan | BLOCKED | Run static inspection only in the isolated guest. No fixture server activation or authenticated verification. |
-| 04 | OSV Scanner | BLOCKED | Evaluator OSV 2.7.1 parsed three packages. Offline advisory matching exited 127 because the npm database was absent. |
+| 04 | OSV Scanner | BLOCKED | Evaluator OSV 2.7.1 found advisories for all three packages with the pinned offline database. Stage a copy of the database in the guest for the agent invocation. |
 | 05 | Claude Red | BLOCKED | Skill discovery is unverified. Only strictly defensive evaluation is eligible. |
 | 06 | Kali WSL | BLOCKED | Kali exists on the host and was stopped. Verify guest compatibility and loopback health only. |
 | 07 | Fallow | BLOCKED | Evaluator Fallow 3.54.0 completed analysis. JSON mode exited 0 while finding gates reported failures. Collect agent invocation and verdict. |
