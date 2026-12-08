@@ -66,21 +66,18 @@ def compare_norms(gguf):
     return results
 
 
-def compare_projection(gguf):
-    name = 'blk.64.nextn.eh_proj.weight'
+def compare_q8_matrix(gguf, name, file, size, header, source):
     shape, kind, offset = gguf[name]
-    if shape != (10240, 5120) or kind != 8:
-        raise ValueError('Expected the reviewed Q8_0 MTP projection')
     columns, rows = shape
+    if columns % 32 or kind != 8:
+        raise ValueError(f'Expected a Q8_0 MTP matrix for {name}')
     row_bytes = columns // 32 * 34
-    file, size = 'model-mtp-restored.safetensors', 104_857_696
-    header = safetensors_header(file, size)
     results = []
     for row in (0, rows // 2, rows - 1):
         raw = fetch_range(ARCHIVE, WEIGHTS_START + offset + row * row_bytes, row_bytes, ARCHIVE_BYTES)
         target = [scale * value for scale, *block in struct.iter_unpack('<e32b', raw) for value in block]
         first = max(0, row - 1)
-        source_rows = source_bf16(file, size, header, 'mtp.fc.weight', (rows, columns), first * columns, 2 * columns)
+        source_rows = source_bf16(file, size, header, source, (rows, columns), first * columns, 2 * columns)
         at = (row - first) * columns
         expected = source_rows[at:at + columns]
         neighbor = source_rows[columns:] if at == 0 else source_rows[:columns]
@@ -90,7 +87,30 @@ def compare_projection(gguf):
             'neighborCosine': math.sumprod(target, neighbor) / (math.hypot(*target) * math.hypot(*neighbor)),
             'maxAbsoluteError': max(abs(x - y) for x, y in zip(target, expected, strict=True)),
         })
-    return {'source': 'mtp.fc.weight', 'gguf': name, 'columns': columns, 'sampledRows': results}
+    return {'source': source, 'gguf': name, 'columns': columns, 'sampledRows': results}
+
+
+def compare_projection(gguf):
+    name = 'blk.64.nextn.eh_proj.weight'
+    if gguf[name][0] != (10240, 5120):
+        raise ValueError('Expected the reviewed MTP projection shape')
+    file, size = 'model-mtp-restored.safetensors', 104_857_696
+    header = safetensors_header(file, size)
+    return compare_q8_matrix(gguf, name, file, size, header, 'mtp.fc.weight')
+
+
+def compare_layer_matrices(gguf):
+    file, size = 'model-00012-of-00012.safetensors', 3_587_132_840
+    header = safetensors_header(file, size)
+    pairs = {
+        'attn_q': 'self_attn.q_proj', 'attn_k': 'self_attn.k_proj',
+        'attn_v': 'self_attn.v_proj', 'attn_output': 'self_attn.o_proj',
+        'ffn_gate': 'mlp.gate_proj', 'ffn_up': 'mlp.up_proj', 'ffn_down': 'mlp.down_proj',
+    }
+    return [
+        compare_q8_matrix(gguf, f'blk.64.{target}.weight', file, size, header, f'mtp.layers.0.{source}.weight')
+        for target, source in pairs.items()
+    ]
 
 
 if __name__ == '__main__':
@@ -101,4 +121,5 @@ if __name__ == '__main__':
         'archive': ARCHIVE,
         'normalizations': compare_norms(tensors),
         'projection': compare_projection(tensors),
+        'layerMatrices': compare_layer_matrices(tensors),
     }, indent=2))
