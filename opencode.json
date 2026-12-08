@@ -72,7 +72,7 @@
           "stdio",
           "--no-control",
           "--exclude-tools",
-          "PowerShell,Registry"
+          "PowerShell,Registry,FileSystem"
         ],
         "type": "local"
       }
