@@ -187,7 +187,18 @@ The [long compaction benchmark](Measure-LongCompaction.ps1) used fresh private s
 | 45-word system instruction | 75.53 s | 0 | 440 | 1.26 s | 3.77 s | 5/5 |
 | 480-token output cap | 12.39 s | 55,179 | 384 | 0.70 s | 3.31 s | 5/5 |
 
-The instruction changed the prefix and the runner processed the entire prompt again. The output-cap trial retained the cached prefix and completed compaction 35% faster than the default in this comparison. All three summaries kept the two permission restrictions and the other task fields. The trials ran in the listed order. The seeded user input was identical, while the preceding model replies varied. These were single trials at roughly 55K input tokens with manual compaction. Automatic compaction near the 128K limit remains unverified, and the production profile retains its original settings. Evidence is in `EXECUTION-TRACES/compaction-long-128k-20261208-231114` and `EXECUTION-TRACES/compaction-long-128k-20261208-231545`.
+The instruction changed the prefix and the runner processed the entire prompt again. The output-cap trial retained the cached prefix and completed compaction 35% faster than the default in this comparison. All three summaries kept the two permission restrictions and the other task fields. The trials ran in the listed order. The seeded user input was identical, while the preceding model replies varied. These were single trials at roughly 55K input tokens with manual compaction. Evidence is in `EXECUTION-TRACES/compaction-long-128k-20261208-231114` and `EXECUTION-TRACES/compaction-long-128k-20261208-231545`.
+
+### Automatic compaction on a 117K history
+
+The same benchmark used `-Automatic -Records 5500` on the pinned 128K runner at epoch 271. Both private sessions used a 15% trigger buffer, a 15,000-token retained-tail target, and foreground compaction to expose its latency directly. The 480-token cap ran first. The history and request matched, while the model's initial replies differed.
+
+| Configuration | Initial input | Automatic compaction | Time to follow-up first token | Fields recalled |
+| --- | ---: | --- | ---: | ---: |
+| 480-token cap | 117,137 | Rejected by the summary template validator | No answer | Unavailable |
+| Default | 117,135 | Completed with 492 output tokens | 21.50 s | 5/5 |
+
+The default control reused 117,131 cached input tokens. Its compaction record and next assistant message were 20.84 seconds apart. The capped trial ended 13.06 seconds after the compaction record with a template-validation error and no follow-up response. This pair found a reliability regression under the cap. It does not establish a universal minimum output length, and the cap remains experimental. The benchmark preserves failed compaction results alongside successful ones. Evidence is in `EXECUTION-TRACES/compaction-long-128k-20261208-231829` and `EXECUTION-TRACES/compaction-long-128k-20261208-232209`.
 
 ### Short-request latency check at 128K
 

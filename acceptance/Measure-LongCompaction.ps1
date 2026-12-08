@@ -1,8 +1,9 @@
 [CmdletBinding()]
 param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
-    [ValidateRange(2000, 5200)] [int] $Records = 2600,
-    [ValidateSet('control', 'brief', 'capped')] [string[]] $Modes = @('control', 'brief', 'capped')
+    [ValidateRange(2000, 5700)] [int] $Records = 2600,
+    [ValidateSet('control', 'brief', 'capped')] [string[]] $Modes = @('control', 'brief', 'capped'),
+    [switch] $Automatic
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +33,9 @@ $profile = [ordered]@{
         @{ action = 'provider.use'; resource = '*'; effect = 'deny' }
         @{ action = 'provider.use'; resource = 'ollama'; effect = 'allow' }
     )
+}
+if ($Automatic) {
+    $profile.compaction = @{ auto = $true; background = $false; buffer = '15%'; keep = @{ tokens = 15000 } }
 }
 
 function Get-RunnerEpoch {
@@ -132,35 +136,43 @@ export default {
         $promptPath = "/api/session/$sessionId/prompt"
 
         Invoke-SessionApi POST $promptPath @{ text = $prompt } | Out-Null
-        Invoke-SessionApi POST $waitPath @{} 180 | Out-Null
-        $initial = Get-Messages | Where-Object type -eq 'assistant' | Select-Object -First 1
-        if (-not $initial -or ($initial.tokens.input + $initial.tokens.cache.read) -lt 30000) {
-            throw 'The initial long model response was unavailable or shorter than 30,000 input tokens.'
+        Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
+        $initial = Get-Messages | Where-Object type -eq 'assistant' | Sort-Object { $_.time.created } | Select-Object -First 1
+        $minimumInput = if ($Automatic) { 105000 } else { 30000 }
+        if (-not $initial -or ($initial.tokens.input + $initial.tokens.cache.read) -lt $minimumInput) {
+            throw "The initial model response was unavailable or shorter than $minimumInput input tokens."
         }
-        $timer = [Diagnostics.Stopwatch]::StartNew()
-        Invoke-SessionApi POST "/api/session/$sessionId/compact" @{} | Out-Null
-        Invoke-SessionApi POST $waitPath @{} 180 | Out-Null
-        $compactionMs = $timer.ElapsedMilliseconds
-        $checkpoint = Get-Messages | Where-Object type -eq 'compaction' | Select-Object -First 1
-        if (-not $checkpoint.summary) { throw 'OpenCode finished without a compaction summary.' }
+        $timer = [Diagnostics.Stopwatch]::new()
+        if (-not $Automatic) {
+            $timer.Start()
+            Invoke-SessionApi POST "/api/session/$sessionId/compact" @{} | Out-Null
+            Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
+            $compactionMs = $timer.ElapsedMilliseconds
+        }
 
         $timer.Restart()
         $sent = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         Invoke-SessionApi POST $promptPath @{ text = 'From the handoff return exactly the active task ID, file path, acceptance phrase, and the two standing permissions, each on its own line. Use no tools.' } | Out-Null
-        Invoke-SessionApi POST $waitPath @{} 90 | Out-Null
+        Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
         $timer.Stop()
         $messages = @(Get-Messages)
         $follow = $messages | Where-Object { $_.type -eq 'assistant' -and $_.id -ne $initial.id } |
             Sort-Object { $_.time.created } -Descending | Select-Object -First 1
         $reply = ($follow.content | Where-Object type -eq 'text' | ForEach-Object text) -join "`n"
-        if (-not $reply) { throw 'The follow-up produced no answer.' }
         ConvertTo-Json -InputObject $messages -Depth 20 | Set-Content "$trial/messages.json"
+        $checkpoint = $messages | Where-Object { $_.type -eq 'compaction' -and (-not $follow -or $_.time.created -lt $follow.time.created) } |
+            Sort-Object { $_.time.created } -Descending | Select-Object -First 1
+        if ($Automatic) {
+            $compactionMs = if ($follow -and $checkpoint) { $follow.time.created - $checkpoint.time.created }
+        }
         $row = [ordered]@{
-            mode = $mode; epoch = $epoch; initialTokens = $initial.tokens
-            compactionMs = $compactionMs; compactionTokens = $checkpoint.tokens
-            summaryWords = ($checkpoint.summary -split '\s+').Count
-            summaryMatch = @($facts | Where-Object { $checkpoint.summary -match [regex]::Escape($_) }).Count
-            followMatch = @($facts | Where-Object { $reply -match [regex]::Escape($_) }).Count
+            mode = $mode; epoch = $epoch; automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
+            compactionMs = $compactionMs; compactionReason = $checkpoint.reason; compactionTokens = $checkpoint.tokens
+            compactionStatus = if ($checkpoint) { $checkpoint.status } else { 'missing' }
+            compactionError = $checkpoint.error; followAnswered = [bool]$reply
+            summaryWords = if ($checkpoint.summary) { ($checkpoint.summary -split '\s+').Count }
+            summaryMatch = if ($checkpoint.summary) { @($facts | Where-Object { $checkpoint.summary -match [regex]::Escape($_) }).Count }
+            followMatch = if ($reply) { @($facts | Where-Object { $reply -match [regex]::Escape($_) }).Count }
             followFirstTokenMs = if ($follow.time.firstToken) { $follow.time.firstToken - $sent }
             followMs = $timer.ElapsedMilliseconds; followTokens = $follow.tokens; epochAfter = Get-RunnerEpoch
         }
