@@ -25,14 +25,7 @@ SCALAR = {0: 'B', 1: 'b', 2: 'H', 3: 'h', 4: 'I', 5: 'i', 6: 'f', 7: '?', 10: 'Q
 
 
 def fetch_metadata():
-    request = Request(ARCHIVE, headers={'Range': f'bytes=0-{HEADER_BYTES - 1}', 'Accept-Encoding': 'identity'})
-    with urlopen(request, timeout=30) as response:
-        expected = f'bytes 0-{HEADER_BYTES - 1}/{ARCHIVE_BYTES}'
-        if response.status != 206 or response.headers.get('Content-Range') != expected:
-            raise ValueError('The server did not honor the pinned metadata range')
-        header = response.read(HEADER_BYTES + 1)
-    if len(header) != HEADER_BYTES:
-        raise ValueError('The pinned metadata range is incomplete')
+    header = fetch_range(ARCHIVE, 0, HEADER_BYTES, ARCHIVE_BYTES)
     with urlopen(SOURCE, timeout=30) as response:
         raw_source = response.read(MAX_SOURCE_BYTES + 1)
     if len(raw_source) > MAX_SOURCE_BYTES:
@@ -40,7 +33,20 @@ def fetch_metadata():
     return header, raw_source
 
 
-def tokenizer_metadata(header):
+def fetch_range(url, start, size, total):
+    end = start + size - 1
+    request = Request(url, headers={'Range': f'bytes={start}-{end}', 'Accept-Encoding': 'identity'})
+    with urlopen(request, timeout=30) as response:
+        expected = f'bytes {start}-{end}/{total}'
+        if response.status != 206 or response.headers.get('Content-Range') != expected:
+            raise ValueError('The server did not honor the pinned byte range')
+        data = response.read(size + 1)
+    if len(data) != size:
+        raise ValueError('The pinned byte range is incomplete')
+    return data
+
+
+def read_gguf_header(header, *, read_tensors=False):
     stream = io.BytesIO(header)
 
     def unpack(code):
@@ -77,10 +83,19 @@ def tokenizer_metadata(header):
     metadata = {}
     for _ in range(fields):
         key = string()
-        keep = key.startswith('tokenizer.ggml.')
-        field_value = value(unpack('I'), keep)
+        keep = not read_tensors and key.startswith('tokenizer.ggml.')
+        kind = unpack('I')
+        field_value = value(kind, keep)
         if keep:
             metadata[key.removeprefix('tokenizer.ggml.')] = field_value
+    if read_tensors:
+        for _ in range(tensors):
+            name = string()
+            dimensions = unpack('I')
+            if not 1 <= dimensions <= 4:
+                raise ValueError(f'Unexpected dimensions for {name}')
+            shape = tuple(unpack('Q') for _ in range(dimensions))
+            metadata[name] = (shape, unpack('I'), unpack('Q'))
     return metadata
 
 
@@ -118,7 +133,7 @@ def compare(metadata, source):
 
 if __name__ == '__main__':
     gguf_header, source_bytes = fetch_metadata()
-    report = compare(tokenizer_metadata(gguf_header), json.loads(source_bytes))
+    report = compare(read_gguf_header(gguf_header), json.loads(source_bytes))
     report.update({
         'source': SOURCE,
         'archive': ARCHIVE,
