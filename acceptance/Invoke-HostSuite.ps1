@@ -13,7 +13,8 @@ param(
     [switch] $QualityParserOverlay,
     [switch] $WorkspaceMutation,
     [switch] $GuardianStructuredOutput,
-    [switch] $ImpeccableBrowser
+    [switch] $ImpeccableBrowser,
+    [switch] $EccProjectMemory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,6 +62,7 @@ try {
             WorkspaceMutation = $WorkspaceMutation
             GuardianStructuredOutput = $GuardianStructuredOutput
             ImpeccableBrowser = $ImpeccableBrowser
+            EccProjectMemory = $EccProjectMemory
         }
         switch ($test) {
             '02' { $argsForRun.AllowedShell = @('echo hello', 'Write-Output hello') }
@@ -147,6 +149,7 @@ try {
             workspaceMutation = $run.workspaceMutation
             guardianStructuredOutput = $run.guardianStructuredOutput
             impeccableBrowser = $run.impeccableBrowser
+            eccProjectMemory = $run.eccProjectMemory
             profileContext = $run.profileContext
             runtimeContext = $run.context
             modelDigest = $run.digest

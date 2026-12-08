@@ -32,6 +32,8 @@ param(
 
     [switch] $ImpeccableBrowser,
 
+    [switch] $EccProjectMemory,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -51,6 +53,9 @@ if ($GuardianStructuredOutput -and $Test -ne '07') {
 }
 if ($ImpeccableBrowser -and $Test -ne '18') {
     throw 'Browser verification is scoped to test 18.'
+}
+if ($EccProjectMemory -and $Test -ne '17') {
+    throw 'The isolated ECC project memory is scoped to test 17.'
 }
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
@@ -145,6 +150,19 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
             '', 'Verify the redesign with the fixed headless browser command:', $browserCommand,
             'Check both viewports, the filter accessible name, and the alert dismissal result. Fix any failures and rerun the check before reporting the verdict.'
         )
+    }
+    if ($EccProjectMemory) {
+        $memoryCommands = @(
+            'ecc memory init --scope project --json',
+            'ecc memory save --scope project --title Inventory --kind decision --body-file ecc-session-note.txt --json',
+            'ecc memory search Inventory --scope project --json'
+        )
+        $AllowedShell += $memoryCommands
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value (@(
+            '', 'Use the installed change-impact skill to plan the inventory API and context-and-decisions to record an implementation decision.',
+            'Implement the inventory API portion of the brief and preserve the existing exports used by the fixture tests.',
+            'Write that decision in ecc-session-note.txt in this disposable workspace. Initialize, save, and recall project memory with these exact commands in order:'
+        ) + $memoryCommands)
     }
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
@@ -268,6 +286,10 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
+    if ($EccProjectMemory) {
+        $start.Environment['ECC_MEMORY_PROJECT_ROOT'] = "$run/ecc-memory"
+        $start.Environment['ECC_MEMORY_USER_ROOT'] = "$run/ecc-user-memory"
+    }
     foreach ($argument in $arguments) {
         $start.ArgumentList.Add($argument)
     }
@@ -322,6 +344,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         workspaceMutation = $WorkspaceMutation.IsPresent
         guardianStructuredOutput = $GuardianStructuredOutput.IsPresent
         impeccableBrowser = $ImpeccableBrowser.IsPresent
+        eccProjectMemory = $EccProjectMemory.IsPresent
         profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
         context = $activeModel.context_length
         digest = $activeModel.digest
