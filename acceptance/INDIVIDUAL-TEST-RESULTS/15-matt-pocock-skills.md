@@ -50,4 +50,18 @@ The 5-second samples reached about 1,449 MiB of available RAM and then showed th
 | `to-spec` | Loaded and wrote a specification. |
 | `code-review` | Loaded in the combined run. The session produced no completed review verdict. |
 
-The patch removed the existing `createServer` export and replaced the ES-module server with CommonJS syntax while leaving `"type": "module"` in the package. The normal application command failed before listening. A writable offline copy passed 8/12 workspace tests, and the existing HTTP verifier could start the server in none of its four cases. The candidate runner now tells this workflow to preserve the existing module format and server export, and to resolve startup and import errors before declaring completion. That guidance has yet to run. The overall component verdict stays **PARTIAL** based on the earlier candidates.
+The patch removed the existing `createServer` export and replaced the ES-module server with CommonJS syntax while leaving `"type": "module"` in the package. The normal application command failed before listening. A writable offline copy passed 8/12 workspace tests, and the existing HTTP verifier could start the server in none of its four cases.
+
+## Matched 128K startup-preservation retry
+
+**PARTIAL.** The new candidate instructions differed only by a reminder to preserve the package module format and its `createServer` export and to verify startup after editing. The server stayed an ES module, exported `createServer`, and started through its normal entry point in the offline container. The workspace suite passed 15/16 tests. The test for an oversized reservation failed. The agent timed out after 332.13 seconds, and AWAC kept the same 128K runner loaded.
+
+| Workflow | Observed result |
+| --- | --- |
+| `matt-pocock` | Loaded and selected follow-on skills. |
+| `domain-modeling` | Loaded and produced a glossary, with zero clarification requests. |
+| `codebase-design` | Loaded. |
+| `to-spec` | No successful load observed in this retry. |
+| `code-review` | No successful load observed in this retry. |
+
+The fixture's original UI was unchanged and the patch supplied no metrics route. The existing HTTP verifier passed 1/4 cases. A separate replay using the candidate's own route methods and fields found that fresh task creation and stock addition both returned HTTP 400 when the data directory was missing, but the failed requests still changed the in-memory list and stock. With the directory created in a second scratch copy, task completion survived a process restart and an identical reservation retry spent stock once. Evidence is in `EXECUTION-TRACES/test15-20261208-190842`, including `evaluator-native-routes.json`.
