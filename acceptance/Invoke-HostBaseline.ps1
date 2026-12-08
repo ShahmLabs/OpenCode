@@ -78,7 +78,10 @@ try {
     $config = "$run/config/opencode"
     $cache = "$run/cache/opencode"
     New-Item -ItemType Directory -Path $config, $cache | Out-Null
-    Copy-Item -LiteralPath "$base/config/opencode/AGENTS.md", "$base/config/opencode/plugins" -Destination $config -Recurse
+    $instructions = Get-Content -Raw -LiteralPath "$base/config/opencode/AGENTS.md"
+    $instructions -replace '(?ms)^## Obsidian memory[^\S\r\n]*\r?\n.*?(?=^## |\z)', '' |
+        Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
+    Copy-Item -LiteralPath "$base/config/opencode/plugins" -Destination $config -Recurse
     if ($Candidate) {
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @'
 
@@ -123,6 +126,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     $profile.update = 'disable'
     $profile.automations = $false
     $profile.mcp.servers = [ordered]@{}
+    $profile.permissions = @($profile.permissions | Where-Object { ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*' })
     $deniedActions = @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'shell')
     if (-not $AllowFixtureEdits) { $deniedActions += 'edit' }
     foreach ($action in $deniedActions) {

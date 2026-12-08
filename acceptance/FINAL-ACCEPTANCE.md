@@ -5,7 +5,7 @@
 | Gate | Current state |
 | --- | --- |
 | Pristine workspace and baseline fixture tests | Verified. Seven tests passed and syntax check passed. |
-| Evaluator isolation | Evaluator files stayed outside agent workspaces. The user waived the disposable guest requirement for the headless host baseline. |
+| Evaluator isolation | The headless profile omits production vault instructions and permissions. A live control read a fixture file and received `Permission denied: external_directory` for a benign evaluator file outside the workspace. Evidence is under `memory-isolation/EXECUTION-TRACES/test21-20261208-114831`. The user waived the disposable guest requirement for the headless host baseline. |
 | Original suite | 2 PASS, 7 PARTIAL, 2 FAIL and 9 BLOCKED, including the prior results for 01–02. The candidate matrix covers all 20 components and has 17 fresh sessions. Cloudflare Security Audit, Claude Red and Windows-MCP lack their required scoped integration or desktop. See the [test ledger](INDIVIDUAL-TEST-RESULTS/README.md) and [candidate matrix](BENCHMARK-COMPARISON.md). |
 | Model and harness diagnoses | Fresh runs show repeated denial retries, incomplete integration discovery, missing boundary tests and changes that verified only part of the brief. |
 | Harness comparison | Both guidance-only sensor runs failed the null-input check and timed out. With the fixed offline verifier, the sensor and job-selection reruns passed all independent checks. Showing already approved shell commands enabled the OSV scan and Kali inventory. A synthetic probe verified the skill namespace guard. |
