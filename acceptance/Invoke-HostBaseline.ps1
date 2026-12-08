@@ -434,6 +434,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $stderr.Dispose()
         $stdout.Dispose()
     }
+    $end = [DateTime]::UtcNow
     $serverLog = "$run/data/opencode/log/opencode.log"
     if (Test-Path -LiteralPath $serverLog) {
         Copy-Item -LiteralPath $serverLog -Destination "$trace/opencode.log"
@@ -445,14 +446,56 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             $resident.residency_epoch
         } catch { $null }
     }
+    $sessionExport = @{ status = 'no-session' }
+    $sessionId = $null
+    foreach ($line in [IO.File]::ReadLines("$trace/run.stdout.jsonl")) {
+        try { $event = ConvertFrom-Json -InputObject $line -ErrorAction Stop } catch { continue }
+        $sessionId = if ($useAcp) { $event.message.result.sessionId } else { $event.sessionID }
+        if ($sessionId -cmatch '^ses_[a-zA-Z0-9]+$') { break }
+    }
+    if ($sessionId -cmatch '^ses_[a-zA-Z0-9]+$') {
+        $export = [Diagnostics.ProcessStartInfo]::new($exe)
+        $export.WorkingDirectory = $workspace
+        $export.UseShellExecute = $false
+        $export.CreateNoWindow = $true
+        $export.RedirectStandardOutput = $true
+        $export.RedirectStandardError = $true
+        foreach ($arg in @('session', 'export', '--standalone', '--sanitize', $sessionId)) {
+            $export.ArgumentList.Add($arg)
+        }
+        try {
+            $exportProcess = [Diagnostics.Process]::Start($export)
+            try {
+                $exportOutput = $exportProcess.StandardOutput.ReadToEndAsync()
+                $exportError = $exportProcess.StandardError.ReadToEndAsync()
+                if (-not $exportProcess.WaitForExit(30000)) {
+                    $exportProcess.Kill($true)
+                    $exportProcess.WaitForExit()
+                    throw 'Sanitized session export timed out.'
+                }
+                $exportError.GetAwaiter().GetResult() | Set-Content -LiteralPath "$trace/session-export.stderr.txt"
+                if ($exportProcess.ExitCode -ne 0) { throw "Sanitized session export exited $($exportProcess.ExitCode)." }
+                $data = $exportOutput.GetAwaiter().GetResult()
+                $parsed = ConvertFrom-Json -InputObject $data -Depth 100
+                if ($parsed.info.id -cne $sessionId -or -not $parsed.messages.Count) {
+                    throw 'The sanitized export does not contain the selected session.'
+                }
+                $data | Set-Content -LiteralPath "$trace/session-sanitized.json"
+                $sessionExport = @{ status = 'saved'; session = $sessionId; messages = $parsed.messages.Count }
+            } finally { $exportProcess.Dispose() }
+        } catch {
+            $sessionExport = @{ status = 'failed'; session = $sessionId; error = $_.Exception.Message }
+        }
+    }
     @{
         beginUtc = $begin.ToString('o')
-        endUtc = [DateTime]::UtcNow.ToString('o')
+        endUtc = $end.ToString('o')
         exitCode = $code
         workspace = $workspace
         timedOut = $timedOut
         acp = $useAcp
         acpPromptReplay = [bool]$AcpPromptFile
+        sanitizedSessionExport = $sessionExport
         residencyEpochAtStart = $activeModel.residency_epoch
         residencyEpochAfterReplay = $replayEpoch
         candidate = $Candidate.IsPresent

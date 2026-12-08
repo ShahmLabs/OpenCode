@@ -159,6 +159,7 @@ try {
             wallSeconds = [math]::Round(([datetime]$run.endUtc - [datetime]$run.beginUtc).TotalSeconds,2)
             exitCode = $run.exitCode
             timedOut = $run.timedOut
+            sanitizedSessionExport = $run.sanitizedSessionExport
             candidate = $run.candidate
             completionGuidance = $run.completionGuidance
             editRecoveryGuidance = $run.editRecoveryGuidance
