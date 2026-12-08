@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 LAUNCHER_PIN = '796F486A4E5CA990E14CCA6FB67900C92EE8B3856049B3A3A403FECACAFD196C'
 PROFILE_PIN = '046F15B83F7A9108C4A768A57697755202E18E7FDA0DED0A8BCAD6789C84B6BE'
+RUNNER_PIN = '09F3F0A93689008F6294EF0032CFC68A1A513CE36BEB78A8C3F7AA522BAC93E0'
 PRESSURE_PIN = '6D459A4476F041299524B8542A720E832F7B120B9F7AF685083C7BB5BE00DB86'
 MODEL_DIGEST = 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b'
 OLD_CACHE = b"'--cache-ram', '2048'"
@@ -23,25 +24,40 @@ def pin(data):
 
 def reviewed_sources(root, launcher, pressure_grace=False):
     restored = launcher
-    for is_pressure, module, expected, old, new in (
-        (False, 'runner_profile.py', PROFILE_PIN, OLD_CACHE, NEW_CACHE),
-        (True, 'residency_requests.py', PRESSURE_PIN, b'delay = 20', b'delay = 300'),
+    before_launcher = after_launcher = launcher
+    sources = []
+    for is_pressure, module, expected, replacements in (
+        (False, 'runner_profile.py', PROFILE_PIN, ((OLD_CACHE, NEW_CACHE),)),
+        (False, 'native_runner.py', RUNNER_PIN, (
+            (b"load_mode, microbatch, strict_weights, warmup, mtp)\n",
+             b"load_mode, microbatch, strict_weights, warmup, mtp, int(args[args.index('--cache-ram')+1]))\n"),
+            (b'load_mode, microbatch, strict_weights, warmup, mtp = self._live',
+             b'load_mode, microbatch, strict_weights, warmup, mtp, cache_mib = self._live'),
+            (b"r'prompt cache is enabled, size limit: 2048 MiB'",
+             b"rf'prompt cache is enabled, size limit: {cache_mib} MiB\\b'"),
+        )),
+        (True, 'residency_requests.py', PRESSURE_PIN, ((b'delay = 20', b'delay = 300'),)),
     ):
         reference = (root / module).read_bytes()
-        if pin(reference) != expected or reference.count(old) != 1:
+        if pin(reference) != expected or any(reference.count(old) != 1 for old, _ in replacements):
             raise RuntimeError(f'{module} does not match the deployed reference')
-        updated = reference.replace(old, new)
+        updated = reference
+        for old, new in replacements:
+            updated = updated.replace(old, new)
         compile(updated, module, 'exec')
         before, after = expected.encode(), pin(updated).encode()
         if launcher.count(before) + launcher.count(after) != 1:
             raise RuntimeError(f'The launcher does not pin a reviewed {module}')
         restored = restored.replace(after, before)
         if is_pressure == pressure_grace:
-            original, candidate = reference, updated
-            projected = launcher.replace(before, after)
+            sources.append((module, reference, updated))
+            before_launcher = before_launcher.replace(after, before)
+            after_launcher = after_launcher.replace(before, after)
     if pin(restored) != LAUNCHER_PIN:
         raise RuntimeError('The deployed launcher contains unreviewed changes')
-    return original, candidate, pin(projected)
+    if launcher not in (before_launcher, after_launcher):
+        raise RuntimeError('The selected policy is only partially installed')
+    return sources, pin(before_launcher), pin(after_launcher)
 
 
 def main():
@@ -55,11 +71,10 @@ def main():
     args = parser.parse_args()
     root = args.awac_candidate.resolve(strict=True)
     launcher = Path(r'C:\Program Files\AWAC\Start-AWACController.ps1').read_bytes()
-    original, candidate, launcher_after = reviewed_sources(root, launcher, args.pressure_grace)
-    launcher_before = pin(launcher.replace(pin(candidate).encode(), pin(original).encode()))
-    module_name = 'residency_requests.py' if args.pressure_grace else 'runner_profile.py'
+    reviewed, launcher_before, launcher_after = reviewed_sources(root, launcher, args.pressure_grace)
     print(json.dumps({'beforeLauncher': launcher_before, 'afterLauncher': launcher_after,
-                      'module': module_name, 'beforeSource': pin(original), 'afterSource': pin(candidate)}), flush=True)
+                      'sources': {name: {'before': pin(original), 'after': pin(candidate)}
+                                  for name, original, candidate in reviewed}}), flush=True)
     if not (args.apply or args.rollback):
         return
     if not ctypes.windll.shell32.IsUserAnAdmin():
@@ -69,17 +84,18 @@ def main():
     from activate_native_fenced import STATE, install_reviewed_controller_sources, installed, prepare_reviewed_controller_sources, wait_for
     from win_pipe import client
 
-    module = STATE / 'code' / module_name
-    before, after = (candidate, original) if args.rollback else (original, candidate)
     launcher_pin = launcher_after if args.rollback else launcher_before
-    sources = ((module, after, pin(before), pin(after), 1),)
+    sources = []
+    for name, original, candidate in reviewed:
+        before, after = (candidate, original) if args.rollback else (original, candidate)
+        sources.append((STATE / 'code' / name, after, pin(before), pin(after), 1))
     already_applied = pin(launcher) == (launcher_before if args.rollback else launcher_after)
     if already_applied:
-        if module.read_bytes() != after:
-            raise RuntimeError('The launcher and runner profile do not match')
+        if any(module.read_bytes() != after for module, after, *_ in sources):
+            raise RuntimeError('The launcher and installed policy sources do not match')
     else:
         prepare_reviewed_controller_sources(sources, launcher_pin)
-    suffix = '27b-pressure-300s' if args.pressure_grace else '27b-prompt-cache-256'
+    suffix = '27b-pressure-300s' if args.pressure_grace else '27b-prompt-cache-256-verified'
     if args.rollback:
         suffix += '-rollback'
     gates = {'photoprism': True, 'hevc': False,
