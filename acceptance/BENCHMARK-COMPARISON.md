@@ -99,6 +99,19 @@ The results support keeping the exact test command in the isolated evaluation pr
 
 In a separate sensor rerun with `-MatchRunnerContext`, the generated input and context limits both matched the live 65,536-token runner. The saved profile advertised 131,072. The run completed in 101.16 s without a provider error. The agent's tests passed after two failed cycles, while the private null-reading case still failed. This verifies the configuration correction. `test21-20261208-113037`.
 
+## Live reasoning controls at 64K
+
+Four sequential requests used the pinned 27B runner and the same synthetic arithmetic prompt, seed, temperature, and 256-token output cap. The runner digest, 64K context, and residency epoch matched before and after. The three successful calls returned the exact requested JSON.
+
+| Route and setting | HTTP status | Input tokens | Output tokens | Separate reasoning field |
+| --- | ---: | ---: | ---: | --- |
+| `/api/chat` with `think: false` | 200 | 39 | 7 | Empty |
+| `/api/chat` with `think: true` | 200 | 79 | 89 | Present |
+| `/v1/chat/completions` with the default | 200 | 79 | 89 | Present |
+| `/v1/chat/completions` with `reasoning_effort: low` | 400 | — | — | — |
+
+OpenCode's configured route uses the OpenAI-compatible endpoint. Its default matched the enabled Ollama route on this prompt, and the gateway rejected the explicit effort parameter. Disabling thinking sharply reduced work on this arithmetic control. Relative coding accuracy under the two settings remains unmeasured. `EXECUTION-TRACES/tbrill-reasoning-controls.json`.
+
 ## Long-context recall at 64K
 
 Three sequential loopback Ollama `/api/generate` requests used the pinned IQ4_XS runner with thinking disabled, temperature 0, and a 96-token output cap. Each prompt contained synthetic records and three different eight-digit codes near 5%, 50%, and 92% of the records. A response passed when it returned exactly the three expected keys with matching string values. The model digest, 65,536-token context and residency epoch matched before and after each request.
