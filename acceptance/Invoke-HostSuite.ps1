@@ -6,6 +6,8 @@ param(
     [int] $TimeoutSeconds = 240,
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Resume,
+    [ValidatePattern('^test(21|22|25)-\d{8}-\d{6}$')]
+    [string[]] $ReplayHeldOutTrace,
     [switch] $Candidate,
     [switch] $CompletionGuidance,
     [switch] $EditRecoveryGuidance,
@@ -26,6 +28,53 @@ $ErrorActionPreference = 'Stop'
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
+$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows' }
+
+function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output) {
+    $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.test.mjs").Path
+    docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$Workspace,target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$Output.txt" 2> "$Output.stderr.txt"
+    $LASTEXITCODE
+}
+
+if ($ReplayHeldOutTrace) {
+    $failed = $false
+    foreach ($name in $ReplayHeldOutTrace) {
+        $case = $heldOutCases[$name.Substring(4, 2)]
+        $directory = Join-Path $traces $name
+        $run = Get-Content -Raw -LiteralPath "$directory/run.json" | ConvertFrom-Json
+        $workspaceItem = Get-Item -LiteralPath "$env:LOCALAPPDATA/OpenCode-Acceptance-Runs/$name/workspace"
+        $workspace = $workspaceItem.FullName
+        if ($workspace -ne $run.workspace -or ($workspaceItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw "Trace $name does not point to its assigned saved workspace."
+        }
+
+        $files = @("$case.mjs")
+        if ($case -eq 'time-windows') { $files += 'time-windows.test.mjs' }
+        $expected = @{}
+        foreach ($file in $files) {
+            $expected[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash
+        }
+        $changes = Import-Csv -LiteralPath "$directory/artifact-changes.csv"
+        foreach ($file in ($changes | Where-Object SideIndicator -eq '<=')) { $expected.Remove($file.file) }
+        foreach ($file in ($changes | Where-Object SideIndicator -eq '=>')) { $expected[$file.file] = $file.sha256 }
+        $entries = @(Get-ChildItem -LiteralPath $workspace -Recurse -Force)
+        if ($entries | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) {
+            throw "Saved workspace for $name contains a link."
+        }
+        $actual = @($entries | Where-Object { -not $_.PSIsContainer })
+        if ($actual.Count -ne $expected.Count -or ($actual | Where-Object {
+            $expected[[IO.Path]::GetRelativePath($workspace, $_.FullName)] -ne (Get-FileHash -LiteralPath $_.FullName).Hash
+        })) { throw "Saved artifacts for $name differ from their captured manifest." }
+
+        $output = Join-Path $directory ('evaluator-held-out-replay-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff'))
+        $status = Invoke-HeldOutVerification $case $workspace $output
+        Write-Output "$name verifier exit $status. Evidence in $output.txt"
+        if ($status -ne 0) { $failed = $true }
+    }
+    if ($failed) { exit 1 }
+    return
+}
+
 $runScript = Join-Path $PSScriptRoot 'Invoke-HostBaseline.ps1'
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $profileDigest = (Get-FileHash -LiteralPath "$base/config/opencode/opencode.json").Hash
@@ -163,11 +212,7 @@ try {
         $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
         $acpUsage = $acp.result.usage | Where-Object { $_ } | Select-Object -Last 1
         $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
-        $heldOut = switch ($test) {
-            '21' { 'rollup' }
-            '22' { 'job-queue' }
-            '25' { 'time-windows' }
-        }
+        $heldOut = $heldOutCases[$test]
         $manifest = if ($heldOut) {
             $files = @("$heldOut.mjs")
             if ($test -eq '25') { $files += 'time-windows.test.mjs' }
@@ -192,9 +237,7 @@ try {
             $checkExit = $LASTEXITCODE
         }
         if ($heldOut) {
-            $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$heldOut.test.mjs").Path
-            docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$($run.workspace),target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$directory/evaluator-node-tests.txt" 2> "$directory/evaluator-node-tests.stderr.txt"
-            $checkExit = $LASTEXITCODE
+            $checkExit = Invoke-HeldOutVerification $heldOut $run.workspace "$directory/evaluator-node-tests"
         }
         $timing = @()
         if ($run.sanitizedSessionExport.status -eq 'saved') {
