@@ -83,6 +83,11 @@
   ],
   "mcp": {
     "servers": {
+      "docs-mcp-server": {
+        "type": "remote",
+        "url": "http://127.0.0.1:6280/mcp",
+        "oauth": false
+      },
       "browse": {
         "type": "local",
         "command": ["{env:USERPROFILE}/.local/bin/browse.exe", "mcp"],
