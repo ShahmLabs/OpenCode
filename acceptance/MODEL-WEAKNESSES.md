@@ -1,6 +1,6 @@
 # Model weaknesses
 
-The sample includes two prior partial tests, fresh host baseline runs, and direct runner checks. The pinned 64K runner recalled all three synthetic codes in a 59,935-token prompt. The [recall benchmark](BENCHMARK-COMPARISON.md#long-context-recall-at-64k) measured retrieval. Long-context reasoning, OpenCode compaction and quantization effects still require controlled comparisons.
+The sample includes two prior partial tests, fresh host baseline runs, and long-context checks. At 64K, OpenCode recalled all three synthetic codes with 62,783 input tokens. Its automatic summary retained the codes but omitted a raw record detail, and the next turn failed to return the requested JSON. This single follow-up does not isolate compaction from the model's response choices. [Recall benchmark](BENCHMARK-COMPARISON.md#long-context-recall-at-64k).
 
 | Prior observation | Attribution to test |
 | --- | --- |

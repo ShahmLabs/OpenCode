@@ -109,7 +109,11 @@ Three sequential loopback Ollama `/api/generate` requests used the pinned IQ4_XS
 | 29,333 | 3/3 | 30.90 s | 29.80 s | 36.81 tok/s |
 | 59,935 | 3/3 | 71.24 s | 69.82 s | 32.84 tok/s |
 
-The longest prompt used about 91% of the resident context. Most elapsed time was prefill. The short output makes the decode rates sensitive to a small number of tokens. This result covers retrieval at 64K. Multi-turn reasoning, tool use, OpenCode compaction and live 128K performance still require separate measurements. Exact replay payloads and responses are in the private `EXECUTION-TRACES/context-recall-20261208-122022` directory.
+The longest prompt used about 91% of the resident context. Most elapsed time was prefill. The short output makes the decode rates sensitive to a small number of tokens. Exact replay payloads and responses are in the private `EXECUTION-TRACES/context-recall-20261208-122022` directory.
+
+The isolated OpenCode CLI reused the two longer archives as text over standard input, with the same local model and 65,536-token profile limit. It returned all three exact codes in both sessions. Reported input counts were 32,181 and 62,783, each 2,848 tokens above the corresponding direct request. Wall times were 39.64 s and 82.33 s. This comparison measures the extra input observed with the isolated profile and its default agent settings. `opencode-context-20261208-122431` and `opencode-context-20261208-122519`.
+
+The exported near-limit session recorded completed automatic compaction. The summary retained all three codes and omitted the record detail requested on the next turn. The first request on that turn used 3,349 input tokens including cached input. The model produced status messages and called `subagent` instead of returning the requested four-field JSON. The evaluator's `task` denial did not block the installed `subagent` tool. The test establishes a failed follow-up under compaction. A matched control without compaction is needed to attribute the missing detail specifically to compaction. `opencode-context-20261208-122519/session-export.json`.
 
 ## Quality parser follow-up
 
