@@ -10,6 +10,8 @@ The agent invoked the verifier four times and completed no quality gate. It time
 
 The verifier now checks identical retries, negative stock additions, negative reservations and conflicting reservation IDs independently. The UB-mode patch passed 6/8 public checks on replay. It rejected negative reservations and spent stock only once on identical retries. It still changed the balance on negative stock additions and accepted conflicting reuse of an ID. The shared checks passed 6/6 on the ECC control. Each check uses a distinct SKU so a component with process-wide inventory state cannot contaminate later checks. Evidence is in `evaluator-split-http-contract.tap` under `EXECUTION-TRACES/test12-20261208-194858` and `EXECUTION-TRACES/test17-20261208-185556`.
 
+A fresh 128K candidate loaded UB-mode and read the fixture, then timed out at 185.35 seconds before editing or reaching the verifier. The unchanged fixture passed 7/7 workspace tests and 0/8 public checks on independent replay. The three completed generations recorded approximately 42 output tokens per second. One took 82.73 seconds to reach its first token. The trace records no provider error and does not establish the reason for that delay. Evidence is in `EXECUTION-TRACES/test12-20261208-215021`.
+
 ## 128K edit-recovery retry and HTTP verifier follow-up
 
 **FAIL for the API.** UB-mode loaded and Crapper completed. Dryer help ran, and Mutator did not complete. The patch passed all nine workspace tests and all four public module checks. The independent idempotency suite passed 1/3. An identical retry succeeded, but two conflicting-ID cases failed. The patch added no HTTP reservation route. The session timed out after 232.49 seconds with no provider errors.
