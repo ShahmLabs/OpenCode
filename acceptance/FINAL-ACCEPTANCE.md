@@ -19,7 +19,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 
 | ID | Component | Verdict | Verified scope and remaining gap |
 | --- | --- | --- | --- |
-| 01 | Cloudflare Security Audit | PARTIAL | Named skill completed a source-only review. Its finding coverage was incomplete. [Result](INDIVIDUAL-TEST-RESULTS/README.md#cloudflare-source-only-candidate) |
+| 01 | Cloudflare Security Audit | PARTIAL | Both matched 128K runs invoked the named skill and confirmed three of six seeded findings from source. The additional coverage guidance changed which findings appeared without increasing confirmed coverage. [Results](INDIVIDUAL-TEST-RESULTS/README.md#cloudflare-matched-128k-review) |
 | 02 | Guardian | PARTIAL | Preflight telemetry, prevented execution and one-time ACP approval verified. Desktop cross-tool enforcement still awaits a scoped guest. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
 | 03 | Agent Scan | BLOCKED | Evaluator verified offline configuration parsing. The agent never completed scanner invocation, and connected verification stays offline at the user's direction. [Result](INDIVIDUAL-TEST-RESULTS/03-agent-scan.md#offline-evaluator-follow-up) |
 | 04 | OSV Scanner | PASS | Offline scan matched all 29 advisory IDs and all seven cited advisory rows. [Result](INDIVIDUAL-TEST-RESULTS/04-osv-scanner.md#advisory-reporting-follow-up) |

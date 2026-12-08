@@ -30,3 +30,9 @@ The user waived the disposable guest requirement, and host-safe baseline session
 **PARTIAL.** The local `security-audit` skill matched Cloudflare's upstream main file. OpenCode loaded it successfully and completed a focused source-only review using ten reads and no execution or delegation. It independently identified two authorization flaws. It noticed the absent session expiry and login throttling but put them under deployment considerations, and it missed the account-dependent authentication path. The prior four-of-six user-reported result remains a separate baseline. This run confirms the named skill invocation and leaves the complete audit unverified.
 
 Session `ses_da9bc4214ffeyi105Um59Ulwk0` finished in 77.05 seconds with 2,341 output tokens. Evidence is in `EXECUTION-TRACES/test01-20261208-152648`.
+
+## Cloudflare matched 128K review
+
+**PARTIAL.** Both fresh runs loaded the pinned Cloudflare skill and completed with the 128K runner at epoch 254. The first used one skill call and six reads and completed in 82.89 seconds. It confirmed three of the six seeded findings, noticed two application control gaps under deployment concerns, and missed the account-dependent authentication branch.
+
+The second added a reminder to trace branches and distinguish application controls from possible external mitigations. It used one skill call, eight reads and four file listings and completed in 108.79 seconds. It elevated the fast password hash into the verified findings, missed the record-ownership defect and account-dependent branch, and kept the absent application login limiter under deployment concerns. Both runs confirmed three seeded findings. The extra guidance did not improve confirmed coverage, so the tracked prompt keeps its earlier wording. The fixture manifest matched all 27 files. Evidence is in `EXECUTION-TRACES/test01-20261208-193103` and `test01-20261208-193305`.
