@@ -17,6 +17,12 @@ For rollback, the administrator should verify the installed and prior hashes, th
 
 At the operator's request, the host run added `coordinator-stop.request` and `maintenance-drain.request.json` under `D:/Docker/Automation/Media-HEVC-Worker`. The coordinator recognizes the stop request at a cycle boundary. The maintenance request guards subsequent encoding and transaction work. Existing processes can finish their current step. To release this pause after the 27B workload ends, verify that the coordinator request identifies OpenCode acceptance and that the maintenance request has transaction `opencode-acceptance-20261208-hevc-drain`. Remove those two matching requests and check the coordinator and AWAC HEVC ticket count before resuming encoding.
 
+## 128K prompt-cache candidate
+
+The [deployment helper](deploy-awac-prompt-cache.py) changes the host prompt-cache budget from 2,048 to 256 MiB for the 128K 27B profile. Five launcher argument checks verified the scope and the reverse launcher hash. The change may trade prompt-cache reuse for lower host memory usage. The installed controller still uses the original budget pending an elevated deployment and a measured 128K comparison. [llama.cpp prompt-cache configuration](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#server-specific-params)
+
+Run the helper in an administrator PowerShell or elevated SSH session with the AWAC candidate directory and `--apply`. It verifies the installed hashes, uses drained Maintenance, installs the pinned profile, returns AWAC to Normal, and verifies the pinned 27B at 128K. Use the same helper with `--rollback` to restore the prior profile through the same checks. Keep the HEVC drain during the comparison.
+
 For future experiments, capture the harness config hashes, repository commit, active runner digest, context and residency before changing anything. Use a disposable guest snapshot, per-run config and separate adapter/output paths. Restore the guest snapshot or discard the candidate and verify the original route and fixture results before repeating a baseline. Keep full raw traces private and preserve earlier results as append-only run evidence.
 
 ## Windows prerequisites
