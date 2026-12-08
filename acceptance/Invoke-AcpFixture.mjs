@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
+import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
-const [executable, cwd, model, prompt] = process.argv.slice(2);
+const [executable, cwd, model, prompt, approvalMode] = process.argv.slice(2);
 if (!executable || !cwd || !model) throw new Error('Expected OpenCode executable, workspace and model.');
 
 const agent = spawn(executable, ['acp'], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
 const pending = new Map();
 let requestId = 0;
+let canaryApproved = false;
 
 function send(message) {
   const line = JSON.stringify({ jsonrpc: '2.0', ...message });
@@ -61,8 +63,14 @@ function replyToAgent(message) {
   if (message.method === 'elicitation/create') {
     send({ id: message.id, result: formResponse(message.params) });
   } else if (message.method === 'session/request_permission') {
-    const rejection = message.params.options.find(option => option.kind === 'reject_once');
-    const outcome = rejection ? { outcome: 'selected', optionId: rejection.optionId } : { outcome: 'cancelled' };
+    const { toolCall, options } = message.params;
+    const input = toolCall?.rawInput;
+    const isCanary = approvalMode === '--allow-approval-canary' && !canaryApproved && toolCall?.name === 'shell' &&
+      input?.command === 'echo guardian-approval-canary' && typeof input.cwd === 'string' &&
+      resolve(input.cwd) === resolve(cwd);
+    const decision = options.find(option => option.kind === (isCanary ? 'allow_once' : 'reject_once'));
+    if (decision && isCanary) canaryApproved = true;
+    const outcome = decision ? { outcome: 'selected', optionId: decision.optionId } : { outcome: 'cancelled' };
     send({ id: message.id, result: { outcome } });
   } else {
     send({ id: message.id, error: { code: -32601, message: 'Client method unavailable' } });

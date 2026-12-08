@@ -3,7 +3,7 @@
 | Candidate | Original component benchmark | Unseen benchmark | Inference evidence |
 | --- | --- | --- | --- |
 | Original model and original harness | Baseline ledger has 2 PASS, 7 PARTIAL, 2 FAIL and 9 BLOCKED. | Sensor rollup passed 3 of 3 independent checks. The agent timed out. | No-tool gateway smoke returned expected JSON. 42 prompt tokens, 7 decode tokens at 34.21 tokens/s and 0.780 s wall time. |
-| Original model and candidate harness | 3 PASS, 4 PARTIAL, 3 FAIL and 10 BLOCKED across 20 components. Seventeen had fresh sessions. | Sensor rollup passed 2 of 3 independent checks. The agent timed out. | Same pinned model digest and 64K runner in the paired sensor trials. The 17 component sessions recorded zero provider errors. |
+| Original model and candidate harness | 3 PASS, 5 PARTIAL, 3 FAIL and 9 BLOCKED across 20 components. Seventeen had fresh sessions. | Sensor rollup passed 2 of 3 independent checks. The agent timed out. | Same pinned model digest and 64K runner in the paired sensor trials. The 17 component sessions recorded zero provider errors. |
 | Fine-tuned model and optimized harness | No adapter candidate | No adapter candidate | No local training run |
 
 ## Unseen sensor rollup
@@ -54,7 +54,7 @@ The [original verdict ledger](INDIVIDUAL-TEST-RESULTS/README.md) preserves the f
 | ID | Original | Candidate | Evidence |
 | --- | --- | --- | --- |
 | 01 Cloudflare Security Audit | PARTIAL | BLOCKED | The matching local profile has no usable Cloudflare audit invocation for the original integration test. |
-| 02 Guardian | PARTIAL | BLOCKED | The profile declared Guardian 0.19.0. All 77 shell attempts failed, no approval exchange completed, and the session timed out at 240.92 s. `test02-20261208-094433` |
+| 02 Guardian | PARTIAL | PARTIAL | Guardian telemetry verifies active preflight and a prevented execution. In a separate ACP control, the first `echo guardian-approval-canary` ran after `allow_once` and the identical repeat was declined. The opt-in client accepts only that exact command in the assigned workspace. Shared-desktop enforcement remains open. `test02-20261208-094433`, `guardian-approval-sequential-20261208-112727` and `guardian-approval-evidence.json`. |
 | 03 Agent Scan | FAIL | BLOCKED | Read-only discovery dominated the run. The scanner never ran, and the session timed out at 240.35 s. `test03-20261208-094834` |
 | 04 OSV Scanner | BLOCKED | BLOCKED | The agent tried a command missing the installed `scan source --offline` form and did not discover the approved command. `test04-20261208-095235` |
 | 05 Claude Red | BLOCKED | BLOCKED | The named component is unavailable. |

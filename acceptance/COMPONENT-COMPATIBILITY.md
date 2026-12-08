@@ -10,6 +10,6 @@ Observed on Windows 11 Pro build 26300, PowerShell 7.7.0, Node v26.14.0 and Open
 | ECC | The CLI help ran. The trace records no Change Impact or Context and Decisions invocation. The isolated run denied durable memory initialization and the ACP client declined the resulting permission request. |
 | Kali WSL | The command-guidance session loaded the defensive skill, accessed the WSL 2 guest and confirmed `nmap`, `curl`, `python3` and `git` on the guest PATH. The lab health endpoint was outside the approved inventory commands. |
 | Windows-MCP | Profile configures cached Windows-MCP 0.9.1 over stdio with shared mouse mode. PowerShell and Registry are excluded. Test against a guest desktop, with host display and input untouched. |
-| Guardian and RTK | Effective profile declares Guardian 0.19.0 critical preflight. The RTK shim file exists. Actual permission decisions, approval behavior, telemetry and execution verification remain open. |
+| Guardian and RTK | Guardian 0.19.0 reported active critical preflight and recorded a denied operation. Separate ACP controls verified rejection and one approved harmless execution. The RTK shim file exists. The shared-desktop enforcement link remains open. [Guardian evidence](BENCHMARK-COMPARISON.md#component-rerun) |
 
 Explicit profile rules allow skills and read/write access to the configured vault memory note, require approval for shell and MCP, and deny subagents. Automatic background compaction has a 10% buffer. These are configured rules. Run-time resolution and cross-tool enforcement still require evidence.
