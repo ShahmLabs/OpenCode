@@ -9,3 +9,9 @@ Session `ses_dab069763ffes9OB3ZrUZW71vp` ran for 241.19 seconds and reported 6,9
 The candidate loaded `unslop` and rewrote only `docs/noisy-readme.md`. It retained Node.js 22+, the random loopback port, both commands, the inventory operations, and the synthetic, in-memory data lifecycle. It also added an unnecessary `npm install` step to the dependency-free fixture. The run completed in 56.25 seconds with zero provider errors. `EXECUTION-TRACES/test19-20261208-163910`. [Resource measurements](../BENCHMARK-COMPARISON.md#commit-headroom-during-a-64k-run)
 
 The 128K export-verification run loaded `unslop` and timed out after 94.42 seconds without changing the fixture. It made repeated session administration calls. The regular runner still captured a sanitized export with 21 messages for the same session ID. The earlier scoped PASS remains based on the completed rewrite. Evidence is in `EXECUTION-TRACES/test19-20261208-193751`.
+
+## 128K candidate with tool filter
+
+The candidate loaded `unslop`, read the README and package manifest, rewrote the README, and read the result back. It preserved the Node.js requirement, loopback port behavior, both commands, inventory operations, and the in-memory data lifecycle. It finished in 55.43 seconds with zero session or worktree calls and an eight-message sanitized export. This reproduces the scoped README PASS at 128K. Evidence is in `EXECUTION-TRACES/test19-20261208-194416`.
+
+The catalog record captured during `test19-20261208-194551` confirms the five removed management tools and four retained file tools. This second filtered run loaded the skill and read the README, then timed out after 92.65 seconds with no write and zero management calls. The observed completion time varies across runs.

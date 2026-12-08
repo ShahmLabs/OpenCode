@@ -137,6 +137,7 @@ try {
         Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
     Copy-Item -LiteralPath "$base/config/opencode/plugins" -Destination $config -Recurse
     if ($Candidate) {
+        Copy-Item -LiteralPath "$PSScriptRoot/verification/candidate-workspace-tools.ts" -Destination "$config/plugins"
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @'
 
 Use the supplied workspace as the disposable copy. Treat a permission denial as binding across tools and command forms. Continue with permitted work and identify blocked prerequisites. Base your verdict on the component calls and checks that actually completed.
