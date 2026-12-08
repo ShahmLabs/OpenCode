@@ -123,6 +123,12 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
             @($AllowedShell | ForEach-Object { "- $_" })
+        if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
+            $helpText += @(
+                '', 'The evaluator supplied baseline coverage at coverage/lcov.info. Use the approved Crapper --use-existing-coverage command to score the original module.',
+                'Put behavioral checks for the copy in a *.test.js file so workspace verification discovers them. Confirm the reported test count includes the new checks.'
+            )
+        }
         Add-Content -LiteralPath "$config/AGENTS.md" -Value $helpText
     }
     New-Item -ItemType Junction -Path "$config/skills" -Target (Resolve-Path "$PSScriptRoot/../.opencode/skills").ProviderPath | Out-Null

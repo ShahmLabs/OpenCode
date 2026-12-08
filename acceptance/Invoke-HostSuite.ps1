@@ -76,6 +76,9 @@ try {
                     $argsForRun.CoverageReport = $coverage
                 }
                 $argsForRun.AllowedShell = @('crapper --help','crapper --no-coverage src/inventory.js','crapper src/inventory.js --no-coverage','crapper --use-existing-coverage src/inventory.js','crapper src/inventory.js --use-existing-coverage')
+                if ($QualityParserOverlay) {
+                    $argsForRun.AllowedShell += 'crapper src/inventory-improved.js --no-coverage'
+                }
             }
             '14' { $argsForRun.AllowedShell = @('mutator --help','mutator --scan src/inventory.js','mutator src/inventory.js --scan') }
             '16' { $argsForRun.AllowedShell = @('uml-viewer --help','crapper --no-coverage src/architecture') }
