@@ -26,6 +26,8 @@ The Matt Pocock and ECC runs use a [headless ACP client](../Invoke-AcpFixture.mj
 
 The evaluator mutation comparison uses `mutator-copy-candidate.txt`, `mutator-expanded-candidate.txt` and `mutator-expanded-node-tests.txt`. Both mutation runs used the verified Windows x64 Tree-sitter Language Pack 1.29.0 wheel, SHA-256 `bb8e061effa46f57dc4dc47b910ace81c730e592d5e7efcea4b53cde923ca0aa`, extracted into the private evaluator overlay. The installed 2.0.0 dependency remains in place. [Pinned wheel](https://pypi.org/project/tree-sitter-language-pack/1.29.0/).
 
+The benchmark uses [separate traces per run](../BENCHMARK-COMPARISON.md). Terminal records include the served digest and context, profile options, wall time, artifact changes and hidden test exit code where applicable. The `skill-guard-canary` directory holds the synthetic permission-control transcript. Its `result.json` records one allowed and one denied skill invocation.
+
 Keep agent stdout, stderr, JSON stream, session ID, sanitized session export, and any private raw export captured via the same server before shutdown. Preserve the tool arguments and results, approvals, skill invocations, timestamps, resource samples, generated files and final diff. For interactive skills, preserve the scripted answer and each prompt/response exchange. Run a preflight to verify capture completeness. Avoid forwarding raw traces to the agent or copying evaluator material into its guest.
 
 The installed CLI advertises `run --standalone --format json --thinking --print-logs`, model selection via `--model`, and `session export --sanitize`. These capabilities were verified from help output. Full capture is unverified. Keep the private server available until export completes. Do not use `--auto`.

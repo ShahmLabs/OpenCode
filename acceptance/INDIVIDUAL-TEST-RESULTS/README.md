@@ -23,4 +23,4 @@ The user waived the disposable guest requirement, and host-safe baseline session
 | 17 | ECC | BLOCKED | [Observed run](17-ecc.md). CLI help ran and the ACP client declined memory initialization. Neither curated skill ran. |
 | 18 | Impeccable | PARTIAL | [Observed runs](18-impeccable.md). The retry added responsive CSS and accessible labels and removed working alert dismissal. |
 | 19 | Heydamir Unslop | BLOCKED | [Observed run](19-heydamir-unslop.md). The installed skill targets UI. The agent timed out without loading it or rewriting the README. |
-| 20 | Windows-MCP | BLOCKED | [Prerequisite review](20-windows-mcp.md). No separate test desktop was available under the display constraint. |
+| 20 | Windows-MCP | BLOCKED | [Prerequisite review](20-windows-mcp.md). No scoped test desktop was available for the headless profile. |

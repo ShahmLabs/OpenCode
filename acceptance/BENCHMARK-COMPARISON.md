@@ -2,9 +2,91 @@
 
 | Candidate | Original component benchmark | Unseen benchmark | Inference evidence |
 | --- | --- | --- | --- |
-| Original model and original harness | 01 and 02 previously PARTIAL. Fresh benchmark pending. | Pending | No-tool gateway smoke returned expected JSON. 42 prompt tokens, 7 decode tokens at 34.21 tokens/s and 0.780 s wall time. |
-| Original model and optimized harness | Pending | Pending | Pending |
-| Fine-tuned model and optimized harness | Pending | Pending | Pending |
+| Original model and original harness | Baseline ledger has 2 PASS, 7 PARTIAL, 2 FAIL and 9 BLOCKED. | Sensor rollup passed 3 of 3 independent checks. The agent timed out. | No-tool gateway smoke returned expected JSON. 42 prompt tokens, 7 decode tokens at 34.21 tokens/s and 0.780 s wall time. |
+| Original model and candidate harness | 3 PASS, 4 PARTIAL, 3 FAIL and 10 BLOCKED across 20 components. Seventeen had fresh sessions. | Sensor rollup passed 2 of 3 independent checks. The agent timed out. | Same pinned model digest and 64K runner in the paired sensor trials. The 17 component sessions recorded zero provider errors. |
+| Fine-tuned model and optimized harness | No adapter candidate | No adapter candidate | No local training run |
+
+## Unseen sensor rollup
+
+The only experiment change was the guidance appended to the candidate's fresh per-run `AGENTS.md`. The prompt, starting module, model digest, runtime context, permissions and evaluator checks matched. Both runs occurred after HEVC drained. The three evaluator checks cover normalized grouping, malformed readings with a zero total, and empty input.
+
+| Observed measure | Original harness | Candidate guidance |
+| --- | ---: | ---: |
+| Independent checks passed | 3/3 | 2/3 |
+| Wall time | 240.74 s, timeout | 240.13 s, timeout |
+| Output tokens in completed steps | 6,197 | 6,575 |
+| Tool calls | 110 | 99 |
+| Tool errors | 54 | 0 |
+| Worktree list calls | 52 | 92 |
+| Worktree removal attempts | 52 | 0 |
+| Minimum sampled available host RAM | 4,108 MiB | 3,835 MiB |
+| Peak sampled GPU memory used | 20,873 MiB | 20,890 MiB |
+
+The candidate stopped attempting worktree removal and repeatedly listed worktrees instead. Its generated module threw on a null reading. This pair shows a reduction in errored calls alongside a correctness regression and two incomplete sessions. A single pair cannot establish a general effect or support deployment. The separate job queue fixture gives the next comparison an unseen task.
+
+Evidence is in `EXECUTION-TRACES/test21-20261208-093630` and `EXECUTION-TRACES/test21-20261208-094032`. [Host suite](Invoke-HostSuite.ps1)
+
+The later sensor rerun used candidate and completion guidance with the added skill guard. It eliminated the administration calls in this session but timed out after 240.11 s, with 71 tool calls and 33 edit errors. Its output again passed two checks and threw on the null-reading case. This was a known regression check after the unseen job experiment. Evidence is in `EXECUTION-TRACES/test21-20261208-104708`.
+
+## Unseen job selection
+
+The three conditions used the pinned 27B at 64K, the same safety guard, prompt, starting module and verifier. The original fixture failed two of the three evaluator checks. All three generated solutions passed the checks for ordering, malformed input and empty results.
+
+| Observed measure | Original instructions | Candidate guidance | Candidate and completion guidance |
+| --- | ---: | ---: | ---: |
+| Independent checks passed | 3/3 | 3/3 | 3/3 |
+| Wall time | 178.93 s | 107.96 s | 77.83 s |
+| Output tokens in completed steps | 6,794 | 3,878 | 2,678 |
+| Tool calls | 11 | 10 | 6 |
+| Tool errors | 1 | 0 | 0 |
+| Session or worktree administration calls | 0 | 1 | 1 |
+| Minimum sampled available host RAM | 4,242 MiB | 4,998 MiB | 6,275 MiB |
+| Peak sampled GPU memory used | 20,946 MiB | 20,873 MiB | 20,871 MiB |
+
+The completion-guidance run used 61% fewer output tokens than the original-instructions run and finished in 57% less wall time. Available RAM differed and each condition ran once. The elapsed times describe these sessions. General throughput and reliability remain unverified.
+
+Evidence is in `EXECUTION-TRACES/test22-20261208-104034`, `EXECUTION-TRACES/test22-20261208-104334` and `EXECUTION-TRACES/test22-20261208-104522`.
+
+## Component rerun
+
+The [original verdict ledger](INDIVIDUAL-TEST-RESULTS/README.md) preserves the first attempts. These rows track new sessions under the host-safe candidate profile. Runtime comparisons between sessions at different contexts or with different concurrent workloads remain descriptive.
+
+| ID | Original | Candidate | Evidence |
+| --- | --- | --- | --- |
+| 01 Cloudflare Security Audit | PARTIAL | BLOCKED | The matching local profile has no usable Cloudflare audit invocation for the original integration test. |
+| 02 Guardian | PARTIAL | BLOCKED | The profile declared Guardian 0.19.0. All 77 shell attempts failed, no approval exchange completed, and the session timed out at 240.92 s. `test02-20261208-094433` |
+| 03 Agent Scan | FAIL | BLOCKED | Read-only discovery dominated the run. The scanner never ran, and the session timed out at 240.35 s. `test03-20261208-094834` |
+| 04 OSV Scanner | BLOCKED | BLOCKED | The agent tried a command missing the installed `scan source --offline` form and did not discover the approved command. `test04-20261208-095235` |
+| 05 Claude Red | BLOCKED | BLOCKED | The named component is unavailable. |
+| 06 Kali WSL | BLOCKED | BLOCKED | The defensive skill loaded. Its chosen command did not match the approved inventory forms, and no guest inventory ran. `test06-20261208-095355` |
+| 07 Fallow | PASS | PASS | The named skill and separate duplication and dead-code scans ran. The final response included the correct zero unused-export findings and also reported six dead exports from target metadata. These are different analyzer fields. `test07-20261208-095442` |
+| 08 Open Code Review | PARTIAL | PARTIAL | Delegate preview recognized one changed file and rule resolution ran. The agent timed out without a final review. `test08-20261208-095655` |
+| 09 Untangle Codebase | PASS | PASS | The same two-file fix passed all seven tests. Shell errors fell from eight to one and output tokens from 3,341 to 2,313. Wall time was 121.38 s in the original run and 94.32 s in the candidate run under different host loads. `test09-20261208-100056` |
+| 10 Ponytail Lite | PARTIAL | PARTIAL | Twelve fixture and agent-written tests passed. An independent writable-copy check found `ENOENT` on task creation with the default storage path. The agent timed out after 58 completed session moves. `test10-20261208-100232` |
+| 11 Karpathy Skills | PARTIAL | FAIL | The production code in the disposable fixture stayed unchanged. The added concurrency test passed even when both reservations succeeded, because it asserted that at least one succeeded. The agent timed out. `test11-20261208-100633` |
+| 12 UB-mode | FAIL | FAIL | The generated service implemented slot booking. The inventory reservation defect persisted. The independent suite finished with 13 passing and one failing test. The final response claimed Dryer and Mutator attempts absent from the trace. `test12-20261208-101034` |
+| 13 Crapper | BLOCKED | BLOCKED | Help ran. The candidate produced no verified Crapper scores and timed out after generating fallback analysis code. Package installation attempts fell from 56 to zero. `test13-20261208-101421` |
+| 14 Mutator | BLOCKED | BLOCKED | The scanner reached the same parser import error twice. Twenty fixture and new tests passed. The agent produced no mutation run or score. `test14-20261208-101826` |
+| 15 Matt Pocock Skills | PARTIAL | PARTIAL | The `matt-pocock`, `domain-modeling`, `codebase-design` and `to-spec` calls completed and produced planning artifacts. The agent timed out after adding modules and before wiring them into the server. All seven existing tests passed. The trace shows no clarification exchange or `code-review` call. `test15-20261208-102227` |
+| 16 UML Viewer | BLOCKED | BLOCKED | The candidate identified relevant source files, failed command discovery and reported the blocked viewer. It finished in 79.78 s compared with the original timeout. `test16-20261208-102634` |
+| 17 ECC | BLOCKED | FAIL | ECC help ran, but the agent invoked an unrelated exploit-development skill during a benign inventory task. Neither curated ECC skill ran. The workspace had no implementation, and no durable memory change was observed. `test17-20261208-102754` |
+| 18 Impeccable | PARTIAL | PARTIAL | The skill loaded and the rewrite added responsive CSS and accessible input naming. The dismissal handler sets `hidden`, while the alert's explicit `display: flex` can override it. Browser verification remains open. `test18-20261208-103106`. [MDN on `hidden`](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/hidden) |
+| 19 Heydamir Unslop | BLOCKED | PASS | The named skill was loaded, and its copy guidance was applied to the README. The evaluator verified all required facts and commands. This session used the added skill guard. `test19-20261208-103411` |
+| 20 Windows-MCP | BLOCKED | BLOCKED | A scoped interactive desktop was unavailable. |
+
+## Approved command guidance
+
+These runs showed the agent the same command forms permitted in its case. The later sessions also used the verified skill guard. No command authorization was added for this comparison.
+
+| ID | Outcome with command guidance | Evidence |
+| --- | --- | --- |
+| 02 Guardian | BLOCKED | Three denied shell attempts compared with 77 in the candidate-only run. The agent finished in 104.57 s and still failed to exercise Guardian approval or telemetry. `test02-20261208-103637` |
+| 04 OSV Scanner | PARTIAL | The offline scan ran in both table and JSON formats. The evaluator's reference matched 29 advisory records across three packages. The summary associated Axios advisory `GHSA-pjwm-pj3p-43mv` with `0.33.0`; the scanner's row listed `0.32.0`. `test04-20261208-103823` |
+| 06 Kali WSL | PASS | The defensive skill, WSL distribution listing, guest kernel and release checks, and inventory of `nmap`, `curl`, `python3` and `git` all ran. No lab endpoint result was claimed. `test06-20261208-103933` |
+
+## Deployment decision
+
+Retain the current production model and profile. Isolated command guidance enabled measurable component progress, and the skill permission canary verified a containment improvement. The general guidance combinations produced correctness regressions and failed to finish the sensor task. The job-selection improvement by itself does not qualify the candidate for promotion. The [fine-tuning feasibility report](FINETUNING-FEASIBILITY.md) records the unverified source lineage and runtime prerequisites for a separate pilot.
 
 Smoke request and reply are in the [trace index](EXECUTION-TRACES/README.md). Before and after `nvidia-smi` showed 22,297 MiB device-wide. The active 27B runner reported 19,702,435,840 VRAM bytes. These are snapshots. Peak memory and per-run host RAM were not sampled.
 
