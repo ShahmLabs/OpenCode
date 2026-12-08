@@ -1,0 +1,26 @@
+{
+  "checkpoint": {
+    "repository": "unsloth/Qwen3.8-27B-unsloth-bnb-4bit",
+    "revision": "8aa5f05d26b7205477066e1449e0af13f762a299",
+    "modelType": "qwen3_5",
+    "quantization": "nf4",
+    "safetensorsBytes": 22344833801,
+    "license": "Apache-2.0",
+    "purpose": "Public Qwen3.8 hardware control"
+  },
+  "training": {
+    "steps": 20,
+    "sequenceLength": 1024,
+    "microbatchSize": 1,
+    "gradientAccumulationSteps": 4,
+    "rank": 16,
+    "loraAlpha": 16,
+    "learningRate": 0.0002,
+    "optimizer": "adamw_8bit",
+    "gradientCheckpointing": "unsloth",
+    "offloadEmbedding": true,
+    "trainVisionLayers": false,
+    "seed": 3407,
+    "reportTo": "none"
+  }
+}
