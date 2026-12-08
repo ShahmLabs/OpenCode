@@ -1,9 +1,14 @@
 import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
 const [executable, cwd, model, prompt, approvalMode] = process.argv.slice(2);
 if (!executable || !cwd || !model) throw new Error('Expected OpenCode executable, workspace and model.');
+const turns = approvalMode === '--prompt-file' ? JSON.parse(await readFile(prompt, 'utf8')) : prompt ? [prompt] : [];
+if (!Array.isArray(turns) || turns.some(turn => typeof turn !== 'string' || !turn.trim())) {
+  throw new Error('Expected an array of nonempty prompt strings.');
+}
 
 const agent = spawn(executable, ['acp'], { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
 const pending = new Map();
@@ -106,7 +111,9 @@ try {
   if (selected?.currentValue !== model) {
     await request('session/set_config_option', { sessionId: session.sessionId, configId: 'model', value: model });
   }
-  if (prompt) await request('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text: prompt }] });
+  for (const text of turns) {
+    await request('session/prompt', { sessionId: session.sessionId, prompt: [{ type: 'text', text }] });
+  }
 } finally {
   agent.stdin.end();
 }

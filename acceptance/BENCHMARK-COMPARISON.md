@@ -160,7 +160,11 @@ The uncompacted session recovered the raw record detail. The compacted session r
 
 ## Near-limit recall at 128K
 
-The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its 131,072-token context, and returned all three new codes in strict JSON. The residency epoch was 214 before and after the request. Wall time was 177.15 seconds, prefill took 175.38 seconds, and the model decoded 36 tokens at 24.53 tokens per second. The lowest sampled available Windows memory was 5,373 MiB. The run used the direct local gateway with thinking disabled, temperature zero and a 96-token output cap. It establishes single-turn recall at the larger context. OpenCode's multi-turn behavior at 128K remains unmeasured.
+The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its 131,072-token context, and returned all three new codes in strict JSON. The residency epoch was 214 before and after the request. Wall time was 177.15 seconds, prefill took 175.38 seconds, and the model decoded 36 tokens at 24.53 tokens per second. The lowest sampled available Windows memory was 5,373 MiB. The run used the direct local gateway with thinking disabled, temperature zero and a 96-token output cap. It establishes single-turn recall at the larger context.
+
+### OpenCode two-turn recall at 128K
+
+Test 26 used a new ACP session with the isolated 128K profile, the pinned model and a synthetic 3,600-row register. The first run's 145-second evaluator limit expired before an answer arrived. The gateway request then drained. A fresh retry with the same prompts and a 320-second limit completed in 243.62 seconds. The first turn used 88,937 input tokens and returned the exact acknowledgment. The follow-up returned all four expected fields in strict JSON, with 59 uncached and 89,066 cached input tokens. The evaluator observed no tool calls, and residency epoch 229 matched at both ends. Sampled Windows RAM stayed above 5,838 MiB and commit headroom reached 3,023 MiB. The result covers one sequential retrieval task under the original prompt-cache configuration. Private evidence is in `EXECUTION-TRACES/test26-20261208-170813` and `EXECUTION-TRACES/test26-20261208-171240`.
 
 The [recall runner](Invoke-LongContextRecall.ps1) keeps the seeded request and exact response private under `EXECUTION-TRACES/context-recall-128k-20261208-154317`.
 

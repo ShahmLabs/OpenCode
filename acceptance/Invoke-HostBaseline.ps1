@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory)]
     [string] $PromptFile,
 
+    [string] $AcpPromptFile,
+
     [string[]] $AllowedShell = @(),
 
     [switch] $AllowFixtureEdits,
@@ -48,6 +50,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ([bool]$AcpPromptFile -ne ($Test -eq '26')) {
+    throw 'The supplied ACP turns are required for test 26 and unavailable for other tests.'
+}
 if ($ReservationContract -and ($Test -notin @('11','12','17') -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The reservation contract is scoped to test 11, 12 and 17 candidates with workspace verification.'
 }
@@ -299,10 +304,14 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     $begin = [DateTime]::UtcNow
     $title = $section.Split("`n", 2)[0].Trim().Substring(3)
     Write-Output "Capturing test $Test under $trace"
-    $useAcp = $Test -in @('02', '15', '17')
+    $useAcp = $Test -in @('02', '15', '17', '26')
     $arguments = @('run', '--standalone', '--format', 'json', '--thinking', '--print-logs', '--model', $profile.model, '--title', $title, '--', $message)
     if ($useAcp) {
         $arguments = @("$PSScriptRoot/Invoke-AcpFixture.mjs", $exe, $workspace, $profile.model, $message)
+    }
+    if ($AcpPromptFile) {
+        $arguments = @("$PSScriptRoot/Invoke-AcpFixture.mjs", $exe, $workspace, $profile.model,
+            (Resolve-Path -LiteralPath $AcpPromptFile).Path, '--prompt-file')
     }
     $command = if ($useAcp) {
         Get-Command node.exe -CommandType Application | Select-Object -First 1 -ExpandProperty Source
@@ -398,6 +407,13 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     if (Test-Path -LiteralPath $serverLog) {
         Copy-Item -LiteralPath $serverLog -Destination "$trace/opencode.log"
     }
+    $replayEpoch = if ($AcpPromptFile) {
+        try {
+            $resident = (Invoke-RestMethod 'http://127.0.0.1:11434/api/ps' -TimeoutSec 5).models |
+                Where-Object digest -eq $activeModel.digest
+            $resident.residency_epoch
+        } catch { $null }
+    }
     @{
         beginUtc = $begin.ToString('o')
         endUtc = [DateTime]::UtcNow.ToString('o')
@@ -405,6 +421,9 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         workspace = $workspace
         timedOut = $timedOut
         acp = $useAcp
+        acpPromptReplay = [bool]$AcpPromptFile
+        residencyEpochAtStart = $activeModel.residency_epoch
+        residencyEpochAfterReplay = $replayEpoch
         candidate = $Candidate.IsPresent
         completionGuidance = $CompletionGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
