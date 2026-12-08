@@ -99,6 +99,15 @@ The results support keeping the exact test command in the isolated evaluation pr
 
 In a separate sensor rerun with `-MatchRunnerContext`, the generated input and context limits both matched the live 65,536-token runner. The saved profile advertised 131,072. The run completed in 101.16 s without a provider error. The agent's tests passed after two failed cycles, while the private null-reading case still failed. This verifies the configuration correction. Long-context reasoning and compaction behavior remain unmeasured. `test21-20261208-113037`.
 
+## Quality parser follow-up
+
+Both sessions used the pinned parser in the isolated child environment. The original parser failures remain in the component matrix above.
+
+| Case | Follow-up outcome | Evidence |
+| --- | --- | --- |
+| 13 Crapper | PARTIAL | The agent measured shipping complexity and wrote a refactored copy before timing out. The evaluator measured baseline CRAP at 72.8 with 25% coverage, confirmed complexity fell from 12 to 5, and checked matching shipping results across 18 cases. `test13-20261208-115134/evaluator-crapper` |
+| 14 Mutator | PARTIAL | The agent scanned 21 sites and its expanded suite passed 26 tests. It produced no full mutation run. The evaluator ran all 21 mutants on both test suites with identical inventory source, copy-based workers and offline Node containers. The original suite killed 9 and the agent's expanded suite killed 16. `test14-20261208-115537/evaluator-mutation` |
+
 ## Deployment decision
 
 Retain the current production model and profile. The isolated command guidance, skill guard and workspace verifier have direct test evidence. The small set of verification reruns leaves general reliability and deployment acceptance open. The [fine-tuning feasibility report](FINETUNING-FEASIBILITY.md) records the unverified source lineage and runtime prerequisites for a separate pilot.

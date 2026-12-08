@@ -24,6 +24,8 @@ param(
 
     [switch] $MatchRunnerContext,
 
+    [switch] $QualityParserOverlay,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -32,6 +34,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($QualityParserOverlay -and $Test -notin @('13','14')) {
+    throw 'The quality parser overlay is scoped to Crapper and Mutator.'
+}
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
 $run = Join-Path $runRoot ("test$Test-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
@@ -175,6 +180,26 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    if ($QualityParserOverlay) {
+        $quality = Join-Path $EvidenceRoot 'quality-candidate'
+        $wheel = Join-Path $quality 'tree_sitter_language_pack-1.29.0-cp311-abi3-win_amd64.whl'
+        $digest = 'bb8e061effa46f57dc4dc47b910ace81c730e592d5e7efcea4b53cde923ca0aa'
+        if ((Get-FileHash -LiteralPath $wheel).Hash -ne $digest) { throw 'The quality parser wheel digest did not match.' }
+        $overlay = Join-Path $run 'quality-parser'
+        & "$base/gates/Scripts/python.exe" -I -m zipfile -e $wheel $overlay
+        if ($LASTEXITCODE) { throw 'Could not extract the checked quality parser wheel.' }
+        $grammars = Join-Path $run 'quality-grammars'
+        Copy-Item -LiteralPath "$quality/grammars" -Destination $grammars -Recurse
+        $javascript = Join-Path $grammars 'tree-sitter-language-pack/v1.29.0/libs/tree_sitter_javascript_orchard.dll'
+        $grammarDigest = '2fdb57268495953ca4622c7f17c01aeda5fd35465c81758db96964166500e2a0'
+        if ((Get-FileHash -LiteralPath $javascript).Hash -ne $grammarDigest) {
+            throw 'The cached JavaScript grammar digest did not match.'
+        }
+        $start.Environment['PYTHONPATH'] = $overlay
+        $start.Environment['PYTHONSAFEPATH'] = '1'
+        $start.Environment['PYTHONDONTWRITEBYTECODE'] = '1'
+        $start.Environment['TREE_SITTER_LANGUAGE_PACK_CACHE_DIR'] = $grammars
+    }
     if ($WorkspaceVerification) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
@@ -228,6 +253,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         commandGuidance = $CommandGuidance.IsPresent
         workspaceVerification = $WorkspaceVerification.IsPresent
         matchRunnerContext = $MatchRunnerContext.IsPresent
+        qualityParserOverlay = $QualityParserOverlay.IsPresent
         profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
         context = $activeModel.context_length
         digest = $activeModel.digest
