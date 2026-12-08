@@ -13,3 +13,7 @@ Observed on Windows 11 Pro build 26300, PowerShell 7.7.0, Node v26.14.0 and Open
 | Guardian and RTK | Guardian 0.19.0 reported active critical preflight and recorded a denied operation. Separate ACP controls verified rejection and one approved harmless execution. The RTK shim file exists. The shared-desktop enforcement link remains open. [Guardian evidence](BENCHMARK-COMPARISON.md#component-rerun) |
 
 Explicit profile rules allow skills and read/write access to the configured vault memory note, require approval for shell and MCP, and deny subagents. Automatic background compaction has a 10% buffer. These are configured rules. Run-time resolution and cross-tool enforcement still require evidence.
+
+## Workspace locations
+
+The operator designated `C:/Users/LabUser/Desktop/AI` as temporary and requested that the project files eventually live on `D:/`. The OpenCode repository, AWAC candidate directory and its deployment Python, pristine evaluator fixture, checkpoint and saved Ponytail workspace were present after the cleanup. The live OpenCode `skills` junction currently targets `.opencode/skills` in the temporary repository. When moving the project, repoint the junction, update launcher and deployment paths, and verify skill discovery and the AWAC MCP connection from the new location. The evaluator reports and run workspaces are currently under `%LOCALAPPDATA%/OpenCode-Acceptance` and `%LOCALAPPDATA%/OpenCode-Acceptance-Runs`.
