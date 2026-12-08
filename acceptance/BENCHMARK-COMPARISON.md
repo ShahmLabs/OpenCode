@@ -113,7 +113,16 @@ The longest prompt used about 91% of the resident context. Most elapsed time was
 
 The isolated OpenCode CLI reused the two longer archives as text over standard input, with the same local model and 65,536-token profile limit. It returned all three exact codes in both sessions. Reported input counts were 32,181 and 62,783, each 2,848 tokens above the corresponding direct request. Wall times were 39.64 s and 82.33 s. This comparison measures the extra input observed with the isolated profile and its default agent settings. `opencode-context-20261208-122431` and `opencode-context-20261208-122519`.
 
-The exported near-limit session recorded completed automatic compaction. The summary retained all three codes and omitted the record detail requested on the next turn. The first request on that turn used 3,349 input tokens including cached input. The model produced status messages and called `subagent` instead of returning the requested four-field JSON. The evaluator's `task` denial did not block the installed `subagent` tool. The test establishes a failed follow-up under compaction. A matched control without compaction is needed to attribute the missing detail specifically to compaction. `opencode-context-20261208-122519/session-export.json`.
+The exported near-limit session recorded completed automatic compaction. The summary retained all three codes and omitted the record detail requested on the next turn. The first request on that turn used 3,349 input tokens including cached input. The model produced status messages and called `subagent` instead of returning the requested four-field JSON. The evaluator's `task` denial did not block the installed `subagent` tool. `opencode-context-20261208-122519/session-export.json`.
+
+A matched replay used fresh isolated sessions with the same two prompts, model digest, residency epoch, and tool permissions, including an explicit `subagent` denial. The two profiles differed only in `compaction.auto`. Both initial answers contained all three correct codes, although the enabled run wrapped its first answer in a Markdown fence. Both follow-ups returned the four-field JSON.
+
+| Automatic compaction | First-turn input | Follow-up input including cache | Correct follow-up fields | Follow-up wall time |
+| --- | ---: | ---: | ---: | ---: |
+| Disabled | 62,192 | 62,438 | 4/4 | 8.61 s |
+| Enabled | 62,194 | 2,725 | 3/4 | 29.89 s |
+
+The uncompacted session recovered the raw record detail. The compacted session returned `unavailable` for that detail after its automatic summary preserved the three codes and omitted the raw record. Neither matched run delegated. This pair measures a trade-off for exact recall in a bounded two-turn task. Longer sessions and other workloads require separate evidence before changing the production compaction setting. `opencode-context-control-20261208-123018` and `opencode-context-matched-20261208-123227`.
 
 ## Quality parser follow-up
 
