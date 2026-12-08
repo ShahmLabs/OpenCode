@@ -99,7 +99,7 @@ The Open Code Review follow-up combined exact command guidance, a short reminder
 
 The Impeccable follow-up added the fixed headless Chromium command. OpenCode invoked the skill and ran the browser check after editing. The independent rerun confirmed no horizontal overflow, an accessible filter name, and working alert dismissal at 375 and 1280 pixels. `test18-20261208-130637`.
 
-The ECC follow-up routed project memory to the disposable run directory and exposed a fixed `init` → `save` → `search` sequence. The evaluator independently recalled the exact saved decision. The agent retry loaded both intended skills before AWAC paused the runner. The preserved artifacts passed seven existing tests and the sequential retry check, and failed three independent validation and concurrency checks. The REST routes and agent-led memory sequence remain incomplete. [ECC evidence](INDIVIDUAL-TEST-RESULTS/17-ecc.md#isolated-project-memory-follow-up).
+The ECC follow-up routed project memory to the disposable run directory and exposed a fixed `init` → `save` → `search` sequence. In a fresh rerun that put the memory check first, OpenCode loaded both intended skills and recalled the exact decision it had saved. AWAC then paused during implementation. The artifact changed an existing return type and left the inventory routes incomplete. [ECC evidence](INDIVIDUAL-TEST-RESULTS/17-ecc.md#agent-memory-workflow-before-implementation).
 
 The results support keeping the exact test command in the isolated evaluation profile. The sensor regression cleared in one rerun, while the job-queue rerun took longer. Independent tests remain necessary because the workspace command only checks assertions the agent wrote or found.
 

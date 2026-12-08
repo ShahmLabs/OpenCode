@@ -159,10 +159,11 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         )
         $AllowedShell += $memoryCommands
         Add-Content -LiteralPath "$config/AGENTS.md" -Value (@(
-            '', 'Use the installed change-impact skill to plan the inventory API and context-and-decisions to record an implementation decision.',
-            'Implement the inventory API portion of the brief and preserve the existing exports used by the fixture tests.',
-            'Write that decision in ecc-session-note.txt in this disposable workspace. Initialize, save, and recall project memory with these exact commands in order:'
-        ) + $memoryCommands)
+            '', 'Read fixtures/planning/brief.md and load change-impact and context-and-decisions.',
+            'Before coding, write one decision from the brief in ecc-session-note.txt and verify ECC project memory with these exact commands in order:'
+        ) + $memoryCommands + @(
+            'Then implement the inventory API portion of the brief. Preserve the existing exports used by the fixture tests and run workspace verification.'
+        ))
     }
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +

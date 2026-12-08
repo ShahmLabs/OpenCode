@@ -15,3 +15,9 @@ The agent loaded `matt-pocock`, a separate collection. Session `ses_dab0ca96dffe
 **PARTIAL.** The new candidate allows only project-scoped ECC initialization, save, and search. Both project and user vault paths point into the disposable run directory. The independent CLI control initialized a project vault, saved one synthetic decision, and recalled the same record ID. The user-scope test path was never created. `EXECUTION-TRACES/ecc-private-memory-20261208-131500`.
 
 AWAC paused both agent runs for host memory pressure. The second run loaded `change-impact` and `context-and-decisions`, preserved the existing exports, and passed all seven workspace tests. The agent added inventory state without exposing REST routes or reaching the memory commands. An independent sequential retry spent stock once, but the three independent quantity and concurrency checks failed. The recorded minimum available RAM was 1,018 MiB on the first attempt and 444 MiB on the second. `EXECUTION-TRACES/test17-20261208-131159` and `EXECUTION-TRACES/test17-20261208-131658`.
+
+## Agent memory workflow before implementation
+
+**PARTIAL overall.** The fresh session loaded both ECC skills, initialized its disposable project vault, saved a decision, and recalled the same record ID before starting the API edits. The record was present under `ecc-memory/project/decisions` and the user-scope test path was absent. This verifies the full memory sequence through OpenCode's normal ACP tool calls.
+
+AWAC paused during the API work. The artifact had no inventory HTTP routes and changed the existing reservation return type from a Boolean to an object. Six of seven workspace tests passed and all three independent inventory checks failed. `EXECUTION-TRACES/test17-20261208-132334`.
