@@ -164,6 +164,10 @@ The host suite now derives message timing from sanitized session exports. It rec
 
 The 128K gateway rejected the thinking toggle in its OpenAI-compatible request. On the separate Ollama-compatible route, the first reasoning-enabled handoff control used all 384 output tokens without producing a summary. The paired request timed out at 40 seconds, so this did not establish a compaction speedup. `EXECUTION-TRACES/compaction-reasoning-128k-20261208-214506`.
 
+### Short-request latency check at 128K
+
+The first short streaming chat probe hit its 25-second client timeout without a complete measurement. After AWAC reported no active requests, `/api/generate` and `/api/chat` each returned the requested literal with thinking disabled. The first response token arrived in 552 ms and 445 ms respectively. The OpenAI-compatible route returned a first stream chunk in 252 ms but emitted no visible answer before the 24-token cap. The pinned model stayed at epoch 256. These controls show that the long UB-mode pause did not recur on the short idle requests. The traces do not establish why the earlier requests stalled. `EXECUTION-TRACES/latency-probe-20261208-215442`.
+
 ## Near-limit recall at 128K
 
 The pinned CUDA0 runner processed 121,944 input tokens, approximately 93% of its 131,072-token context, and returned all three new codes in strict JSON. The residency epoch was 214 before and after the request. Wall time was 177.15 seconds, prefill took 175.38 seconds, and the model decoded 36 tokens at 24.53 tokens per second. The lowest sampled available Windows memory was 5,373 MiB. The run used the direct local gateway with thinking disabled, temperature zero and a 96-token output cap. It establishes single-turn recall at the larger context.
