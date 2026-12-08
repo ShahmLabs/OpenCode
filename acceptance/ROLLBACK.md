@@ -23,6 +23,12 @@ The [deployment helper](deploy-awac-prompt-cache.py) changes the host prompt-cac
 
 Run the helper in an administrator PowerShell or elevated SSH session with the AWAC candidate directory and `--apply`. It verifies the installed hashes, uses drained Maintenance, installs the pinned profile, returns AWAC to Normal, and verifies the pinned 27B at 128K. Use the same helper with `--rollback` to restore the prior profile through the same checks. Keep the HEVC drain during the comparison.
 
+## Kuma UDP heartbeat timing
+
+The 17:22 UTC collector run on December 8, 2026 finished 97.226 seconds after the last UDP heartbeat and skipped the push under the 115-second minimum. The 17:24 run then exceeded the two-minute schedule. Task Scheduler skipped the overlapping run, and Kuma reported a missed heartbeat before receiving an UP at 17:26:17 UTC. The live UDP publisher at `D:/Docker/Maintenance/Kuma-Collectors/Measure-UdpUtilization-V1.ps1` now requests a heartbeat after 90 seconds. Its self-tests passed, the incident timings now produce a push decision, and Kuma acknowledged the next scheduled push at 17:30:32 UTC. The monitor keeps its 180-second timeout.
+
+The publisher directory has no Git repository. The previous script is in `D:/Docker/Maintenance/Kuma-Collectors/Measure-UdpUtilization-V1.ps1.bak-udp-cadence-20261208-172853`. Its SHA-256 is `6D50CC8E3F0667F99ED4B20973B32DAA1B89110ABCFB1F3A1188887CE2802CE6`. Restore that file over the live publisher to revert the timing change and verify the hash before the next collector run.
+
 For future experiments, capture the harness config hashes, repository commit, active runner digest, context and residency before changing anything. Use a disposable guest snapshot, per-run config and separate adapter/output paths. Restore the guest snapshot or discard the candidate and verify the original route and fixture results before repeating a baseline. Keep full raw traces private and preserve earlier results as append-only run evidence.
 
 ## Windows prerequisites
