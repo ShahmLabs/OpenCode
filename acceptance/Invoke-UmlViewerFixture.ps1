@@ -17,6 +17,13 @@ function ConvertTo-WslPath([string] $Path) {
 
 $output = New-Item -ItemType Directory -Path (Join-Path $workspace ('.uml-viewer-fixture-' + [guid]::NewGuid().ToString('N')))
 $tools = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/tools'
+$metrics = New-Item -ItemType Directory -Path (Join-Path $output.FullName '.metrics')
+$hasCoverage = Test-Path -LiteralPath (Join-Path $workspace 'coverage/lcov.info') -PathType Leaf
+if ($hasCoverage) {
+    & "$env:LOCALAPPDATA/OpenCode-Local27B/gates/Scripts/crapper.exe" --use-existing-coverage src/architecture
+    if ($LASTEXITCODE -ne 0) { throw "Crapper could not score architecture coverage (exit $LASTEXITCODE)." }
+    Copy-Item -LiteralPath (Join-Path $workspace '.metrics/crap.edn') -Destination $metrics.FullName
+}
 Push-Location (Join-Path $tools 'uml-viewer')
 try {
     $classpath = & "$tools/deps-clj-assets/deps.exe" -Spath -M:run
@@ -37,7 +44,7 @@ set -eu
 cd "$ACCEPTANCE_UML_OUTPUT"
 java -Xmx96m -cp "$ACCEPTANCE_UML_CLASSPATH" clojure.main -m uml-viewer.main.ir-generator architecture.policy.edn architecture.edn
 java -Xmx96m -cp "$ACCEPTANCE_UML_CLASSPATH" clojure.main -m uml-viewer.main.ir-generator reload.policy.edn reload.edn
-mkdir .metrics .uml-viewer
+mkdir .uml-viewer
 # Reload the generated diagram directly so the default launcher cannot start Grok.
 java -Xmx160m -cp "$ACCEPTANCE_UML_CLASSPATH" clojure.main -m uml-viewer.main.uml-viewer --restart architecture.edn > viewer.log 2>&1 &
 viewer=$!
@@ -82,4 +89,8 @@ $diagram = Join-Path $output.FullName 'architecture.edn'
 Select-String -LiteralPath $diagram -Pattern ':from\s' | ForEach-Object { $_.Line.Trim() }
 Write-Output "Rendered UML Viewer screenshot: $($output.Name)/diagram.png"
 Write-Output "Reloaded a regenerated diagram through the viewer's local mailbox: $($output.Name)/diagram-reloaded.png"
-Write-Output 'Architecture quality metrics were not supplied; the offline check verified dependency rendering.'
+if ($hasCoverage) {
+    Write-Output "Rendered architecture with its Crapper quality snapshot: $($output.Name)/.metrics/crap.edn"
+} else {
+    Write-Output 'Architecture quality metrics were not supplied; the offline check verified dependency rendering.'
+}

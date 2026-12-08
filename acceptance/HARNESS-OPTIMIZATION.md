@@ -39,7 +39,7 @@ For held-out test 25, `-TimeWindowsContract` exercises the same verifier on cale
 
 `-MatchRunnerContext` caps the isolated profile's input and context limits using the already-verified Ollama residency record for its selected model. It preserves stricter limits and records the profile limit beside the served context. In the live check, both isolated limits matched the runner at 65,536 tokens. The original profile and comparison runs remain available with their recorded settings.
 
-`-QualityParserOverlay` extracts the pinned Tree-sitter wheel and copies the cached JavaScript grammar into private run state for tests 13 and 14. It verifies both digests and sets the parser paths only for the OpenCode child process. The existing command allowlists still bound Crapper scoring and Mutator scanning.
+`-QualityParserOverlay` extracts the pinned Tree-sitter wheel and copies the cached JavaScript grammar into private run state for tests 12, 13, 14 and 16. It verifies both digests and sets the parser paths only for the OpenCode child process. The UML Viewer candidate uses the same pristine LCOV capture as Crapper and loads a snapshot scoped to `src/architecture`.
 
 The host suite's `-Candidate` switch appends concise workspace, permission and evidence guidance to the private `AGENTS.md` for that run. The separate `-CompletionGuidance` switch assigns session and worktree administration to the evaluator and asks the model to finish after its edits and available checks. The `-CommandGuidance` switch lists the command forms already allowed for the case. The latter helps distinguish a missing capability from an undiscoverable invocation. Each switch preserves the actual permission decisions and the original component prompt.
 

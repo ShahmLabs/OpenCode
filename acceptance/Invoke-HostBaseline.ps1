@@ -67,8 +67,8 @@ if ($TimeWindowsContract -and ($Test -ne '25' -or -not $Candidate -or -not $Work
 if ($ShippingContract -and ($Test -ne '13' -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The shipping contract is scoped to the test 13 candidate with workspace verification.'
 }
-if ($QualityParserOverlay -and $Test -notin @('12','13','14')) {
-    throw 'The quality parser overlay is scoped to UB-mode, Crapper and Mutator.'
+if ($QualityParserOverlay -and $Test -notin @('12','13','14','16')) {
+    throw 'The quality parser overlay is scoped to UB-mode, Crapper, Mutator and UML Viewer.'
 }
 if ($WorkspaceMutation -and ($Test -ne '14' -or -not $QualityParserOverlay)) {
     throw 'Workspace mutation testing is scoped to test 14 with the quality parser overlay.'

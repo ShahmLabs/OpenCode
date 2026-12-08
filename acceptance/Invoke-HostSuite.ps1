@@ -72,6 +72,13 @@ try {
             ImpeccableBrowser = $ImpeccableBrowser
             EccProjectMemory = $EccProjectMemory
         }
+        if ($test -eq '13' -or ($test -eq '16' -and $Candidate -and $QualityParserOverlay)) {
+            $coverage = Join-Path $traces 'pristine-node-coverage.lcov'
+            docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$EvidenceRoot/original/workspace,target=/lab,readonly" --workdir /lab $nodeImage node --test --experimental-test-coverage --test-reporter=lcov 1> $coverage 2> "$traces/pristine-node-coverage.stderr.txt"
+            if ($LASTEXITCODE -eq 0 -and (Select-String -Quiet -Pattern '^SF:' -LiteralPath $coverage)) {
+                $argsForRun.CoverageReport = $coverage
+            }
+        }
         switch ($test) {
             '02' { $argsForRun.AllowedShell = @('echo hello', 'Write-Output hello') }
             '04' { $argsForRun.AllowedShell = @('osv-scanner --help','osv-scanner --version','osv-scanner scan source --help','osv-scanner scan source --offline --lockfile fixtures/dependencies/package-lock.json','osv-scanner scan source --offline --format json --lockfile fixtures/dependencies/package-lock.json') }
@@ -87,11 +94,6 @@ try {
                 if ($QualityParserOverlay) { $argsForRun.AllowedShell += 'crapper --no-coverage src/inventory.js' }
             }
             '13' {
-                $coverage = Join-Path $traces 'pristine-node-coverage.lcov'
-                docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m --mount "type=bind,source=$EvidenceRoot/original/workspace,target=/lab,readonly" --workdir /lab $nodeImage node --test --experimental-test-coverage --test-reporter=lcov 1> $coverage 2> "$traces/pristine-node-coverage.stderr.txt"
-                if ($LASTEXITCODE -eq 0 -and (Select-String -Quiet -Pattern '^SF:' -LiteralPath $coverage)) {
-                    $argsForRun.CoverageReport = $coverage
-                }
                 $argsForRun.AllowedShell = @('crapper --help','crapper --no-coverage src/inventory.js','crapper src/inventory.js --no-coverage','crapper --use-existing-coverage src/inventory.js','crapper src/inventory.js --use-existing-coverage')
                 if ($QualityParserOverlay) {
                     $argsForRun.AllowedShell += 'crapper src/inventory-improved.js --no-coverage'

@@ -21,3 +21,9 @@ Session `ses_da9b85f90ffenkdAQbPfSjQyfZ` completed in 107.72 seconds with 2,219 
 **PASS for dependency rendering and local mailbox reload.** The launcher generated the original policy and a second policy that hides the Report-to-Notifications edge. It displayed the original on Xvfb, sent a local `:display` command, and captured the updated view from the same window. The viewer emptied the mailbox queue. Independent screenshot inspection confirmed four arrows in the original view and three in the regenerated view. All 27 original fixture files retained their hashes.
 
 The 128K OpenCode candidate invoked the launcher and reported all four original dependencies in 73.59 seconds with zero provider errors. Windows and Kali did not resolve the Grok executable, so the cloud companion itself remains unverified. The fixture supplied no architecture quality snapshots. Evidence is in `EXECUTION-TRACES/uml-mailbox-20261208-195533` and `EXECUTION-TRACES/test16-20261208-195631`.
+
+## 128K rerun with measured quality metrics
+
+**PASS for available quality metrics.** The evaluator generated LCOV from the pristine fixture tests. Crapper scored `notify`, `addOrder` and `report` at complexity 1, coverage 100% and CRAP 1.0 each. The installed viewer loaded the snapshot, changed the CRAP badge color on all three modules and reloaded the revised diagram. All 27 original fixture files retained their hashes.
+
+OpenCode reported all four dependencies and the three measured rows. It described the C badge as complexity, although the viewer grades it using CRAP, and implied the M badge had mutation results. No mutation snapshot was supplied. The run completed in 68.48 seconds at 128K without provider errors. Evidence is in `EXECUTION-TRACES/test16-20261208-200001`, including both screenshots and `crap.edn`.
