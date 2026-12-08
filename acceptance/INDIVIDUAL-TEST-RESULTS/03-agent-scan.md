@@ -13,3 +13,7 @@ Session `ses_dacf051f4ffe5O7E1S7yLtace4`. Private evidence is in `EXECUTION-TRAC
 ## Offline evaluator follow-up
 
 The installed Agent Scan ran `inspect` against a copy of the synthetic configuration with its remote entry disabled and its address changed to loopback. The inspection returned JSON with no active servers, no skills and no inspection error. Verification was pointed to a closed loopback endpoint, and the evaluator supplied no credentials or control server. This confirms offline configuration parsing. The original model result remains unchanged, and the user directed that connected verification stay offline. Private evidence is in `EXECUTION-TRACES/agent-scan-offline-20261208-151536`.
+
+## Live local MCP inspection
+
+The installed `inspect` command connected to a synthetic loopback-only MCP server after consent for that endpoint. The server observed `initialize`, `notifications/initialized` and `tools/list`. The scanner returned `fixture_status` in its JSON and exited 0. It used an empty OAuth token file, a private state file and a disabled loopback analysis destination. The result verifies live local discovery and inspection. Cloud analysis and a model-driven invocation were outside this check. Evidence is in `EXECUTION-TRACES/agent-scan-local-20261208-213205`.

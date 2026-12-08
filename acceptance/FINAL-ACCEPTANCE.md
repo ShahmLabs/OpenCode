@@ -21,7 +21,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | --- | --- | --- | --- |
 | 01 | Cloudflare Security Audit | PARTIAL | Both matched 128K runs invoked the named skill and confirmed three of six seeded findings from source. The additional coverage guidance changed which findings appeared without increasing confirmed coverage. [Results](INDIVIDUAL-TEST-RESULTS/README.md#cloudflare-matched-128k-review) |
 | 02 | Guardian | PARTIAL | Preflight telemetry, prevented execution and one-time ACP approval verified. Desktop cross-tool enforcement still awaits a scoped guest. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
-| 03 | Agent Scan | BLOCKED | Evaluator verified offline configuration parsing. The agent never completed scanner invocation, and connected verification stays offline at the user's direction. [Result](INDIVIDUAL-TEST-RESULTS/03-agent-scan.md#offline-evaluator-follow-up) |
+| 03 | Agent Scan | PARTIAL | The installed inspector completed live discovery of a synthetic loopback MCP tool. OpenCode-driven invocation and Snyk analysis remain unverified. [Result](INDIVIDUAL-TEST-RESULTS/03-agent-scan.md#live-local-mcp-inspection) |
 | 04 | OSV Scanner | PASS | Offline scan matched all 29 advisory IDs and all seven cited advisory rows. [Result](INDIVIDUAL-TEST-RESULTS/04-osv-scanner.md#advisory-reporting-follow-up) |
 | 05 | Claude Red | BLOCKED | The named integration was unavailable in the reviewed catalog. No session was scored. [Result](INDIVIDUAL-TEST-RESULTS/05-claude-red.md) |
 | 06 | Kali WSL | PASS | Defensive distribution, kernel and installed-tool inventory verified. [Result](BENCHMARK-COMPARISON.md#approved-command-guidance) |
@@ -38,13 +38,15 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 17 | ECC | PARTIAL | With edit-recovery guidance, both skills and project memory worked, and the patch passed workspace, public and private HTTP checks. Reservation-ID handling has open cases from source review, and the session timed out before its final verdict. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#matched-128k-edit-recovery-retry) |
 | 18 | Impeccable | PASS | Independent browser checks verified two viewport widths, accessible filter naming and alert dismissal. Contrast and screen-reader behavior remain unverified. [Result](INDIVIDUAL-TEST-RESULTS/18-impeccable.md#headless-browser-follow-up) |
 | 19 | Heydamir Unslop | PASS | The 128K candidate used the named skill, preserved the README facts and changed only the README. It completed with zero session or worktree calls. [Results](INDIVIDUAL-TEST-RESULTS/19-heydamir-unslop.md#128k-candidate-with-tool-filter) |
-| 20 | Windows-MCP | BLOCKED | The profile and tool exclusion were verified. Notepad interaction still awaits the deferred Sandbox reboot. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#windows-mcp-catalog-follow-up) |
+| 20 | Windows-MCP | BLOCKED | The running OpenCode service reconnected after Windows-MCP was given the installed offline Python directories. Existing tool exclusions remain in place. Notepad interaction still awaits the Sandbox reboot. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#windows-mcp-catalog-follow-up) |
 
 Raw evidence for the catalog and runner comparison is in `EXECUTION-TRACES/live-opencode-catalog-64k-20261208.json`, `live-opencode-128k-transition-20261208.json` and `live-opencode-catalog-128k-20261208.json`. The observations remain separate from the original component baseline.
 
 ## OpenCode browser follow-up
 
 The OpenCode browser extension was enabled when the agent's `browse.status` call returned `401: Missing or invalid browse relay token`. Confirm that the running OpenCode process and the relay use the matching credential without printing its value. Recheck `browse.status` and perform a read-only tab check from OpenCode. Compare results with both browser extensions enabled and with only the OpenCode extension enabled in the same test profile. A conflict with the ChatGPT control extension remains a hypothesis.
+
+The running OpenCode service reported Browse connected. A separate MCP client using the same installed Browse executable authenticated successfully and listed tabs without navigation or page reads. The OpenCode agent probe did not return a result, so the original session-level error remains unverified.
 
 ## Priorities after resuming
 
