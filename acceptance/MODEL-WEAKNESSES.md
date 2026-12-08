@@ -1,6 +1,6 @@
 # Model weaknesses
 
-The sample includes two prior partial tests, fresh host baseline runs and a seven-token no-tool gateway smoke result. It supports task-specific findings. Broad coding quality, long-context degradation and quantization effects require controlled comparisons.
+The sample includes two prior partial tests, fresh host baseline runs, and direct runner checks. The pinned 64K runner recalled all three synthetic codes in a 59,935-token prompt. The [recall benchmark](BENCHMARK-COMPARISON.md#long-context-recall-at-64k) measured retrieval. Long-context reasoning, OpenCode compaction and quantization effects still require controlled comparisons.
 
 | Prior observation | Attribution to test |
 | --- | --- |

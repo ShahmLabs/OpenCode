@@ -97,7 +97,19 @@ The fixed offline test command was added to the same candidate and completion-gu
 
 The results support keeping the exact test command in the isolated evaluation profile. The sensor regression cleared in one rerun, while the job-queue rerun took longer. Independent tests remain necessary because the workspace command only checks assertions the agent wrote or found.
 
-In a separate sensor rerun with `-MatchRunnerContext`, the generated input and context limits both matched the live 65,536-token runner. The saved profile advertised 131,072. The run completed in 101.16 s without a provider error. The agent's tests passed after two failed cycles, while the private null-reading case still failed. This verifies the configuration correction. Long-context reasoning and compaction behavior remain unmeasured. `test21-20261208-113037`.
+In a separate sensor rerun with `-MatchRunnerContext`, the generated input and context limits both matched the live 65,536-token runner. The saved profile advertised 131,072. The run completed in 101.16 s without a provider error. The agent's tests passed after two failed cycles, while the private null-reading case still failed. This verifies the configuration correction. `test21-20261208-113037`.
+
+## Long-context recall at 64K
+
+Three sequential loopback Ollama `/api/generate` requests used the pinned IQ4_XS runner with thinking disabled, temperature 0, and a 96-token output cap. Each prompt contained synthetic records and three different eight-digit codes near 5%, 50%, and 92% of the records. A response passed when it returned exactly the three expected keys with matching string values. The model digest, 65,536-token context and residency epoch matched before and after each request.
+
+| Evaluated prompt tokens | Codes recalled | Wall time | Prefill | Decode |
+| ---: | ---: | ---: | ---: | ---: |
+| 3,284 | 3/3 | 4.46 s | 3.52 s | 47.43 tok/s |
+| 29,333 | 3/3 | 30.90 s | 29.80 s | 36.81 tok/s |
+| 59,935 | 3/3 | 71.24 s | 69.82 s | 32.84 tok/s |
+
+The longest prompt used about 91% of the resident context. Most elapsed time was prefill. The short output makes the decode rates sensitive to a small number of tokens. This result covers retrieval at 64K. Multi-turn reasoning, tool use, OpenCode compaction and live 128K performance still require separate measurements. Exact replay payloads and responses are in the private `EXECUTION-TRACES/context-recall-20261208-122022` directory.
 
 ## Quality parser follow-up
 
