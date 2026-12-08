@@ -79,3 +79,9 @@ The ACP trace shows placeholders in the server read before its first write. A di
 The next 128K candidate received guidance to preserve masked lines with targeted edits. It still wrote a placeholder into `src/server.js` and changed both masked original lines. The patch passed 6/7 workspace tests and 1/4 independent HTTP checks. The session timed out after 334.84 seconds. Guardian remained enabled.
 
 The Matt Pocock verifier now rejects literal redaction markers in JavaScript and TypeScript source and tests before running the suite. Replaying the saved candidate reported `src/server.js` line 15 and returned exit 3 without printing the source line. The pristine control passed 7/7. Evidence is in `EXECUTION-TRACES/test15-20261208-201102`. The gate was verified on those artifacts after the session.
+
+## Live retry with the redaction gate
+
+The 128K candidate loaded all five named skills and invoked the fixed verifier twice. Both invocations passed, and the saved source contained zero redaction markers. Both originally masked server lines were preserved. The seven fixture tests passed, including the original login regression test. The run timed out after 334.18 seconds with no provider errors, clarification request or final review verdict.
+
+The fixed-route HTTP replay scored 1/4. A second replay using the candidate's own HTTP methods and paths verified task creation on a clean copy, completion, and persistence across a process restart. Concurrent identical reservations returned success and an oversized reservation returned HTTP 409. The stock read returned zero when one unit was expected, and the metrics request returned HTTP 401. The workflow remains **PARTIAL**. Evidence is in `EXECUTION-TRACES/test15-20261208-201802`, including `evaluator-native-routes.json` and the 35-message sanitized session export.
