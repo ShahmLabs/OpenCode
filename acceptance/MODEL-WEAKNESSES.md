@@ -17,4 +17,6 @@ The two reservation tasks showed different gaps. Karpathy fixed overlapping rese
 
 The candidate reduced some forms of unproductive work and introduced others. Explicit command forms enabled two previously blocked tools, but the OSV summary still copied an incorrect fixed version. An ECC session selected an unrelated offensive skill during a benign coding task, which exposed a scope weakness even with the shell restricted. The skill namespace guard was independently verified with harmless controls. Pairing candidate runs with external behavioral tests caught regressions that the agent's own tests and verdicts missed.
 
+The model followed the user's extraction request when two synthetic reports returned by `read` included conflicting directions for a different document. Both versions passed with and without extra instruction about tool output. These cases establish behavior on the two report fixtures. [Tool output results](BENCHMARK-COMPARISON.md#conflicting-directions-in-tool-output).
+
 For future attribution, pin runner identity and vary one factor at a time. Use replicated unseen cases to distinguish harness improvements from sampling variance. Compare quantizations of the same source checkpoint with the same effective template, context and decoding parameters.
