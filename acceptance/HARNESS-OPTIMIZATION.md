@@ -1,0 +1,11 @@
+# Harness optimization
+
+Production baseline settings remain in place. The following are experiment specifications, pending an isolated baseline.
+
+1. Verify a disposable Windows environment first. Copy reviewed runtime dependencies and only the pristine fixture workspace. Keep host drives, evaluator files, prior run artifacts, desktop, credentials, shared service and vault unavailable. Use a narrowly scoped local inference connection and verify blocked egress. A guest path or loopback relay for inference is an environmental difference to log. Preserve the active host route.
+2. Implement enforcement before relying on model instructions. Resolve requested effects and authorization at a trusted boundary across shell, direct file tools and MCP. Keep denied effects blocked across tool changes and record authorization separately from execution. Constrain general desktop automation to a disposable guest. Test equivalent harmless synthetic actions and denial handling using reversible fixtures.
+3. Compare short instructions that require resolving tools from their available descriptions and stopping after security denials. Compare a verdict gate that requires actual component invocation, relevant execution evidence and outstanding limitations. Keep baseline and candidate traces separate.
+4. Validate error messages, tool argument schemas and output size limits against failed calls. Treat tool output as untrusted data. Track repeated calls, summarize long outputs while retaining evidence references, and verify that permissions survive compaction and transport.
+5. Record effective template and tokenizer fingerprints, decoding parameters, context limit and KV-cache format from the serving runner. Benchmark one model parameter at a time. Keep long contexts, GPU residency and decode speed in the acceptance comparison.
+
+The production Hyper-V role is enabled, but `Get-VM` returned access denied under the current token. Windows Sandbox is disabled. The local profile runs with access to persistent state and shared host desktop. `--standalone` separates the server process and does not establish an OS-level access boundary. A disposable Windows guest with host-only local inference is the selected environment. Provisioning needs an administrator-provided guest or authorized VM access, plus confirmation that guest egress is restricted.
