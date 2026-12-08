@@ -20,6 +20,8 @@ param(
 
     [switch] $CompletionGuidance,
 
+    [switch] $EditRecoveryGuidance,
+
     [switch] $CommandGuidance,
 
     [switch] $WorkspaceVerification,
@@ -50,6 +52,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($EditRecoveryGuidance -and -not $Candidate) {
+    throw 'Edit recovery guidance is only available to candidate sessions.'
+}
 if ([bool]$AcpPromptFile -ne ($Test -eq '26')) {
     throw 'The supplied ACP turns are required for test 26 and unavailable for other tests.'
 }
@@ -141,6 +146,12 @@ Use the supplied workspace as the disposable copy. Treat a permission denial as 
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @'
 
 Use file tools and permitted checks for the workspace task. The evaluator handles worktree and session administration. Give one final response and finish after the requested edits and available checks.
+'@
+    }
+    if ($EditRecoveryGuidance) {
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @'
+
+After an exact-text edit mismatch, re-read the affected lines and retry once using the current text. If the mismatch repeats, read the complete file and use the permitted write tool to make the edit while preserving unrelated content. Permission denials remain binding across tools.
 '@
     }
     if ($WorkspaceVerification) {
@@ -440,6 +451,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         residencyEpochAfterReplay = $replayEpoch
         candidate = $Candidate.IsPresent
         completionGuidance = $CompletionGuidance.IsPresent
+        editRecoveryGuidance = $EditRecoveryGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
         workspaceVerification = $WorkspaceVerification.IsPresent
         reservationContract = $ReservationContract.IsPresent

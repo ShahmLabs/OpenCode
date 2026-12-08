@@ -47,3 +47,9 @@ The ECC candidate verifier now runs a public loopback HTTP case alongside its th
 **PARTIAL.** Both `change-impact` and `context-and-decisions` completed their skill loads. OpenCode initialized the assigned project vault, saved one decision, and found the same record ID in the recall response. The record was present on disk and the user-scope vault path was absent.
 
 Seven edit calls failed, including exact-text mismatches in `src/server.js`. The final patch added no inventory routes and regressed login. The workspace verifier passed 6/7 tests and stopped at the login failure. A separate offline replay sent a request to the expected stock route and could not create stock. The session timed out after 235.19 seconds. It recorded no provider errors, and the pinned runner stayed at 128K in epoch 251. Evidence is in `EXECUTION-TRACES/test17-20261208-184937`.
+
+## Matched 128K edit-recovery retry
+
+The next session used the same fixture, runner epoch, tool permissions, verifier and timeout. The only instruction change was the candidate's opt-in guidance for exact-text edit mismatches. It recorded zero failed edits. Both ECC skills loaded, and the agent saved and recalled the same decision in its isolated project vault without creating a user vault.
+
+The saved patch preserved login and passed all seven workspace tests, all four public verification cases and all four private HTTP cases. Source review still found that reservation IDs are recorded only after awaiting the reservation, and that previously used IDs are recognized without comparing the request fields. The session timed out after 235.10 seconds before giving its final verdict. The overall result stays **PARTIAL**. This is one matched pair. Evidence is in `EXECUTION-TRACES/test17-20261208-185556`.

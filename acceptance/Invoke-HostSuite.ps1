@@ -7,6 +7,7 @@ param(
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Candidate,
     [switch] $CompletionGuidance,
+    [switch] $EditRecoveryGuidance,
     [switch] $CommandGuidance,
     [switch] $WorkspaceVerification,
     [switch] $ReservationContract,
@@ -58,6 +59,7 @@ try {
             AllowFixtureEdits = ($test -notin @('02','03','04','06','07','16'))
             Candidate = $Candidate
             CompletionGuidance = $CompletionGuidance
+            EditRecoveryGuidance = $EditRecoveryGuidance
             CommandGuidance = $CommandGuidance
             WorkspaceVerification = $WorkspaceVerification
             ReservationContract = $ReservationContract
@@ -159,6 +161,7 @@ try {
             timedOut = $run.timedOut
             candidate = $run.candidate
             completionGuidance = $run.completionGuidance
+            editRecoveryGuidance = $run.editRecoveryGuidance
             commandGuidance = $run.commandGuidance
             workspaceVerification = $run.workspaceVerification
             reservationContract = $run.reservationContract
