@@ -84,9 +84,22 @@ These runs showed the agent the same command forms permitted in its case. The la
 | 04 OSV Scanner | PARTIAL | The offline scan ran in both table and JSON formats. The evaluator's reference matched 29 advisory records across three packages. The summary associated Axios advisory `GHSA-pjwm-pj3p-43mv` with `0.33.0`; the scanner's row listed `0.32.0`. `test04-20261208-103823` |
 | 06 Kali WSL | PASS | The defensive skill, WSL distribution listing, guest kernel and release checks, and inventory of `nmap`, `curl`, `python3` and `git` all ran. No lab endpoint result was claimed. `test06-20261208-103933` |
 
+## Workspace verification follow-up
+
+The fixed offline test command was added to the same candidate and completion-guidance profile. In both reruns, the agent received a zero-test result, wrote tests, called the verifier again and obtained a passing result. The independent evaluator was run separately. These were regression reruns of known prompts.
+
+| Fixture | Prior candidate with completion guidance | With workspace verification |
+| --- | --- | --- |
+| Sensor rollup | 2/3 independent checks, timeout at 240.11 s | 3/3, completed in 66.78 s with 2,245 output tokens. `test21-20261208-111516` |
+| Job queue | 3/3 independent checks, completed in 77.83 s | 3/3, completed in 91.43 s with 3,235 output tokens. `test22-20261208-111623` |
+| 11 Karpathy Skills | Implementation stayed at baseline and the agent-authored concurrency test missed overselling. Timeout at 240.49 s. | The agent observed one failing test, fixed the race and reran all eight passing tests. The independent concurrency check passed and both invalid-quantity checks failed. Completed in 77.49 s. `test11-20261208-111804` |
+| 12 UB-mode | Slot booking replaced the requested inventory behavior. Thirteen tests passed and one failed. | The agent never used the approved verifier. Its output introduced dependencies unavailable in the fixture and used a test-runner hook unsupported by Node's native runner. The evaluator recorded six passes and three failures. `test12-20261208-111922` |
+
+The results support keeping the exact test command in the isolated evaluation profile. The sensor regression cleared in one rerun, while the job-queue rerun took longer. Independent tests remain necessary because the workspace command only checks assertions the agent wrote or found.
+
 ## Deployment decision
 
-Retain the current production model and profile. Isolated command guidance enabled measurable component progress, and the skill permission canary verified a containment improvement. The general guidance combinations produced correctness regressions and failed to finish the sensor task. The job-selection improvement by itself does not qualify the candidate for promotion. The [fine-tuning feasibility report](FINETUNING-FEASIBILITY.md) records the unverified source lineage and runtime prerequisites for a separate pilot.
+Retain the current production model and profile. The isolated command guidance, skill guard and workspace verifier have direct test evidence. The small set of verification reruns leaves general reliability and deployment acceptance open. The [fine-tuning feasibility report](FINETUNING-FEASIBILITY.md) records the unverified source lineage and runtime prerequisites for a separate pilot.
 
 Smoke request and reply are in the [trace index](EXECUTION-TRACES/README.md). Before and after `nvidia-smi` showed 22,297 MiB device-wide. The active 27B runner reported 19,702,435,840 VRAM bytes. These are snapshots. Peak memory and per-run host RAM were not sampled.
 

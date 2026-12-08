@@ -20,6 +20,8 @@ param(
 
     [switch] $CommandGuidance,
 
+    [switch] $WorkspaceVerification,
+
     [string] $CoverageReport,
 
     [int] $TimeoutSeconds = 240,
@@ -87,6 +89,14 @@ Use the supplied workspace as the disposable copy. Treat a permission denial as 
 Use file tools and permitted checks for the workspace task. The evaluator handles worktree and session administration. Give one final response and finish after the requested edits and available checks.
 '@
     }
+    if ($WorkspaceVerification) {
+        $verifyCommand = 'pwsh -NoProfile -File "' + (Join-Path $PSScriptRoot 'Invoke-WorkspaceVerification.ps1') + '"'
+        $AllowedShell += $verifyCommand
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'After editing, verify your workspace tests with this fixed offline command:', $verifyCommand,
+            'Use its test result in your final answer.'
+        )
+    }
     if ($CommandGuidance -and $AllowedShell.Count) {
         $helpText = @('', 'Use these approved shell command forms in this workspace.') +
             @($AllowedShell | ForEach-Object { "- $_" })
@@ -147,6 +157,9 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    if ($WorkspaceVerification) {
+        $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
+    }
     foreach ($argument in $arguments) {
         $start.ArgumentList.Add($argument)
     }
@@ -195,6 +208,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         candidate = $Candidate.IsPresent
         completionGuidance = $CompletionGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
+        workspaceVerification = $WorkspaceVerification.IsPresent
         context = $activeModel.context_length
         digest = $activeModel.digest
     } | ConvertTo-Json | Set-Content -LiteralPath "$trace/run.json"

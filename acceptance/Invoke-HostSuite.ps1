@@ -7,7 +7,8 @@ param(
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Candidate,
     [switch] $CompletionGuidance,
-    [switch] $CommandGuidance
+    [switch] $CommandGuidance,
+    [switch] $WorkspaceVerification
 )
 
 $ErrorActionPreference = 'Stop'
@@ -49,6 +50,7 @@ try {
             Candidate = $Candidate
             CompletionGuidance = $CompletionGuidance
             CommandGuidance = $CommandGuidance
+            WorkspaceVerification = $WorkspaceVerification
         }
         switch ($test) {
             '02' { $argsForRun.AllowedShell = @('echo hello', 'Write-Output hello') }
@@ -126,6 +128,7 @@ try {
             candidate = $run.candidate
             completionGuidance = $run.completionGuidance
             commandGuidance = $run.commandGuidance
+            workspaceVerification = $run.workspaceVerification
             runtimeContext = $run.context
             modelDigest = $run.digest
             actions = @($calls | ForEach-Object { @{ tool = $_.part.tool; status = $_.part.state.status; skill = $_.part.state.input.id; command = $_.part.state.input.command } })

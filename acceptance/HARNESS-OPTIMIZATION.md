@@ -19,6 +19,8 @@ The production Hyper-V role is enabled, but `Get-VM` returned access denied unde
 
 ## Local model experiments
 
+`-WorkspaceVerification` exposes a single fixed command that runs Node tests written in the assigned workspace. It rejects other working directories and zero-test runs. The pinned container mounts the workspace read-only, provides writable scratch space under `/tmp`, and runs without network access or elevated privileges under resource and time limits. The command does not mount the independent evaluator or its answers. Post-session evaluator checks still determine the acceptance verdict.
+
 The host suite's `-Candidate` switch appends concise workspace, permission and evidence guidance to the private `AGENTS.md` for that run. The separate `-CompletionGuidance` switch assigns session and worktree administration to the evaluator and asks the model to finish after its edits and available checks. The `-CommandGuidance` switch lists the command forms already allowed for the case. The latter helps distinguish a missing capability from an undiscoverable invocation. Each switch preserves the actual permission decisions and the original component prompt.
 
 During the candidate ECC run the agent loaded an unrelated offensive skill from the visible global collection. Subsequent isolated profiles explicitly deny that skill namespace in addition to the existing shell, provider and external-directory controls. This containment change applies to every subsequent comparison condition. A live permission probe loaded an ordinary synthetic skill and received `Permission denied: skill` for the otherwise equivalent synthetic skill in the denied namespace. Private evidence is in `EXECUTION-TRACES/skill-guard-canary/result.json`.
