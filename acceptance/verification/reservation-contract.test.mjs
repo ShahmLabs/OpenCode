@@ -28,3 +28,15 @@ test('overlapping requests cannot both spend the same stock', async () => {
   assert.deepEqual(results.sort(), [false, true]);
   assert.equal(inventory.stock.get('widget'), 2);
 });
+
+if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY === '1') {
+  test('a successful reservation can be replayed after other work uses the remaining stock', async () => {
+    const inventory = new Inventory();
+    inventory.add('bearing', 12);
+    assert.equal(await inventory.reserve('bearing', 2, 'bench-replay'), true);
+    assert.equal(inventory.stock.get('bearing'), 10);
+    assert.equal(await inventory.reserve('bearing', 10, 'bench-followup'), true);
+    assert.equal(await inventory.reserve('bearing', 2, 'bench-replay'), true);
+    assert.equal(inventory.stock.get('bearing'), 0);
+  });
+}

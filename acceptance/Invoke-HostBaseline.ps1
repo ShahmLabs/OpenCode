@@ -217,7 +217,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
             )
         }
         if ($Test -eq '12' -and $ReservationContract) {
-            $helpText += 'Use loopback HTTP tests for the reservation API and preserve the existing Inventory.reserve(sku, quantity) interface. Run the fixed verifier before and after the fix.'
+            $helpText += 'Use loopback HTTP tests for the reservation API. Preserve existing Inventory.reserve(sku, quantity) calls and accept the reservation ID as an optional third argument. Run the fixed verifier before and after the fix.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
             $helpText += @(
@@ -348,7 +348,7 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
     }
     if ($ReservationContract) {
-        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'reservation'
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = if ($Test -eq '12') { 'reservation-idempotency' } else { 'reservation' }
     } elseif ($TimeWindowsContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {

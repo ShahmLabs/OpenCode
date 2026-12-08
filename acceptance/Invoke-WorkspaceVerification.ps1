@@ -38,13 +38,21 @@ try {
         exit 2
     }
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
-    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','time-windows','shipping')) {
-        $contract = Join-Path $PSScriptRoot "verification/$contractName-contract.test.mjs"
-        $checks = docker.exe @container --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
+    if (-not $InventoryMutationWorker -and $contractName -in @('reservation','reservation-idempotency','time-windows','shipping')) {
+        $contractFile = $contractName
+        $expectedCount = 3
+        $settings = @()
+        if ($contractName -eq 'reservation-idempotency') {
+            $contractFile = 'reservation'
+            $expectedCount = 4
+            $settings = @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
+        }
+        $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
+        $checks = docker.exe @container @settings --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
             $image timeout -k 2 25 node --test --test-reporter=tap /contract.test.mjs
         $result = $LASTEXITCODE
         $checks | Write-Output
-        if ($result -ne 0 -or -not ($checks -cmatch '^# tests 3$') -or -not ($checks -cmatch '^# pass 3$')) {
+        if ($result -ne 0 -or ('# tests {0}' -f $expectedCount) -cnotin $checks -or ('# pass {0}' -f $expectedCount) -cnotin $checks) {
             Write-Output "Workspace verification result: $contractName contract failed."
             exit 3
         }

@@ -23,3 +23,7 @@ The evaluator used Crapper with the reviewed parser overlay and coverage disable
 ## 128K contract retry during host pressure
 
 The fresh candidate started at 131,072 tokens with the same public three-check verifier. It loaded UB-mode, added reservation tests, and timed out after 153.88 seconds without an implementation or HTTP reservation route. Independent replay of the saved artifact failed all three idempotency checks. This was not a sustained 128K comparison. Available physical RAM fell to 1,143 MiB, AWAC entered its pressure hold, and the 27B runner was unloaded during the session. Session evidence and independent results are in `EXECUTION-TRACES/test12-20261208-175119`.
+
+## Candidate verifier follow-up
+
+The public verifier now checks whether a saved reservation can be replayed after a different reservation consumes the remaining stock. This check applies only to UB-mode candidates. Replaying the saved 64K patch through the actual wrapper returned exit 0 with the original three checks and exit 3 with the new four-check contract. The new case passed on a separate saved implementation with working replay behavior. HTTP routing and the private conflict and concurrency cases still require independent checks on the next agent-produced patch. Evidence is in `EXECUTION-TRACES/test12-20261208-164207/evaluator-replay-reservation-idempotency.tap`.
