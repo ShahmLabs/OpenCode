@@ -10,6 +10,8 @@ Production baseline settings remain in place. The following are experiment speci
 
 The production Hyper-V role is enabled, but `Get-VM` returned access denied under the current token. The user waived the guest requirement for host-safe cases. The [host runner](Invoke-HostBaseline.ps1) uses a private server, database and workspace, disables desktop MCP and Code Mode, restricts external paths and allows only reviewed shell command strings. These are tool controls rather than an OS-level access boundary. The first runs exposed an important limitation of exact allowlists: equivalent command forms can be rejected, and the headless client cannot request approval interactively.
 
+The host runner now sets a `subagent` deny rule when building each isolated profile, independent of the parent profile's rules. The earlier context run showed that a rule named `task` left the installed `subagent` tool available. An isolated rule check replaced a supplied allow rule and named ask rule with one deny. A fresh 128K code-review profile contained the denial, loaded the intended skill, and recorded zero subagent calls before its timeout. The session produced no live denial event. `EXECUTION-TRACES/test24-20261208-170353`. [Earlier context evidence](BENCHMARK-COMPARISON.md#long-context-recall-at-64k)
+
 ## AWAC MCP tool plan
 
 - Add optional waiting to `awac_set_27b` and a read-only `awac_wait_for_state` for a transition by ID. A waiting call returns when the requested state is verified, the transition fails or rolls back, or the timeout expires. A successful load confirms the pinned digest and requested 64K or 128K context through Ollama. A timeout returns the last stage and transition ID so the caller can resume waiting without sending another load or unload.

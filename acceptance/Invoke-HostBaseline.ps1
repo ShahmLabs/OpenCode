@@ -264,8 +264,10 @@ Use file tools and permitted checks for the workspace task. The evaluator handle
     $profile.update = 'disable'
     $profile.automations = $false
     $profile.mcp.servers = [ordered]@{}
-    $profile.permissions = @($profile.permissions | Where-Object { ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*' })
-    $deniedActions = @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'shell')
+    $profile.permissions = @($profile.permissions | Where-Object {
+        $_.action -ne 'subagent' -and ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*'
+    })
+    $deniedActions = @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'shell', 'subagent')
     if (-not $AllowFixtureEdits) { $deniedActions += 'edit' }
     foreach ($action in $deniedActions) {
         $profile.permissions += @{ action = $action; resource = '*'; effect = 'deny' }
