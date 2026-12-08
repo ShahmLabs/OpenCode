@@ -1,5 +1,6 @@
-"""Compare sampled IQ4_XS feed-forward rows with the pinned BF16 source."""
+"""Compare sampled quantized main-layer rows with the pinned BF16 source."""
 
+import argparse
 import json
 import math
 from pathlib import Path
@@ -21,6 +22,7 @@ SHARDS = {0: (2, 4_842_451_936), 31: (6, 4_911_753_512), 63: (11, 4_911_732_744)
 PROJECTIONS = {'ffn_gate': 'gate_proj', 'ffn_up': 'up_proj', 'ffn_down': 'down_proj'}
 IQ4_VALUES = (-127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113)
 IQ4_BLOCK = struct.Struct('<eH4s128s')
+Q6_BLOCK = struct.Struct('<128s64s16be')
 
 
 def dequantize(raw):
@@ -38,17 +40,29 @@ def cosine(left, right):
     return math.sumprod(left, right) / (math.hypot(*left) * math.hypot(*right))
 
 
-def compare_matrix(gguf, layer, file, total, header, target, source):
-    name = f'blk.{layer}.{target}.weight'
-    source_name = f'model.language_model.layers.{layer}.mlp.{source}.weight'
+def dequantize_q6(raw):
+    for low, high, *scales_and_factor in Q6_BLOCK.iter_unpack(raw):
+        factor = scales_and_factor[-1]
+        for half in range(2):
+            for group in range(4):
+                for index in range(32):
+                    low_byte = low[64 * half + 32 * (group % 2) + index]
+                    high_byte = high[32 * half + index]
+                    code = ((low_byte >> (4 * (group // 2))) & 15) + 16 * ((high_byte >> (2 * group)) & 3)
+                    scale = scales_and_factor[8 * half + 2 * group + index // 16]
+                    yield factor * scale * (code - 32)
+
+
+def compare_rows(gguf, name, file, total, header, source_name, rows_to_check):
     (columns, rows), kind, offset = gguf[name]
-    if kind != 23 or (columns, rows) not in ((5120, 17408), (17408, 5120)):
-        raise ValueError(f'Unexpected GGUF IQ4_XS matrix shape for {name}')
-    row_bytes = columns // 256 * IQ4_BLOCK.size
+    if columns % 256 or kind not in (14, 23):
+        raise ValueError(f'Unexpected GGUF quantization or row width for {name}')
+    block, decoder = (IQ4_BLOCK, dequantize) if kind == 23 else (Q6_BLOCK, dequantize_q6)
+    row_bytes = columns // 256 * block.size
     samples = []
-    for row in (0, rows // 2):
+    for row in rows_to_check:
         offset_in_file = WEIGHTS_START + offset + row * row_bytes
-        target_row = list(dequantize(fetch_range(ARCHIVE, offset_in_file, row_bytes, ARCHIVE_BYTES)))
+        target_row = list(decoder(fetch_range(ARCHIVE, offset_in_file, row_bytes, ARCHIVE_BYTES)))
         source_rows = source_bf16(file, total, header, source_name, (rows, columns), row * columns, 2 * columns)
         samples.append({
             'row': row,
@@ -58,12 +72,43 @@ def compare_matrix(gguf, layer, file, total, header, target, source):
     return {'gguf': name, 'source': source_name, 'sourceShard': file, 'columns': columns, 'samples': samples}
 
 
-if __name__ == '__main__':
-    tensors = read_gguf_header(fetch_range(ARCHIVE, 0, WEIGHTS_START, ARCHIVE_BYTES), read_tensors=True)
+def compare_matrix(gguf, layer, file, total, header, target, source):
+    name = f'blk.{layer}.{target}.weight'
+    source_name = f'model.language_model.layers.{layer}.mlp.{source}.weight'
+    (columns, rows), kind, offset = gguf[name]
+    if kind != 23 or (columns, rows) not in ((5120, 17408), (17408, 5120)):
+        raise ValueError(f'Unexpected GGUF IQ4_XS matrix shape for {name}')
+    return compare_rows(gguf, name, file, total, header, source_name, (0, rows // 2))
+
+
+def compare_vocabulary(gguf):
+    matrices = (
+        ('token_embd.weight', 'model.language_model.embed_tokens.weight', 2, 4_842_451_936, 23),
+        ('output.weight', 'lm_head.weight', 1, 2_542_796_928, 14),
+    )
+    token_ids = (0, 13, 257, 1024, 61440, 125000, 248046)
     results = []
-    for layer, (shard, size) in SHARDS.items():
+    for target, source, shard, size, kind in matrices:
+        if gguf[target][:2] != ((5120, 248320), kind):
+            raise ValueError(f'Unexpected GGUF vocabulary matrix shape or quantization for {target}')
         filename = f'model-{shard:05d}-of-00012.safetensors'
         metadata = safetensors_header(filename, size)
-        results.extend(compare_matrix(tensors, layer, filename, size, metadata, target, source)
-                       for target, source in PROJECTIONS.items())
+        results.append(compare_rows(gguf, target, filename, size, metadata, source, token_ids))
+    return results
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--vocabulary', action='store_true', help='Sample token embeddings and the output projection')
+    args = parser.parse_args()
+    tensors = read_gguf_header(fetch_range(ARCHIVE, 0, WEIGHTS_START, ARCHIVE_BYTES), read_tensors=True)
+    if args.vocabulary:
+        results = compare_vocabulary(tensors)
+    else:
+        results = []
+        for layer, (shard, size) in SHARDS.items():
+            filename = f'model-{shard:05d}-of-00012.safetensors'
+            metadata = safetensors_header(filename, size)
+            results.extend(compare_matrix(tensors, layer, filename, size, metadata, target, source)
+                           for target, source in PROJECTIONS.items())
     print(json.dumps({'source': SOURCE, 'archive': ARCHIVE, 'matrices': results}, indent=2))
