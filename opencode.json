@@ -6,6 +6,9 @@
     "background": true,
     "buffer": "10%"
   },
+  "experimental": {
+    "location_idle_timeout": "15 minutes"
+  },
   "providers": {
     "ollama": {
       "settings": {
