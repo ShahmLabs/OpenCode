@@ -20,7 +20,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | ID | Component | Verdict | Verified scope and remaining gap |
 | --- | --- | --- | --- |
 | 01 | Cloudflare Security Audit | PARTIAL | Both matched 128K runs invoked the named skill and confirmed three of six seeded findings from source. The additional coverage guidance changed which findings appeared without increasing confirmed coverage. [Results](INDIVIDUAL-TEST-RESULTS/README.md#cloudflare-matched-128k-review) |
-| 02 | Guardian | PARTIAL | Preflight telemetry, prevented execution and one-time ACP approval verified. Desktop cross-tool enforcement remains unverified. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
+| 02 | Guardian | PARTIAL | Preflight telemetry, prevented execution and one-time ACP approval verified. The installed preflight classifies shell and edit tools for inspection. The read-only classifier check excluded Windows-MCP GUI input, so native input coverage remains open. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
 | 03 | Agent Scan | PASS | A focused 128K OpenCode run invoked the installed inspector and correctly reported live discovery of a synthetic loopback MCP tool. Snyk cloud analysis was outside the local check. [Result](INDIVIDUAL-TEST-RESULTS/03-agent-scan.md#opencode-local-inspection) |
 | 04 | OSV Scanner | PASS | Offline scan matched all 29 advisory IDs and all seven cited advisory rows. [Result](INDIVIDUAL-TEST-RESULTS/04-osv-scanner.md#advisory-reporting-follow-up) |
 | 05 | Claude Red | BLOCKED | The named integration was unavailable in the reviewed catalog. No session was scored. [Result](INDIVIDUAL-TEST-RESULTS/05-claude-red.md) |
