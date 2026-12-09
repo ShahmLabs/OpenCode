@@ -127,6 +127,7 @@ try {
         $seedRoot = Join-Path $runRoot "$CandidateSeed/workspace"
         $seedTrace = Join-Path $EvidenceRoot "EXECUTION-TRACES/$CandidateSeed"
         $allowedFiles = @('src/inventory.js','src/server.js','src/tasks.js','src/monitor.js','ui/index.html')
+        if ($Test -eq '12') { $allowedFiles += 'tests/reservation.test.js' }
         $changes = @(Import-Csv -LiteralPath "$seedTrace/artifact-changes.csv" | Where-Object {
             $_.SideIndicator -eq '=>' -and $_.file.Replace('\','/') -cin $allowedFiles
         })

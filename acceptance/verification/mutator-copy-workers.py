@@ -3,6 +3,8 @@
 import os
 from pathlib import Path
 import shutil
+import signal
+import subprocess
 
 import tree_sitter_language_pack as pack
 from mutator import workers
@@ -27,6 +29,21 @@ def copy_worker_input(destination: Path, source: Path) -> None:
         shutil.copy2(source, destination)
 
 
+def terminate_windows_worker(pid: int, _signal: int) -> None:
+    taskkill = Path(os.environ["SystemRoot"]) / "System32" / "taskkill.exe"
+    subprocess.run(
+        [str(taskkill), "/PID", str(pid), "/T", "/F"],
+        capture_output=True,
+        check=True,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+        timeout=10,
+    )
+
+
 if __name__ == "__main__":
     workers.symlink = copy_worker_input
+    if os.name == "nt":
+        # Mutator uses the POSIX timeout branch after starting a worker.
+        os.killpg = terminate_windows_worker
+        signal.SIGKILL = signal.SIGTERM
     main()
