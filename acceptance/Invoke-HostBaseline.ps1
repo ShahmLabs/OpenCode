@@ -164,7 +164,8 @@ try {
     $instructions = Get-Content -Raw -LiteralPath "$base/config/opencode/AGENTS.md"
     $instructions -replace '(?ms)^## Obsidian memory[^\S\r\n]*\r?\n.*?(?=^## |\z)', '' |
         Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
-    Copy-Item -LiteralPath "$base/config/opencode/plugins" -Destination $config -Recurse
+    New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
+    Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js' -Destination "$config/plugins" -Recurse
     if ($Candidate) {
         Copy-Item -LiteralPath "$PSScriptRoot/verification/candidate-workspace-tools.ts" -Destination "$config/plugins"
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @'

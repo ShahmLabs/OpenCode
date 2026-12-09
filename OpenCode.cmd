@@ -12,6 +12,11 @@ set "PATH=%LOCALAPPDATA%\OpenCode-Local27B\gates\Scripts;%LOCALAPPDATA%\OpenCode
 set "OPENCODE_EXE=%LOCALAPPDATA%\OpenCode-Local27B\node_modules\@opencode\cli-windows-x64-baseline\bin\opencode.exe"
 set "OPENCODE_PROFILE=%XDG_CONFIG_HOME%\opencode"
 if not exist "%OPENCODE_PROFILE%" mkdir "%OPENCODE_PROFILE%"
+if not exist "%OPENCODE_PROFILE%\plugins" (
+  mkdir "%OPENCODE_PROFILE%\plugins" || exit /b 1
+)
+fc /b "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul 2>&1
+if errorlevel 1 copy /y "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul || exit /b 1
 node "%~dp0sync-awac-context.mjs" "%~dp0opencode.json" "%OPENCODE_PROFILE%\opencode.json" || exit /b 1
 fc /b "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul || exit /b 1

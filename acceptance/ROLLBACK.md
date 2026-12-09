@@ -73,3 +73,7 @@ The paired recovery source and launcher are pinned by [deploy-awac-drain-retry.p
 ## AWAC renewal diagnostics
 
 Pass `--renewal-diagnostics --preview-rollback` to the same launcher to verify the reverse projection. Use `--renewal-diagnostics --rollback` from the existing elevated shell to restore `renewal.py` and its pinned launcher. The installation helper keeps both originals under the same rollback directory with the suffix `.before-renewal-diagnostics`. Reverse the diagnostics before reverting the gateway drain retry. After rollback, verify Normal and reload the existing 27B at its selected context.
+
+## OpenCode shell policy
+
+Revert the shell policy commit and remove its installed `shell-policy.js` from `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
