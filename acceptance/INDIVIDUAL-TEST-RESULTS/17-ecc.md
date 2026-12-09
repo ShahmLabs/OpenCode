@@ -1,5 +1,11 @@
 # 17 ECC
 
+## Seeded follow-up and authentication guard
+
+The follow-up started with the previous model-generated application files verified against their recorded hashes. It saved and recalled a project decision and completed in 184.80 seconds. The agent added conflict handling but also wrote a literal redaction marker into the fixture's session lookup. Six of seven workspace tests passed, and the independent HTTP checks stopped at authentication. The three independent inventory module tests passed.
+
+The candidate already had a pre-execution guard for redaction markers, but the newer ECC and Matt metrics profiles did not enable it. Both profiles now use the existing guard. A focused check verified that proposed placeholder writes and edits are rejected, while a valid scoped edit is permitted. Evidence for the seeded session is in `EXECUTION-TRACES/test17-20261209-021338`.
+
 ## Retry with the failed-reservation gate
 
 **PARTIAL.** The agent finished in 198.18 seconds, passed 7/7 workspace tests and saved and recalled the same project decision. The user vault stayed absent. Its implementation passed the overlapping failed-reservation case and all three independent module checks. It passed 5/7 authenticated HTTP cases because it replayed a cached success for different quantities and for concurrent requests on different items.

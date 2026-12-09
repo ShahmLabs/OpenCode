@@ -8,7 +8,7 @@ export default {
       editor.remove("opencode_worktree_list")
       editor.remove("opencode_worktree_remove")
     })
-    if (process.env.OPENCODE_ACCEPTANCE_CONTRACT === "redaction-check") {
+    if (["redaction-check", "reservation-http", "matt-metrics"].includes(process.env.OPENCODE_ACCEPTANCE_CONTRACT ?? "")) {
       await ctx.tool.hook("execute.before", ({ tool, input }) => {
         const replacement = tool === "write" ? input?.content : tool === "edit" ? input?.newString : undefined
         if (typeof replacement !== "string" || !replacement.includes("[REDACTED]")) return
