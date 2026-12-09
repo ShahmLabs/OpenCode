@@ -6,7 +6,7 @@ param(
     [int] $TimeoutSeconds = 240,
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Resume,
-    [ValidatePattern('^test(21|22|25)-\d{8}-\d{6}$')]
+    [ValidatePattern('^test(21|22|25|27)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
     [string] $ScoreAdapterComparison,
     [switch] $Candidate,
@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
-$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows' }
+$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows'; '27' = 'notification-dispatch' }
 
 function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output, [switch] $SingleModule) {
     $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.test.mjs").Path
@@ -86,6 +86,7 @@ if ($ReplayHeldOutTrace) {
 
         $files = @("$case.mjs")
         if ($case -eq 'time-windows') { $files += 'time-windows.test.mjs' }
+        if ($case -eq 'notification-dispatch') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
         $expected = @{}
         foreach ($file in $files) {
             $expected[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash
@@ -136,7 +137,7 @@ try {
         }
     }
     foreach ($test in $Tests) {
-        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25')) {
+        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25','27')) {
             throw "Test $test has no reviewed queue configuration."
         }
         $deadline = [DateTime]::UtcNow.AddSeconds($WaitForRunnerSeconds)
@@ -163,7 +164,6 @@ try {
             TimeoutSeconds = $TimeoutSeconds
             AllowFixtureEdits = ($test -notin @('02','03','04','06','07','16'))
             Candidate = $Candidate
-            CandidateSeed = $CandidateSeed
             CompletionGuidance = $CompletionGuidance
             EditRecoveryGuidance = $EditRecoveryGuidance
             CommandGuidance = $CommandGuidance
@@ -178,6 +178,7 @@ try {
             ImpeccableBrowser = $ImpeccableBrowser
             EccProjectMemory = $EccProjectMemory
         }
+        if ($CandidateSeed) { $argsForRun.CandidateSeed = $CandidateSeed }
         $options = [ordered]@{}
         foreach ($key in ($argsForRun.Keys | Sort-Object)) {
             $options[$key] = $argsForRun[$key]
@@ -253,6 +254,7 @@ try {
         $manifest = if ($heldOut) {
             $files = @("$heldOut.mjs")
             if ($test -eq '25') { $files += 'time-windows.test.mjs' }
+            if ($test -eq '27') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
             foreach ($file in $files) {
                 [pscustomobject]@{ file = $file; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash }
             }
