@@ -372,4 +372,6 @@ The base calendar module imported the prohibited dependency `@stdlib/math`, so i
 
 The raw results, verifier output and runtime evidence are in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-163350`. The F16 adapter remains separate from production. The production GGUF's full post-training SHA-256 matched its original digest.
 
+Replay the deterministic coding checks with `Invoke-HostSuite.ps1 -ScoreAdapterComparison <comparison-directory>`. It uses the pinned Node image, mounts one generated module and its verifier read-only, disables networking, and records per-fixture exit codes and assertion counts. A verifier failure to load a module can prevent the remaining assertions in that fixture from running.
+
 After the comparison, AWAC returned to verified Normal. AWAC, Ollama and OpenCode agreed on 131,072 tokens for the original 27B digest at residency epoch 313. The 27B was on CUDA0, the 4B fallback was on Vulkan0, and AWAC showed zero active HEVC tickets with both drain request files still present.

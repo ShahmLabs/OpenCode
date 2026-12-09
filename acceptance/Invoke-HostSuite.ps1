@@ -8,6 +8,7 @@ param(
     [switch] $Resume,
     [ValidatePattern('^test(21|22|25)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
+    [string] $ScoreAdapterComparison,
     [switch] $Candidate,
     [ValidatePattern('^test(10|12|15|17)-\d{8}-\d{6}$')]
     [string] $CandidateSeed,
@@ -32,10 +33,43 @@ $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
 $heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows' }
 
-function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output) {
+function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output, [switch] $SingleModule) {
     $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.test.mjs").Path
-    docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$Workspace,target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$Output.txt" 2> "$Output.stderr.txt"
+    $target = if ($SingleModule) { "/lab/$Case.mjs" } else { '/lab' }
+    docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$Workspace,target=$target,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$Output.txt" 2> "$Output.stderr.txt"
     $LASTEXITCODE
+}
+
+if ($ScoreAdapterComparison) {
+    if ($ReplayHeldOutTrace) { throw 'Use one held-out scoring mode at a time.' }
+    $comparison = (Resolve-Path -LiteralPath $ScoreAdapterComparison).ProviderPath
+    $records = Get-Content -LiteralPath "$comparison/comparison.json" -Raw | ConvertFrom-Json
+    $scores = foreach ($variant in 'base', 'adapter') {
+        foreach ($case in 'rollup', 'job-queue', 'time-windows') {
+            if (@($records | Where-Object { $_.model -eq $variant -and $_.task -eq $case }).Count -ne 1) {
+                throw "Expected one comparison record for $variant $case."
+            }
+            $tag = "$variant-$case"
+            $module = Get-Item -LiteralPath "$comparison/$tag.mjs"
+            if ($module.PSIsContainer -or ($module.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Expected a regular generated module for $tag."
+            }
+            $output = Join-Path $comparison "$tag-verifier"
+            $status = Invoke-HeldOutVerification $case $module.FullName $output -SingleModule
+            $summary = Get-Content -LiteralPath "$output.txt" -Raw
+            if ($summary -notmatch '(?m)^[^\r\n]*?\bpass (\d+)\s*$') {
+                throw "Verifier produced no pass count for $tag. See $output.txt."
+            }
+            $passed = [int]$Matches[1]
+            if ($summary -notmatch '(?m)^[^\r\n]*?\bfail (\d+)\s*$') {
+                throw "Verifier produced no fail count for $tag. See $output.txt."
+            }
+            [pscustomobject]@{ Model = $variant; Fixture = $case; Passed = $passed; Failed = [int]$Matches[1]; Exit = $status }
+        }
+    }
+    $scores | ConvertTo-Json | Set-Content -LiteralPath "$comparison/held-out-verifier-scores.json" -Encoding utf8NoBOM
+    $scores
+    return
 }
 
 if ($ReplayHeldOutTrace) {
