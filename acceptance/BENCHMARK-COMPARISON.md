@@ -631,3 +631,11 @@ Four sequential requests used a shared synthetic archive and the same task. Each
 | After the shared archive | 51.67 s | 0.388 s | 132 |
 
 The late change reused 51,154 tokens. The cold timings were comparable, so this is a follow-up latency improvement. The production 128K launcher, both model identities, both HEVC drain markers and the residency epoch stayed fixed. Batch callers can keep stable reference material ahead of per-request metadata. Evidence is in `D:/AI/OpenCode-FineTuning/prefix-reuse-20261210-010236`. The driver is [measure-prefix-reuse.py](verification/measure-prefix-reuse.py).
+
+## Cache capacity on the frozen 128K profile
+
+The four 9,621-token A/B/C/A requests passed under the frozen profile and residency epoch 414. Cold prefill took 7.79, 7.42 and 7.45 seconds. Returning to A after switching prompts took 7.46 seconds. The runner rejected snapshots of about 656 MiB because the host prompt-state cache is capped at 256 MiB. The same runner retained a 149.648 MiB entry and logged two 149.646 MiB context checkpoints during each request. This explains the difference between the cold return to A and the warm consecutive requests in the shared-prefix and near-limit replays.
+
+Minimum sampled available Windows RAM was 6,005 MiB. Minimum commit headroom was 8,096 MiB. The two native runners peaked at 29,644 MiB combined private bytes. These are host and process observations and do not isolate the effect of changing the cache cap. The runner logged a 569.01 MiB CUDA target compute allocation at microbatch 128. The post-run GPU sample showed about 1,829 MiB free, or about 805 MiB above the configured floor. Allocation at microbatch 256 has not been measured. No cache or microbatch change was applied. Measure an isolated candidate against the frozen profile, including an intervening-prompt replay and near-limit recall, before changing either setting.
+
+Evidence is in `D:/AI/OpenCode-FineTuning/production-cache-replay-20261210-011010.json` and the adjacent `production-cache-replay-20261210-011010-runner.txt`.
