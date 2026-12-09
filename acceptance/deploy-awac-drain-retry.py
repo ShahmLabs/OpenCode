@@ -29,22 +29,31 @@ RENEWAL_LAUNCHER_PINS = (
     LAUNCHER_PINS[1],
     "16F18AA72CD45130D03F82FB92B25089C2712E3F9EA175B8855C547700E3D3F9",
 )
+INVENTORY_PINS = (
+    "B86BD1275F4098049B07C6A2A51DC813BC1E10BEB722179095878F3A5F65CBC8",
+    "F24F41762B9225BB1E968C739785289A03C1BDE0EDBFAEA622834F337FA5A908",
+)
+INVENTORY_LAUNCHER_PINS = (
+    RENEWAL_LAUNCHER_PINS[1],
+    "63817A7BCAE9D105E38D1DCA536D111D8DB149F8C3CA295E40B3B5E48B8D4267",
+)
 
 
 def digest(data):
     return sha256(data).hexdigest().upper()
 
 
-def project_renewal(original, rollback):
-    patch = Path(__file__).resolve().with_name("awac-renewal-diagnostics.patch")
+def project_patch(original, rollback, source_name, change):
+    patch = Path(__file__).resolve().with_name(f"awac-{change}.patch")
     command = ["git", "-c", "core.autocrlf=false", "apply"]
     if rollback:
         command.append("--reverse")
-    with TemporaryDirectory(prefix="awac-renewal-") as directory:
-        source = Path(directory) / "renewal.py"
-        source.write_bytes(original)
+    with TemporaryDirectory(prefix="awac-runtime-") as directory:
+        source = Path(directory) / source_name
+        source.write_bytes(original.replace(b"\r\n", b"\n"))
         subprocess.run([*command, str(patch)], cwd=directory, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-        return source.read_bytes()
+        result = source.read_bytes()
+        return result.replace(b"\n", b"\r\n") if b"\r\n" in original else result
 
 
 def project_drain_retry(original, rollback):
@@ -62,7 +71,9 @@ def project_drain_retry(original, rollback):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
-    parser.add_argument("--renewal-diagnostics", action="store_true")
+    release = parser.add_mutually_exclusive_group()
+    release.add_argument("--renewal-diagnostics", action="store_true")
+    release.add_argument("--docker-inventory-retry", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -76,14 +87,18 @@ def main():
     later = 1 - earlier
     if args.renewal_diagnostics:
         module, pins, launcher_pins = ROOT / "renewal.py", RENEWAL_PINS, RENEWAL_LAUNCHER_PINS
-        project, pin_count, change = project_renewal, 1, "renewal-diagnostics"
+        pin_count, change = 1, "renewal-diagnostics"
+    elif args.docker_inventory_retry:
+        module, pins, launcher_pins = ROOT / "state/boot_gate_resilient.py", INVENTORY_PINS, INVENTORY_LAUNCHER_PINS
+        pin_count, change = 2, "docker-inventory-retry"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
-        project, pin_count, change = project_drain_retry, 2, "runtime-drain-retry"
+        pin_count, change = 2, "runtime-drain-retry"
     original = module.read_bytes()
     if digest(original) != pins[earlier]:
         raise RuntimeError(f"The installed {module.name} differs from the reviewed source.")
-    updated = project(original, earlier == 1)
+    updated = (project_drain_retry(original, earlier == 1) if module == MODULE
+               else project_patch(original, earlier == 1, module.name, change))
     sources = [(module, updated, pins[earlier], pins[later], pin_count)]
     prior, projected = prepare_reviewed_controller_sources(sources, launcher_pins[earlier])
     if digest(projected[LAUNCHER]) != launcher_pins[later]:

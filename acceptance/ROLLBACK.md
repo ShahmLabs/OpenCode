@@ -77,3 +77,7 @@ Pass `--renewal-diagnostics --preview-rollback` to the same launcher to verify t
 ## OpenCode shell policy
 
 Revert the shell policy commit and remove its installed `shell-policy.js` from `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
+
+## AWAC Docker inventory retry
+
+Use `--docker-inventory-retry --preview-rollback` with [deploy-awac-drain-retry.py](deploy-awac-drain-retry.py) and the AWAC candidate directory to verify the reverse projection. `--docker-inventory-retry --rollback` restores the reviewed boot gate and launcher during drained Maintenance. The backup suffix is `.before-docker-inventory-retry`. Reverse this change before earlier launcher changes. After rollback, verify Normal and reload the existing 27B at its selected context.
