@@ -693,3 +693,16 @@ The workload's one-second resource samples recorded at least 1,983 MiB of free d
 Seven AWAC and OpenCode snapshots over 311 seconds covered active inference and the return to idle. Every sample showed Normal, ready, no fault, an open gateway, matching 128K limits, the pinned digest at epoch 435 and zero active HEVC work. Both HEVC drain requests remained present. The four recent Kuma inference heartbeats were up, and Docker reported healthy Ollama and Kuma. This window did not exercise fresh boot or sustained resource pressure. No settings changed and no training ran.
 
 Evidence is under D:/AI/OpenCode-FineTuning/production-reliability-20261210-024832, including results.json, one-second VRAM and host-memory traces, the independent TAP and AWAC snapshots.
+
+## Cold prefill from narrowly scoped retrieval
+
+The pinned 128K model reviewed two variants of a 1,280-row synthetic archive. The source contract marked only the three current handoff records with exact field labels. The filtered input sent every row whose field label matched that contract, verbatim. One fixture deliberately renamed the current limit row to an archived limit row. The evaluator expected null for the missing limit. The caller changed a leading review ID on each request to prevent warm-prefix reuse. It ran full then filtered for the complete fixture and reversed the order for the missing fixture.
+
+| Fixture | Full input | Filtered input | Full prefill / wall | Filtered prefill / wall | Exact JSON, full / filtered |
+| --- | ---: | ---: | ---: | ---: | --- |
+| All current fields present | 51,162 | 127 | 50.67 / 51.15 s | 0.19 / 0.59 s | Pass / pass |
+| Current limit missing | 51,122 | 124 | 50.78 / 51.34 s | 0.17 / 0.51 s | Fail / pass |
+
+The full missing-field reply used the archived value 83. To separate exposure to stale evidence from archive length, the same model received the two current rows and the archived row in 130- and 131-token inputs. It repeated the stale-value error with the archived row first. With the archived row last it returned null. These single deterministic runs show the failure can occur at short context and that row order affected this fixture. They leave general retrieval and ordering behavior open.
+
+This result supports filtering before generation for bounded sources with verified record semantics. Keep full source data available to the caller. For general documents, exploration and unknown schemas, keep the retrieval path unchanged until a matched evaluation verifies coverage. The benchmark reused the existing archive generator in measure-prefix-reuse.py, replacing the ticket and module with case-specific values. The complete and missing fixtures used distinct archives. Comparison used exact JSON field values. Production settings, the 128K context and the two model identities stayed fixed at AWAC epoch 435. Evidence is in D:/AI/OpenCode-FineTuning/cold-prefill-projection-9d0772bc.json.
