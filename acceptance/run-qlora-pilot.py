@@ -68,6 +68,8 @@ def main():
     model, processing = FastModel.from_pretrained(
         model_name=str(checkpoint), max_seq_length=config["sequenceLength"],
         load_in_4bit=True, full_finetuning=False, offload_embedding=config["offloadEmbedding"],
+        offload_layers=config["offloadLayers"],
+        device_map_planner_kwargs={"prefetch_depth": config["offloadPrefetchDepth"]},
         trust_remote_code=False, local_files_only=True,
     )
     tokenizer = getattr(processing, "tokenizer", processing)
@@ -77,6 +79,10 @@ def main():
         r=config["rank"], lora_alpha=config["loraAlpha"], lora_dropout=0, bias="none",
         use_gradient_checkpointing=config["gradientCheckpointing"], random_state=config["seed"],
     )
+    trainable = [(name, parameter.numel()) for name, parameter in model.named_parameters()
+                 if parameter.requires_grad]
+    if not trainable or any(".lora_" not in name for name, _ in trainable):
+        raise RuntimeError("The pilot must train LoRA parameters only.")
 
     def tokenize(row):
         prompt = tokenizer.apply_chat_template(
@@ -119,6 +125,7 @@ def main():
     trainer.save_model(str(args.output / "adapter"))
     metrics = {
         "checkpoint": settings["checkpoint"], "steps": result.global_step,
+        "trainable_lora_parameters": sum(count for _, count in trainable),
         "held_out_examples": len(validation), "before_loss": before, "after_loss": after,
         "training_loss": result.training_loss, "elapsed_seconds": time.monotonic() - started,
         "peak_process_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
