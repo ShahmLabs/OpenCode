@@ -6,18 +6,19 @@ import json
 import os
 import re
 import secrets
+import shutil
 import socket
 import struct
 import subprocess
 import time
 import zlib
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
 
-def runner_environment(runner):
+def runner_environment(runner, cuda_cache=None):
     backend = runner.parent / "cuda_v13" / "ggml-cuda.dll"
     if not backend.is_file():
         raise FileNotFoundError(backend)
@@ -28,6 +29,8 @@ def runner_environment(runner):
         GGML_BACKEND_PATH=str(backend),
         CUDA_VISIBLE_DEVICES="0",
     )
+    if cuda_cache is not None:
+        env.update(CUDA_CACHE_PATH=str(cuda_cache), CUDA_CACHE_MAXSIZE="1073741824")
     return env
 
 
@@ -140,7 +143,7 @@ def evaluate_projector(request):
     return results
 
 
-def run_case(args, model, *, mtp=False, projector_device=None):
+def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None):
     label = f"{model}-mtp" if mtp else model
     source = Path(__file__).resolve().parent.parent / "held-out"
     with socket.socket() as listener:
@@ -189,7 +192,8 @@ def run_case(args, model, *, mtp=False, projector_device=None):
         with (args.output / f"{label}-runner.log").open("wb") as log:
             runner = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
                                       stderr=subprocess.STDOUT, cwd=args.runner.parent,
-                                      env=runner_environment(args.runner), creationflags=subprocess.CREATE_NO_WINDOW)
+                                      env=runner_environment(args.runner, cuda_cache),
+                                      creationflags=subprocess.CREATE_NO_WINDOW)
             deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 if runner.poll() is not None:
@@ -304,6 +308,7 @@ def main():
     parser.add_argument("--draft-microbatch", type=int, help="Set the draft context's physical batch size (1–128).")
     parser.add_argument("--projector", type=Path, help="Compare GPU and CPU placement of the pinned 128K projector.")
     parser.add_argument("--projector-without-mtp", action="store_true", help="Run the matched projector control without speculation.")
+    parser.add_argument("--projector-cache-seed", type=Path, help="Compare an empty CUDA cache against a local cache copy.")
     args = parser.parse_args()
     if args.draft_kv and not args.mtp_only:
         parser.error("--draft-kv requires --mtp-only")
@@ -313,7 +318,35 @@ def main():
         parser.error("--projector requires 128K --mtp-only with the default F16 draft cache")
     if args.projector_without_mtp and not args.projector:
         parser.error("--projector-without-mtp requires --projector")
+    if args.projector_cache_seed and not args.projector:
+        parser.error("--projector-cache-seed requires --projector")
     args.output.mkdir(parents=True, exist_ok=False)
+    if args.projector_cache_seed:
+        seed = args.projector_cache_seed
+        entries = [seed, *seed.rglob("*")]
+        if any(path.is_symlink() or path.is_junction() for path in entries):
+            raise RuntimeError("CUDA cache snapshots require an ordinary directory tree.")
+        seed_files = [path for path in entries if path.is_file()]
+        if not seed_files:
+            raise RuntimeError("The source CUDA cache is empty.")
+        output = args.output
+        for name in ("empty-cache", "seeded-cache"):
+            args.output = output / name
+            args.output.mkdir()
+            cache = args.output / "cuda-cache"
+            if name == "seeded-cache":
+                shutil.copytree(seed, cache)
+            else:
+                cache.mkdir()
+            files = {}
+            for path in sorted(cache.rglob("*")):
+                if path.is_file():
+                    with path.open("rb") as handle:
+                        files[path.relative_to(cache).as_posix()] = file_digest(handle, "sha256").hexdigest()
+            record = {"initial_files": files}
+            (args.output / "cache.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+            run_case(args, "base", mtp=not args.projector_without_mtp, projector_device="none", cuda_cache=cache)
+        return
     if args.projector:
         output = args.output
         for name, device in (("projector-cuda", "CUDA0"), ("projector-cpu", "none")):

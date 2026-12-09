@@ -511,3 +511,14 @@ The source at the installed runner revision, `17701e48d`, disables per-request s
 | CPU | Off | 5,377 MiB | 32.67 / 1.90 s | 2/2 |
 
 Both no-MTP arms had 12 non-consecutive token-position warnings, matching the MTP arms. The first image remained slow with speculation disabled. In this isolated comparison, MTP cost 1,584 MiB of ready VRAM on either placement and coincided with 8.64 to 9.09 seconds of additional first-image wall time. CPU placement saved 1,139 MiB at readiness in both cases. Windows and kernel-cache state can vary across starts. The isolated environment does not set AWAC's dedicated CUDA cache path, so the large remaining first-image cost is not attributable to speculation alone. Evidence is in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-225049`.
+
+#### Paired CUDA cache comparison
+
+`-MtpOnly -CompareProjector -CompareProjectorCache` runs the same original 27B, 128K, CPU projector and F16 MTP twice, with identical CUDA cache settings and distinct scratch directories. One directory starts empty and the second starts with a copy of AWAC's 39 cache files. The benchmark records each initial cache file's SHA-256 digest before starting its runner. A readback during lease restoration verified that the 39 files in the production cache still matched the copied hashes.
+
+| Initial cache | Free VRAM at readiness | First image | Repeat image | Image checks |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 3,824 MiB | 42.25 s | 1.71 s | 2/2 |
+| Copied AWAC cache | 3,834 MiB | 10.88 s | 1.74 s | 2/2 |
+
+The copy saved **31.37 seconds** on the first request in this pair. The seeded runner added four cache files. This supports CUDA cache state as a major contributor to the first-image delay. The evidence is one ordered pair across process starts. The combined serving profile and first-image behavior from a fully populated MTP cache remain unverified. Both image requests still accepted zero draft tokens. Evidence is in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-230603`, including the two cache manifests and raw `vision.json` files.
