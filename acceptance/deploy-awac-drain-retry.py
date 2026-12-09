@@ -45,6 +45,14 @@ VRAM_RESERVE_LAUNCHER_PINS = (
     INVENTORY_LAUNCHER_PINS[1],
     "84FEF887B11BFDA22F4956CEC0E8BE875A55976526831F282828B096CC7B5622",
 )
+MICROBATCH_128_PINS = (
+    "807948D66F725144CF2C2E60453126C50C95B65FEF587A59F0F7D2EE087D975F",
+    "A157DA52339C58F2A6E7FCD6A9AA8C5E97795DD9DE0C9034145167637B888CDD",
+)
+MICROBATCH_128_LAUNCHER_PINS = (
+    VRAM_RESERVE_LAUNCHER_PINS[1],
+    "349BDAD51611EEDDE9CDB0E516EFCE1514103DFCC3C20F04B8B19F67EEBCC3E2",
+)
 
 
 def digest(data):
@@ -83,6 +91,7 @@ def main():
     release.add_argument("--renewal-diagnostics", action="store_true")
     release.add_argument("--docker-inventory-retry", action="store_true")
     release.add_argument("--vram-reserve-1gib", action="store_true")
+    release.add_argument("--128k-microbatch-128", action="store_true", dest="microbatch_128")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -104,6 +113,10 @@ def main():
         module = ROOT / "state/native-residency/code/production_native_factory.py"
         pins, launcher_pins = VRAM_RESERVE_PINS, VRAM_RESERVE_LAUNCHER_PINS
         pin_count, change = 1, "vram-reserve-1gib"
+    elif args.microbatch_128:
+        module = ROOT / "state/native-residency/code/residency_runtime.py"
+        pins, launcher_pins = MICROBATCH_128_PINS, MICROBATCH_128_LAUNCHER_PINS
+        pin_count, change = 1, "128k-microbatch-128"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
         pin_count, change = 2, "runtime-drain-retry"

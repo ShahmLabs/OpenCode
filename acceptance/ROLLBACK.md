@@ -87,3 +87,7 @@ Use `--docker-inventory-retry --preview-rollback` with [deploy-awac-drain-retry.
 ## AWAC 1 GiB VRAM reserve
 
 Use `--vram-reserve-1gib --preview-rollback` with the same deployment helper and candidate directory to verify the reverse projection. Pass `--vram-reserve-1gib --rollback` in the elevated session to restore the 2 GiB startup, commit, and recovery reserve during drained Maintenance. The backup suffix is `.before-vram-reserve-1gib`. Reverse this change before earlier launcher changes. Verify Normal, the 27B at 128K, and zero active HEVC tickets after rollback.
+
+## AWAC 128K prefill microbatch
+
+Use `--128k-microbatch-128 --preview-rollback` to check the reverse projection. Pass `--128k-microbatch-128 --rollback` in the elevated session to restore the microbatch of 64 during drained Maintenance. The backup suffix is `.before-128k-microbatch-128`. Reload the pinned 27B at 128K and verify Normal and zero active HEVC tickets after rollback.

@@ -129,7 +129,7 @@ def run_case(args, model, *, mtp=False):
 
     production_context = args.compare_mtp and args.context == 131072
     kv_type = "q4_0" if production_context else "q8_0"
-    microbatch = 64 if production_context else 128
+    microbatch = 128
     command = [
         str(args.runner), "--model", str(args.base), "--api-key-file", str(key_file),
         "--host", "127.0.0.1", "--port", str(port), "--alias", "adapter-evaluation",
