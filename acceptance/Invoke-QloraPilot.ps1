@@ -161,6 +161,22 @@ try {
         }
     }
     $requestedBatches = if ($Microbatch) { $Microbatch } else { @($null) }
+    $updateInterlock = 'D:/Docker/Maintenance/WUD-Custom-Updates/managed-update.lock'
+    $updateWait = [Diagnostics.Stopwatch]::StartNew()
+    while (Test-Path -LiteralPath $updateInterlock -PathType Leaf) {
+        try {
+            $probe = [IO.File]::Open($updateInterlock, 'Open', 'ReadWrite', 'None')
+            $probe.Dispose()
+            break
+        } catch {
+            $failure = $_.Exception.GetBaseException()
+            if (($failure.HResult -band 0xffff) -ne 32) { throw }
+            if ($updateWait.Elapsed.TotalSeconds -ge 120) {
+                throw 'The AWAC update interlock is still held after two minutes.'
+            }
+            Start-Sleep -Seconds 2
+        }
+    }
     $lease = $null
     try {
         Invoke-Awac 'maintenance' | Out-Null
