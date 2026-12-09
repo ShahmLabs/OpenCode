@@ -1,5 +1,11 @@
 # 12 UB-mode
 
+## Windows mutation replay recovery
+
+The first targeted follow-up passed the public contract, then its mutation worker timed out. The installed Mutator attempted POSIX process-group cleanup on Windows and aborted instead of reporting the mutants. The seed also omitted the submitted reservation test file. The evaluator now carries that hash-verified file into UB-mode seeds and terminates the Windows worker tree in the timeout branch. A forced timeout with a child process returned 124 in 1.19 seconds. The normal-worker control passed. A new fixture had the exact seed test hash before the agent began. Evidence is in `EXECUTION-TRACES/test12-20261209-030521`, including `evaluator-mutator-windows-tree-timeout.txt`.
+
+The corrected 128K follow-up completed its first verification and Mutator calls. It reproduced 23/36 mutant kills, then timed out after editing tests. Both implementation files still matched the passing seed. Independent replay of the submitted tests returned 21/22 because the model added opposing assertions about zero-unit stock additions. The earlier seed remains the best agent result. The separate 26/36 mutation number comes from the evaluator's test addition. Evidence is in `EXECUTION-TRACES/test12-20261209-031121`.
+
 ## Seeded 128K repair
 
 The model loaded UB-mode and UB Gates, added a failing reservation test, then edited the implementation. Its final workspace verification passed all 17 tests and all nine public contract checks. The independent offline replay passed all 12 module and authenticated HTTP checks, including replay after failed stock checks, changed requests with a reused ID and concurrent reservations. The run completed in 337.1 seconds with zero provider errors.
