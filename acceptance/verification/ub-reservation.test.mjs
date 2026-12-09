@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Inventory } from '/lab/src/inventory.js';
 
+test('stock additions reject invalid units and preserve the balance for zero units', () => {
+  const inventory = new Inventory();
+  inventory.add('part', 5);
+  for (const quantity of [-1, 0.5, '2']) {
+    assert.throws(() => inventory.add('part', quantity));
+    assert.equal(inventory.stock.get('part'), 5);
+  }
+  inventory.add('part', 0);
+  assert.equal(inventory.stock.get('part'), 5);
+});
+
 test('an identical retry returns success even when the original reservation consumed the available stock', async () => {
   const inventory = new Inventory();
   inventory.add('part', 4);
