@@ -660,3 +660,18 @@ The original base model ran without adapters in both arms. AWAC verified exclusi
 At 256 MiB the runner skipped the 656.103 MiB prompt snapshot. At 768 MiB it stored one such snapshot and evicted it before storing the next. The 768 MiB arm used 884 MiB more peak runner private memory and earned no cache hits after switching prompts. The latency figures come from one matched pair under isolated load. Keep the 256 MiB production policy.
 
 The private replies, logs, and readiness data are under `D:/AI/OpenCode-FineTuning/prompt-cache-comparison-20261210-014001`. The sampled memory rows are in the adjacent `prompt-cache-comparison-resources-20261210-013622.csv`. Memory minima and peaks cover ready-to-last-response samples in each arm.
+
+## Held-out record-verification tool judgment
+
+Four fresh scenarios exercised grounded tool selection, exact retry, access denial and stale revision handling through the live OpenAI-compatible route. The tool records are synthetic, and the evaluator never executed a requested function against a real service. Each arm used the same four prompts, 27B digest, seed, and 128K residency. The evidence-guidance arm added one instruction. The structured arm supplied only the task's status, revision and retry fields. The typed-terminal arm also asked the gateway for a JSON object and disabled additional tool requests when the fixture reported a terminal state.
+
+| Arm | Correct status and call history | Strict JSON and correct status |
+| --- | ---: | ---: |
+| Control | 3/4 | 3/4 |
+| Evidence instruction | 3/4 | 2/4 |
+| Structured result | 4/4 | 3/4 |
+| Structured result and typed terminal response | 4/4 | 4/4 |
+
+The control and evidence-instruction variants both reported a failed record as passed after seeing a contradictory free-form note. Every arm performed the required bounded retry. In the denial case the two format misses were fenced JSON with the correct status. The terminal arm contract disallowed new calls after a terminal result, so that arm verifies the request constraint rather than freely chosen stopping behavior.
+
+The tested projection is appropriate for a known record schema when the user needs only those fields. The result does not support dropping free text from general tools. This was a single-seed gateway bench, with no production prompt, tool cache or model change. Run `python -B acceptance/verification/verify-workflow-tool-judgment.py <new-results.jsonl>` for the first three arms or add `--typed-terminal` for the fourth. Evidence is in `D:/AI/OpenCode-FineTuning/workflow-tool-judgment-projection-20261210-022630.jsonl` and `workflow-tool-judgment-typed-20261210-022735.jsonl`.
