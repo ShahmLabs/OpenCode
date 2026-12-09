@@ -2,6 +2,7 @@
 param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
     [ValidateSet(65536, 131072)] [int] $Context = 131072,
+    [ValidateSet(65536, 131072)] [int] $RunnerContext = $Context,
     [ValidateRange(2000, 5700)] [int] $Records = 2600,
     [ValidateSet('control', 'brief', 'capped', 'background')] [string[]] $Modes = @('control', 'brief', 'capped'),
     [ValidateRange(128, 4096)] [int] $SummaryCap = 480,
@@ -11,6 +12,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($RunnerContext -lt $Context) {
+    throw 'The configured OpenCode window must fit the resident runner.'
+}
 if ($Modes -contains 'background' -and (!$Automatic -or !$FirstTurnRecords)) {
     throw 'Background trials require automatic compaction and a staged conversation.'
 }
@@ -52,8 +56,8 @@ if ($Automatic) {
 
 function Get-RunnerEpoch {
     $row = (Invoke-RestMethod 'http://127.0.0.1:11434/api/ps' -NoProxy -TimeoutSec 5).models |
-        Where-Object { $_.name -eq $model -and $_.digest -eq $digest -and $_.device -eq 'CUDA0' -and $_.context_length -eq $Context }
-    if (-not $row.residency_epoch) { throw "The pinned CUDA0 $contextLabel runner is unavailable." }
+        Where-Object { $_.name -eq $model -and $_.digest -eq $digest -and $_.device -eq 'CUDA0' -and $_.context_length -eq $RunnerContext }
+    if (-not $row.residency_epoch) { throw "The pinned CUDA0 runner at $RunnerContext tokens is unavailable." }
     $row.residency_epoch
 }
 
@@ -209,7 +213,8 @@ export default {
         $epochCheckError = $null
         try { $epochAfter = Get-RunnerEpoch } catch { $epochCheckError = $_.Exception.Message }
         $row = [ordered]@{
-            mode = $mode; epoch = $epoch; context = $Context; automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
+            mode = $mode; epoch = $epoch; context = $Context; runnerContext = $RunnerContext
+            automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
             firstTurnTokens = if ($firstReply) { $firstReply.tokens }; interTurnSeconds = if ($firstReply) { $InterTurnSeconds }
             summaryCap = if ($mode -eq 'capped') { $SummaryCap }
             compactionMs = $compactionMs; compactionReason = $checkpoint.reason; compactionTokens = $checkpoint.tokens
