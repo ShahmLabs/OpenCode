@@ -30,7 +30,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 09 | Untangle Codebase | PASS | The dependency cycle was removed and all seven evaluator tests passed. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
 | 10 | Ponytail Lite | PASS | The passing 128K candidate invoked Ponytail and passed headless browser sign-in, labeled task creation and completion. An independent HTTP replay verified restart persistence and invalid-input rejection. [Results](INDIVIDUAL-TEST-RESULTS/10-ponytail-lite.md#passing-128k-ui-follow-up) |
 | 11 | Karpathy Skills | PASS | The 128K contract candidate fixed invalid quantities and concurrent overselling. All three private checks passed. [Result](INDIVIDUAL-TEST-RESULTS/11-karpathy-skills.md#matched-128k-reservation-contract-comparison) |
-| 12 | UB-mode | PARTIAL | The seeded 128K repair used TDD and passed 17/17 workspace, 9/9 public and 12/12 independent checks. Crapper measured complexity. Mutator killed 23/36 inventory mutants and 12/13 in reservation. The installed Dryer does not list JavaScript support. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#seeded-128k-repair) |
+| 12 | UB-mode | PARTIAL | The best 128K repair used TDD and passed 17/17 workspace, 9/9 public and 13/13 independent checks. Mutator killed 23/36 with the submitted tests and 26/36 with an independent stock-addition test. The follow-up timed out with one failing submitted assertion. The installed Dryer lists TypeScript and omits JavaScript. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#seeded-128k-repair) |
 | 13 | Crapper | PASS | Baseline CRAP 72.8 and 25% coverage were measured. Shipping complexity fell from 12 to 5 and all 36 independent parity checks passed. [Result](INDIVIDUAL-TEST-RESULTS/13-crapper.md#64k-shipping-contract-candidate) |
 | 14 | Mutator | PASS | The agent improved from 9/21 to 19/21 mutant kills. All 31 tests passed independently. [Result](BENCHMARK-COMPARISON.md#quality-parser-follow-up) |
 | 15 | Matt Pocock Skills | PASS | The seeded follow-up verified all five skill invocations, four ACP clarifications, task persistence, inventory conflicts and live metrics. Scoped browser verification covered responsive layout, alert dismissal and text contrast. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#passing-seeded-workflow-repair) |
@@ -50,7 +50,9 @@ After the RAM audit, the pinned 27B reloaded at 131,072 tokens and matched the O
 
 Post-reboot offline replay of the saved trees reproduced the held-out results. Rollup improved from 2/3 to 3/3, queue passed 3/3, and calendar improved from 3/4 to 4/4. The replay used the captured workspace manifests and evaluator checks with network disabled.
 
-The final live wait-for-state call reached the loaded 128K target. AWAC, Ollama and OpenCode agreed on 131,072 tokens at residency epoch 294. OpenCode reported AWAC, Browse, Docs MCP and Windows-MCP connected. The Docs MCP scheduled task used `pythonw.exe` and was running. Both HEVC drain requests were still present. Fine-tuning and further optimization were deferred at the user's direction.
+The live wait-for-state call reached the loaded 128K target. The latest comparison verified 131,072 tokens in AWAC, Ollama and OpenCode at residency epoch 297. OpenCode reported AWAC, Browse, Docs MCP and Windows-MCP connected. The Docs MCP scheduled task used `pythonw.exe` and was running. Both HEVC drain requests were still present. Fine-tuning and further optimization were deferred at the user's direction.
+
+The closeout audit found all eleven requested deliverable paths and all twenty recorded component verdicts. The live catalog still had no exact Claude Red entry. The checkout remained on disk, and the named operational check remains blocked. The recorded partial outcomes describe the reproduced behavior and test limits.
 
 ## OpenCode browser follow-up
 
