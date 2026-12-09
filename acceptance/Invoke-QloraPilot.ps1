@@ -18,13 +18,20 @@ param(
     [Parameter(ParameterSetName = 'Evaluate')]
     [switch] $EvaluateToolUse,
     [Parameter(ParameterSetName = 'Evaluate')]
+    [Parameter(ParameterSetName = 'Train')]
     [switch] $CompareMtp,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [switch] $MtpOnly,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
 )
 
 $ErrorActionPreference = 'Stop'
+if ($MtpOnly -and $CompareMtp) { throw 'Choose -CompareMtp or -MtpOnly.' }
+if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
+    throw 'Training with MTP evaluation requires -CompareQueryValue.'
+}
 $awacPython = 'D:/AI/AWAC-MCP/.venv/Scripts/python.exe'
 $privateDirectory = Join-Path $env:LOCALAPPDATA 'OpenCode-FineTuning'
 $leaseFile = Join-Path $privateDirectory 'awac-training-lease.xml'
@@ -112,7 +119,7 @@ try {
         $benchmark = Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
         if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'The native runner is missing.' }
     }
-    if ($EvaluateToolUse -or $CompareQueryValue -or $CompareMtp) {
+    if ($EvaluateToolUse -or $CompareQueryValue -or $CompareMtp -or $MtpOnly) {
         $toolFixtures = Get-Item -LiteralPath "$root/pilot/held-out/tool-use.json"
     }
     if ($EvaluateAdapter) {
@@ -143,8 +150,9 @@ try {
         if ($EvaluateAdapter) {
             $report = Join-Path $root ('adapter-comparison-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
             $arguments = @($runner, $checkpoint.FullName, $adapter.FullName, $report, '--context', $Context)
-            if ($EvaluateToolUse -or $CompareMtp) { $arguments += @('--tool-fixtures', $toolFixtures.FullName) }
+            if ($EvaluateToolUse -or $CompareMtp -or $MtpOnly) { $arguments += @('--tool-fixtures', $toolFixtures.FullName) }
             if ($CompareMtp) { $arguments += '--compare-mtp' }
+            if ($MtpOnly) { $arguments += '--mtp-only' }
             & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return
@@ -164,7 +172,10 @@ try {
                     Tee-Object -FilePath "$root/$run/export.log"
                 if ($LASTEXITCODE) { throw "GGUF export failed. See $root/$run/export.log." }
                 $report = Join-Path $root "$run/comparison"
-                & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName "$root/$run/adapter-f16.gguf" $report --context 131072 --tool-fixtures $toolFixtures.FullName
+                $arguments = @($runner, $checkpoint.FullName, "$root/$run/adapter-f16.gguf", $report,
+                    '--context', '131072', '--tool-fixtures', $toolFixtures.FullName)
+                if ($CompareMtp) { $arguments += '--compare-mtp' }
+                & $awacPython -B $benchmark.FullName @arguments
                 if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             }
         }

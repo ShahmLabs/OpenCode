@@ -10,9 +10,10 @@ $image = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f2
 $container = @('run', '--rm', '--pull', 'never', '--network', 'none', '--read-only', '--user', '1000:1000',
     '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '64', '--memory', '256m', '--cpus', '1')
 
-$summary = foreach ($arm in 'comparison', 'comparison-mtp') {
+$arms = @('comparison', 'comparison-mtp' | Where-Object { Test-Path -LiteralPath (Join-Path $evidence "$_.json") -PathType Leaf })
+if (!$arms.Count) { throw 'No completed comparison was found to score.' }
+$summary = foreach ($arm in $arms) {
     $metricsPath = Join-Path $evidence "$arm.json"
-    if ($arm -eq 'comparison-mtp' -and !(Test-Path -LiteralPath $metricsPath -PathType Leaf)) { continue }
     $metrics = Get-Content -LiteralPath $metricsPath -Raw | ConvertFrom-Json
     foreach ($model in 'base', 'adapter') {
         $label = if ($arm -eq 'comparison-mtp') { "$model-mtp" } else { $model }

@@ -127,7 +127,7 @@ def run_case(args, model, *, mtp=False):
         with urlopen(api, timeout=timeout) as reply:
             return json.load(reply)
 
-    production_context = args.compare_mtp and args.context == 131072
+    production_context = (args.compare_mtp or args.mtp_only) and args.context == 131072
     kv_type = "q4_0" if production_context else "q8_0"
     microbatch = 128
     command = [
@@ -142,7 +142,7 @@ def run_case(args, model, *, mtp=False):
     if production_context:
         command.extend(("--ctx-checkpoints", "8"))
     if mtp:
-        command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling"))
+        command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling", "--log-verbosity", "4"))
     if model == "adapter":
         command.extend(("--lora", str(args.adapter)))
     runner = None
@@ -241,12 +241,15 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--context", type=int, choices=(4096, 65536, 131072), default=131072)
     parser.add_argument("--tool-fixtures", type=Path)
-    parser.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
+    modes.add_argument("--mtp-only", action="store_true", help="Run just the native MTP arms after completed controls.")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
-    records = run_case(args, "base") + run_case(args, "adapter")
-    (args.output / "comparison.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
-    if args.compare_mtp:
+    if not args.mtp_only:
+        records = run_case(args, "base") + run_case(args, "adapter")
+        (args.output / "comparison.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
+    if args.compare_mtp or args.mtp_only:
         mtp_records = run_case(args, "base", mtp=True) + run_case(args, "adapter", mtp=True)
         (args.output / "comparison-mtp.json").write_text(json.dumps(mtp_records, indent=2), encoding="utf-8")
 
