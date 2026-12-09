@@ -1,5 +1,11 @@
 # 17 ECC
 
+## Passing repair with the redaction guard
+
+**PASS.** The seeded retry loaded `change-impact` and `context-and-decisions`, saved and recalled its decision in the assigned project vault, and left the user vault absent. It finished in 189.36 seconds with 6,339 output tokens, no provider errors and the pinned 128K runner at epoch 294. All seven original tests passed, and the public verifier passed all nine inventory contract cases.
+
+An independent offline replay passed all seven authenticated HTTP cases and all three inventory module checks. This included different payloads using the same reservation ID and identical overlapping attempts that could reserve nothing. The historical `reserveId`-specific probe was inapplicable because the candidate exposes the behavior through the REST route and `Inventory.reserve`. Evidence is in `EXECUTION-TRACES/test17-20261209-022044`.
+
 ## Seeded follow-up and authentication guard
 
 The follow-up started with the previous model-generated application files verified against their recorded hashes. It saved and recalled a project decision and completed in 184.80 seconds. The agent added conflict handling but also wrote a literal redaction marker into the fixture's session lookup. Six of seven workspace tests passed, and the independent HTTP checks stopped at authentication. The three independent inventory module tests passed.

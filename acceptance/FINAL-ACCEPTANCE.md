@@ -1,6 +1,6 @@
 # Final acceptance
 
-**Deployment acceptance is incomplete.** Across the verified follow-ups, 14 components passed within the scopes below, four remain partial, one failed and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
+**Deployment acceptance is incomplete.** Across the verified follow-ups, 15 components passed within the scopes below, three remain partial, one failed and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
 
 | Gate | Current state |
 | --- | --- |
@@ -35,7 +35,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 14 | Mutator | PASS | The agent improved from 9/21 to 19/21 mutant kills. All 31 tests passed independently. [Result](BENCHMARK-COMPARISON.md#quality-parser-follow-up) |
 | 15 | Matt Pocock Skills | PASS | The seeded follow-up verified all five skill invocations, four ACP clarifications, task persistence, inventory conflicts and live metrics. Scoped browser verification covered responsive layout, alert dismissal and text contrast. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#passing-seeded-workflow-repair) |
 | 16 | UML Viewer | PASS | The 128K run rendered all four fixture edges, reloaded a regenerated view and displayed Crapper measurements for three functions. Grok remains unverified. [Result](INDIVIDUAL-TEST-RESULTS/16-uml-viewer.md#128k-rerun-with-measured-quality-metrics) |
-| 17 | ECC | PARTIAL | A prior run verified project decision recall. The post-reboot 128K candidate passed 7/7 workspace and 3/3 inventory module tests. It passed 6/7 HTTP cases because one overlapping retry claimed success without reserving stock. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#post-reboot-128k-retry) |
+| 17 | ECC | PASS | The seeded 128K follow-up verified the workflow and project memory, passed all original and public checks, and passed independent HTTP and module checks for failed retries and conflicting reservation IDs. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#passing-repair-with-the-redaction-guard) |
 | 18 | Impeccable | PASS | Independent browser checks verified two viewport widths, accessible filter naming, alert dismissal and text contrast in the initial page state. Live screen-reader behavior remains unverified. [Result](INDIVIDUAL-TEST-RESULTS/18-impeccable.md#text-contrast-follow-up) |
 | 19 | Heydamir Unslop | PASS | The 128K candidate used the named skill, preserved the README facts and changed only the README. It completed with zero session or worktree calls. [Results](INDIVIDUAL-TEST-RESULTS/19-heydamir-unslop.md#128k-candidate-with-tool-filter) |
 | 20 | Windows-MCP | PASS | The direct native MCP check entered and verified the exact Notepad fixture, then closed without saving. OpenCode agent orchestration was outside this check. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#native-windows-check) |
