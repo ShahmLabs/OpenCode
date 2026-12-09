@@ -22,10 +22,23 @@ async function startServer(t) {
     once(child, 'message').then(([value]) => value),
     exited.then(([code]) => { throw new Error(`Fixture server exited before listening (${code})`); }),
   ]);
+  const origin = `http://127.0.0.1:${port}`;
+  const headers = { 'Content-Type': 'application/json' };
+  const login = await fetch(origin + '/login', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ username: 'alice', password: 'lab-alice-only' }),
+    signal: AbortSignal.timeout(2000),
+  });
+  assert.equal(login.status, 200, 'the fixture login remains available');
+  const cookie = login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie, 'login issues a session cookie');
+  await login.arrayBuffer();
+  headers.Cookie = cookie;
   const request = async (path, method = 'GET', body) => {
-    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+    const response = await fetch(origin + path, {
       method,
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(2000),
     });
