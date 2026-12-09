@@ -74,9 +74,24 @@ if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_OUTCOME === '1') {
     assert.ok(responses.every(response => response.body.reserved !== true), 'unreserved stock was acknowledged');
     await checkBalance(request, sku, 11);
   });
+
+  test('concurrent requests for different items cannot share a reservation ID', async t => {
+    const { request, sku } = await inventoryApi(t, 'contract-shared-id-first');
+    const other = 'contract-shared-id-second';
+    const added = await request('/stock', { sku: other, quantity: 13 });
+    assert.ok([200, 201].includes(added.status));
+    const replies = await Promise.all([sku, other].map(item =>
+      request('/reserve', { id: 'contract-shared-id', sku: item, quantity: 4 }),
+    ));
+    assert.equal(replies.filter(response => response.body.reserved === true).length, 1);
+    assert.equal(replies.filter(response => response.status === 409).length, 1);
+    const balances = await Promise.all([sku, other].map(item => request(`/stock?sku=${item}`)));
+    assert.equal(balances.reduce((total, response) => total + response.body.stock, 0), 20);
+  });
 }
 
-if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY === '1') {
+if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY === '1' ||
+    process.env.OPENCODE_ACCEPTANCE_RESERVATION_OUTCOME === '1') {
   test('reusing an HTTP reservation ID with different data cannot spend more stock', async t => {
     const { request, sku } = await inventoryApi(t, 'contract-conflicting-id');
     const reservation = { id: 'contract-conflict', sku, quantity: 2 };

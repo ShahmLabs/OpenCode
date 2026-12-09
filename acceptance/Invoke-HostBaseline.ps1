@@ -217,7 +217,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
                 'The public verifier calls canReserve and Inventory directly. Keep quantity validation and the stock check and update in src/inventory.js, preserve its existing exports and return values, and call that module from the HTTP routes.',
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
                 'Preserve fixture login and session checks with targeted edits around masked tool output. Run the fixed verifier for both the module and authenticated loopback routes before reporting completion. Reject invalid quantities with a client-error status and preserve the existing balance.',
-                'An identical retry may return success only after the stock change succeeds. While the first request is pending, overlapping identical requests must observe its eventual outcome, including failure. A reuse with different data must return a conflict without changing stock.'
+                'An identical retry may return success only after the stock change succeeds. While the first request is pending, overlapping identical requests must observe its eventual outcome, including failure. A reservation ID belongs to one payload across the whole inventory. Reuse with a different item or quantity must return HTTP 409 without changing stock. Run the verifier after implementing these cases.'
             )
         }
     }

@@ -1,5 +1,11 @@
 # 17 ECC
 
+## Retry with the failed-reservation gate
+
+**PARTIAL.** The agent finished in 198.18 seconds, passed 7/7 workspace tests and saved and recalled the same project decision. The user vault stayed absent. Its implementation passed the overlapping failed-reservation case and all three independent module checks. It passed 5/7 authenticated HTTP cases because it replayed a cached success for different quantities and for concurrent requests on different items.
+
+The public verifier now checks both kinds of conflicting ID reuse. On the captured patch it passed seven of nine public checks and correctly returned a failure. The earlier HTTP control passed all nine. Evidence is in `EXECUTION-TRACES/test17-20261209-015335`.
+
 ## Post-reboot 128K retry
 
 **PARTIAL.** The run finished in 214.70 seconds with 6,727 output tokens and no provider errors. The workspace passed 7/7 tests, and the assigned project vault contained one saved decision. The independent replay passed 3/3 inventory module tests and 6/7 HTTP cases. On two overlapping attempts to reserve more stock than was available, one HTTP response claimed success and the stock balance remained unchanged.

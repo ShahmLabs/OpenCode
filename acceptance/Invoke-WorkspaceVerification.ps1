@@ -71,7 +71,7 @@ try {
             $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
         }
         if ($contractName -eq 'reservation-http') {
-            $expectedCount++
+            $expectedCount += 3
             $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_OUTCOME=1')
         }
         $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
