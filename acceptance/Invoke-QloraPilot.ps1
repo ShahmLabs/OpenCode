@@ -8,6 +8,11 @@ param(
     [Parameter(ParameterSetName = 'Train')]
     [ValidateSet(1, 2)]
     [int[]] $Microbatch,
+    [Parameter(Mandatory, ParameterSetName = 'Evaluate')]
+    [string] $EvaluateAdapter,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [ValidateSet(4096, 65536, 131072)]
+    [int] $Context = 131072,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -72,7 +77,7 @@ try {
     }
     $root = (Resolve-Path -LiteralPath $PilotRoot).ProviderPath
     $config = Get-Content -LiteralPath "$root/pilot/pilot-qlora.json" -Raw | ConvertFrom-Json
-    if ($Packed) {
+    if ($Packed -or $EvaluateAdapter) {
         $checkpoint = Get-Item -LiteralPath $config.packedCheckpoint.file
         $expectedBytes = $config.packedCheckpoint.bytes
         $expectedHash = $config.packedCheckpoint.sha256
@@ -95,14 +100,19 @@ try {
     $pilotKind = 'control'
     $runtime = 'exec env UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
     $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
-    if ($Packed) {
+    if ($EvaluateAdapter) {
+        $adapter = Get-Item -LiteralPath $EvaluateAdapter
+        $runner = 'C:/Program Files/AWAC/state/native-residency/runtime/llama-server.exe'
+        $benchmark = Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
+        if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'The native runner is missing.' }
+    } elseif ($Packed) {
         $pilotKind = 'packed'
         $packedPath = 'test -d "$HOME/.local/share/opencode-qlora/packed-transformers-5.18.0/transformers" && exec wslpath -a "$1"'
         $linuxCheckpoint = & wsl.exe -d kali-linux --exec bash -c $packedPath 'packed' $checkpoint.FullName.Replace('\', '/')
         if ($LASTEXITCODE -or !$linuxCheckpoint) { throw 'Check the WSL GGUF path and Transformers 5.18.0 overlay.' }
         $training = 'cd "$HOME/.local/share/opencode-qlora" && export PYTHONPATH="$PWD/packed-transformers-5.18.0" && ' + $runtime
     }
-    if (!$Microbatch) { $Microbatch = @(0) }
+    $requestedBatches = if ($Microbatch) { $Microbatch } else { @($null) }
     $lease = $null
     try {
         Invoke-Awac 'maintenance' | Out-Null
@@ -112,7 +122,13 @@ try {
         $lease | Export-Clixml -LiteralPath $leaseFile
         $status = Invoke-Awac 'status'
         if ($status.mode -ne 'training' -or !$status.ready) { throw 'Training mode is unverified.' }
-        foreach ($batch in $Microbatch) {
+        if ($EvaluateAdapter) {
+            $report = Join-Path $root ('adapter-comparison-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName $adapter.FullName $report --context $Context
+            if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
+            return
+        }
+        foreach ($batch in @($requestedBatches)) {
             $run = "$pilotKind-pilot-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
             $log = Join-Path $root "$run.log"
             $arguments = @('-d', 'kali-linux', '--exec', 'bash', '-c', $training, 'pilot',
