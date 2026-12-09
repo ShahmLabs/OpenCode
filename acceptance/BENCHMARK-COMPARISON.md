@@ -639,3 +639,24 @@ The four 9,621-token A/B/C/A requests passed under the frozen profile and reside
 Minimum sampled available Windows RAM was 6,005 MiB. Minimum commit headroom was 8,096 MiB. The two native runners peaked at 29,644 MiB combined private bytes. These are host and process observations and do not isolate the effect of changing the cache cap. The runner logged a 569.01 MiB CUDA target compute allocation at microbatch 128. The post-run GPU sample showed about 1,829 MiB free, or about 805 MiB above the configured floor. Allocation at microbatch 256 has not been measured. No cache or microbatch change was applied. Measure an isolated candidate against the frozen profile, including an intervening-prompt replay and near-limit recall, before changing either setting.
 
 Evidence is in `D:/AI/OpenCode-FineTuning/production-cache-replay-20261210-011010.json` and the adjacent `production-cache-replay-20261210-011010-runner.txt`.
+
+## Isolated 128K prompt-cache comparison
+
+The original base model ran without adapters in both arms. AWAC verified exclusive GPU ownership. The arms used the same 128K MTP, Q4_0 target KV, F16 draft, CPU projector and seeded CUDA-cache settings. The only changed runner flag was the host prompt-cache cap. Each arm completed five exact short replies in A/B/C/A/A order and retrieved all three facts with 120,447 input tokens in the separate cold near-limit request.
+
+| Measured result | 256 MiB | 768 MiB |
+| --- | ---: | ---: |
+| First A prefill | 7.58 s | 7.76 s |
+| Return to A after B and C | 7.36 s | 7.55 s |
+| New tokens processed on return | 9,621 | 9,621 |
+| Immediate repeat prefill | 0.088 s | 0.091 s |
+| Tokens reused on immediate repeat | 9,617 | 9,617 |
+| Near-limit cold prefill | 162.77 s | 165.46 s |
+| Peak runner private memory | 22,632 MiB | 23,516 MiB |
+| Minimum Windows RAM available | 9,912 MiB | 9,088 MiB |
+| Minimum Windows commit headroom | 16,755 MiB | 15,725 MiB |
+| Minimum dedicated VRAM available | 3,646 MiB | 3,636 MiB |
+
+At 256 MiB the runner skipped the 656.103 MiB prompt snapshot. At 768 MiB it stored one such snapshot and evicted it before storing the next. The 768 MiB arm used 884 MiB more peak runner private memory and earned no cache hits after switching prompts. The latency figures come from one matched pair under isolated load. Keep the 256 MiB production policy.
+
+The private replies, logs, and readiness data are under `D:/AI/OpenCode-FineTuning/prompt-cache-comparison-20261210-014001`. The sampled memory rows are in the adjacent `prompt-cache-comparison-resources-20261210-013622.csv`. Memory minima and peaks cover ready-to-last-response samples in each arm.
