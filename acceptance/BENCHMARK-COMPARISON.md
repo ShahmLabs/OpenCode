@@ -457,3 +457,17 @@ The first speculative runner initialized an MTP draft context, then the harness 
 The MTP-only replay used the recovered, still-owned training lease. The native startup marker verified the draft implementation in both arms. Base MTP reached **104.86 warm tokens/s** and **52.07 near-limit tokens/s**, versus 42.17 and 23.22 in the base control. The smaller sidecar with MTP reached **106.36 warm tokens/s** and **52.72 near-limit tokens/s**. Both speculative arms passed **9/10 coding**, **5/5 tool use**, and **3/3 recall at 120,447 input tokens**. Independent coding tests used the pinned offline Node verifier. Results are under `D:/AI/OpenCode-FineTuning/adapter-mtp-followup-20261209-203040`.
 
 The base-MTP readiness sample had 4,503 MiB free compared with 6,137 MiB for the base control. The native log identified a 512 MiB f16 draft KV allocation. Apply the 1 GiB floor to the live combined workload before considering deployment. The original 27B serving configuration remains in use. [Draft cache controls](https://github.com/ggml-org/llama.cpp/blob/master/docs/speculative.md#draft-model-kv-cache-and-tensor-override-parameters)
+
+### Draft compute memory at 128K
+
+The pinned base used the same 2,304 MiB Q4_0 target KV cache and 128-token target microbatch in all three runs. The Q4_0 draft reduced its KV cache from 512 to 144 MiB. The associated draft compute reservation rose from 49 MiB for F16 to 564 MiB at microbatch 128. Reducing the Q4_0 draft microbatch to 16 lowered its compute reservation to 518.50 MiB, still above the F16 profile's combined 561 MiB draft KV and compute allocations.
+
+| Draft profile | Free VRAM at readiness | Warm decode | Near-limit decode | Cold rollup decode |
+| --- | ---: | ---: | ---: | ---: |
+| F16, 128 | 4,503 MiB | 104.86 TPS | 52.07 TPS | 14.59 TPS |
+| Q4_0, 128 | 4,378 MiB | 96.12 TPS | 47.77 TPS | 16.13 TPS |
+| Q4_0, 16 | 4,425 MiB | 96.42 TPS | 52.54 TPS | 16.83 TPS |
+
+All three passed 9/10 coding assertions, 5/5 tool cases and 3/3 recall items at 120,447 input tokens. Ten-second samples while the Q4_0 runs were active reached lows of 4,303 MiB and 4,111 MiB free, respectively. Device-wide samples include the Windows desktop. These drained tests leave the 1 GiB production fit unverified. The live runner's separate vision projector log shows a 248.10 MiB CUDA compute buffer and an estimated 1,161.02 MiB worst-case projector allocation. The isolated benchmark has no projector. Moving it would require a matched profile that measures host memory and image latency alongside dedicated VRAM.
+
+Evidence is in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-211320` and `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-212838`. Reproduce the latter with `-MtpOnly -DraftKv q4_0 -DraftMicrobatch 16` on `Invoke-QloraPilot.ps1` and score with `Score-AdapterComparison.ps1 -BaseOnly`.

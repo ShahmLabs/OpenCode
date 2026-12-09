@@ -145,6 +145,8 @@ def run_case(args, model, *, mtp=False):
         command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling", "--log-verbosity", "4"))
         if args.draft_kv:
             command.extend(("--spec-draft-type-k", args.draft_kv, "--spec-draft-type-v", args.draft_kv))
+        if args.draft_microbatch:
+            command.extend(("--spec-draft-n-ubatch", str(args.draft_microbatch)))
     if model == "adapter":
         command.extend(("--lora", str(args.adapter)))
     runner = None
@@ -184,6 +186,8 @@ def run_case(args, model, *, mtp=False):
                 draft_log = startup_log.partition("creating MTP draft context")[2]
                 if not re.search(rf"K \({args.draft_kv}\):[^\n]*V \({args.draft_kv}\):", draft_log):
                     raise RuntimeError("The runner did not confirm the requested draft KV type.")
+                if args.draft_microbatch and not re.search(rf"n_ubatch\s*=\s*{args.draft_microbatch}\s*$", draft_log, re.MULTILINE):
+                    raise RuntimeError("The runner did not confirm the requested draft microbatch.")
             gpu = subprocess.run(
                 ["nvidia-smi", "--query-gpu=memory.used,memory.free", "--format=csv,noheader,nounits"],
                 capture_output=True, text=True, check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -192,6 +196,7 @@ def run_case(args, model, *, mtp=False):
             (args.output / f"{label}-ready.json").write_text(json.dumps({
                 "context": args.context, "kv_type": kv_type, "microbatch": microbatch,
                 "draft_kv_type": (args.draft_kv or "f16") if mtp else None,
+                "draft_microbatch": (args.draft_microbatch or microbatch) if mtp else None,
                 "device_used_mib": used, "device_free_mib": free,
             }, indent=2), encoding="utf-8")
             if production_context and free < 1024:
@@ -252,9 +257,12 @@ def main():
     modes.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
     modes.add_argument("--mtp-only", action="store_true", help="Run just the native MTP arms after completed controls.")
     parser.add_argument("--draft-kv", choices=("q8_0", "q4_0"), help="Test the base MTP draft cache only.")
+    parser.add_argument("--draft-microbatch", type=int, help="Set the draft context's physical batch size (1–128).")
     args = parser.parse_args()
     if args.draft_kv and not args.mtp_only:
         parser.error("--draft-kv requires --mtp-only")
+    if args.draft_microbatch is not None and (not args.draft_kv or not 1 <= args.draft_microbatch <= 128):
+        parser.error("--draft-microbatch requires --draft-kv and a value from 1 to 128")
     args.output.mkdir(parents=True, exist_ok=False)
     if not args.mtp_only:
         records = run_case(args, "base") + run_case(args, "adapter")

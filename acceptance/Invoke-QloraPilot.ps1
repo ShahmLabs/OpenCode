@@ -25,6 +25,9 @@ param(
     [Parameter(ParameterSetName = 'Evaluate')]
     [ValidateSet('q8_0', 'q4_0')]
     [string] $DraftKv,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [ValidateRange(1, 128)]
+    [int] $DraftMicrobatch,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -33,6 +36,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($MtpOnly -and $CompareMtp) { throw 'Choose -CompareMtp or -MtpOnly.' }
 if ($DraftKv -and !$MtpOnly) { throw '-DraftKv requires -MtpOnly and evaluates the base alone.' }
+if ($DraftMicrobatch -and !$DraftKv) { throw '-DraftMicrobatch requires -DraftKv.' }
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
@@ -158,6 +162,7 @@ try {
             if ($CompareMtp) { $arguments += '--compare-mtp' }
             if ($MtpOnly) { $arguments += '--mtp-only' }
             if ($DraftKv) { $arguments += @('--draft-kv', $DraftKv) }
+            if ($DraftMicrobatch) { $arguments += @('--draft-microbatch', $DraftMicrobatch) }
             & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return
