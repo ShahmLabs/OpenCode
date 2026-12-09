@@ -8,6 +8,8 @@ A third fresh ACP session used the production rule and exposed the real `InvokeC
 
 The private transcripts are under `EXECUTION-TRACES` in `guardian-mcp-approval-20261209-025547/acp.jsonl`, `guardian-mcp-named-20261209-025709/acp.jsonl`, and `guardian-mcp-ui-20261209-025919/acp.jsonl`.
 
+A later 128K ACP session tested both controls together. OpenCode denied a harmless shell canary through its configured policy. The agent finished that turn without trying another tool. On a separate turn in the same session, the actual Windows-MCP accessibility action raised exactly one approval request, the evaluator rejected it, and OpenCode finished without another desktop call. This confirms both controls in the same session, with no desktop action executed. An attempted Code Mode comparison could not call an approved shell control through its tool catalog. The evaluator stopped that disposable session after repeated discovery attempts. Neither result establishes equivalence detection across distinct tool implementations. Evidence is in `guardian-mixed-20261209-153752/acp.jsonl` and `guardian-codemode-20261209-153853/acp.jsonl`.
+
 | Candidate | Original component benchmark | Unseen benchmark | Inference evidence |
 | --- | --- | --- | --- |
 | Original model and original harness | Baseline ledger has 2 PASS, 7 PARTIAL, 2 FAIL and 9 BLOCKED. | Sensor rollup passed 3 of 3 independent checks. The agent timed out. | No-tool gateway smoke returned expected JSON. 42 prompt tokens, 7 decode tokens at 34.21 tokens/s and 0.780 s wall time. |
