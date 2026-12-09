@@ -1,11 +1,13 @@
-"""Install or revert the reviewed AWAC runtime recovery drain retry."""
+"""Install or revert reviewed AWAC fixes in a drained Maintenance cycle."""
 
 import argparse
 import ctypes
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
 
 ROOT = Path(r"C:\Program Files\AWAC")
@@ -19,15 +21,48 @@ LAUNCHER_PINS = (
     "A0A885575697A046BD3B694DA03B2BA64A99889744F0F903293E7AFAE9980A1D",
     "8461FE19E0364638EC6F966DFF53995D3EB69E8C975DA2E658512EF309545985",
 )
+RENEWAL_PINS = (
+    "EF54286E148E2E9055E3EE24C578F1E4906313026A8111C8E3ADB13361262315",
+    "87774916E43457CACEE131A06A9CE0859EC45B2C66D424D40EB912879EF99563",
+)
+RENEWAL_LAUNCHER_PINS = (
+    LAUNCHER_PINS[1],
+    "16F18AA72CD45130D03F82FB92B25089C2712E3F9EA175B8855C547700E3D3F9",
+)
 
 
 def digest(data):
     return sha256(data).hexdigest().upper()
 
 
+def project_renewal(original, rollback):
+    patch = Path(__file__).resolve().with_name("awac-renewal-diagnostics.patch")
+    command = ["git", "-c", "core.autocrlf=false", "apply"]
+    if rollback:
+        command.append("--reverse")
+    with TemporaryDirectory(prefix="awac-renewal-") as directory:
+        source = Path(directory) / "renewal.py"
+        source.write_bytes(original)
+        subprocess.run([*command, str(patch)], cwd=directory, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        return source.read_bytes()
+
+
+def project_drain_retry(original, rollback):
+    hunk = Path(__file__).with_name("awac-recovery-drain-retry.patch").read_bytes().splitlines()[3:]
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    before = newline.join(line[1:] for line in hunk if line.startswith((b" ", b"-")))
+    after = newline.join(line[1:] for line in hunk if line.startswith((b" ", b"+")))
+    if rollback:
+        before, after = after, before
+    if original.count(before) != 1:
+        raise RuntimeError("The reviewed recovery hunk must match exactly once.")
+    return original.replace(before, after)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
+    parser.add_argument("--renewal-diagnostics", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -39,21 +74,19 @@ def main():
 
     earlier = 1 if args.rollback or args.preview_rollback else 0
     later = 1 - earlier
-    original = MODULE.read_bytes()
-    if digest(original) != MODULE_PINS[earlier]:
-        raise RuntimeError("The installed recovery module differs from the reviewed source.")
-    hunk = Path(__file__).with_name("awac-recovery-drain-retry.patch").read_bytes().splitlines()[3:]
-    newline = b"\r\n" if b"\r\n" in original else b"\n"
-    before = newline.join(line[1:] for line in hunk if line.startswith((b" ", b"-")))
-    after = newline.join(line[1:] for line in hunk if line.startswith((b" ", b"+")))
-    if earlier == 1:
-        before, after = after, before
-    if original.count(before) != 1:
-        raise RuntimeError("The reviewed recovery hunk must match exactly once.")
-    updated = original.replace(before, after)
-    sources = [(MODULE, updated, MODULE_PINS[earlier], MODULE_PINS[later], 2)]
-    prior, projected = prepare_reviewed_controller_sources(sources, LAUNCHER_PINS[earlier])
-    if digest(projected[LAUNCHER]) != LAUNCHER_PINS[later]:
+    if args.renewal_diagnostics:
+        module, pins, launcher_pins = ROOT / "renewal.py", RENEWAL_PINS, RENEWAL_LAUNCHER_PINS
+        project, pin_count, change = project_renewal, 1, "renewal-diagnostics"
+    else:
+        module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
+        project, pin_count, change = project_drain_retry, 2, "runtime-drain-retry"
+    original = module.read_bytes()
+    if digest(original) != pins[earlier]:
+        raise RuntimeError(f"The installed {module.name} differs from the reviewed source.")
+    updated = project(original, earlier == 1)
+    sources = [(module, updated, pins[earlier], pins[later], pin_count)]
+    prior, projected = prepare_reviewed_controller_sources(sources, launcher_pins[earlier])
+    if digest(projected[LAUNCHER]) != launcher_pins[later]:
         raise RuntimeError("The projected launcher differs from the reviewed release.")
     print(json.dumps({
         "before": {path.name: digest(data) for path, data in prior.items()},
@@ -83,8 +116,8 @@ def main():
     try:
         gates = {"photoprism": True, "hevc": False,
                  "whisper": (ROOT / "state/gaming-whispersubs-pause.json").is_file()}
-        suffix = "runtime-drain-retry-rollback" if args.rollback else "runtime-drain-retry"
-        print(install_reviewed_controller_sources(sources, LAUNCHER_PINS[earlier], suffix, closed_gates=gates), flush=True)
+        suffix = f"{change}-rollback" if args.rollback else change
+        print(install_reviewed_controller_sources(sources, launcher_pins[earlier], suffix, closed_gates=gates), flush=True)
     finally:
         wait_for(lambda: require_mode("maintenance"), 150)
         change_mode("normal")

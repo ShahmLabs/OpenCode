@@ -69,3 +69,7 @@ The recovery patch keeps admission closed and retries when the authenticated dra
 The approved installation ran through drained Maintenance on December 9. The controller booted with launcher SHA-256 `8461FE19E0364638EC6F966DFF53995D3EB69E8C975DA2E658512EF309545985` and recovery module SHA-256 `758F5E6103458012947D8D8DB21607369F0E147A706349F75D5896946FAA32D6`. AWAC reported ready in Normal mode. A rollback preview matched both backup hashes.
 
 The paired recovery source and launcher are pinned by [deploy-awac-drain-retry.py](deploy-awac-drain-retry.py). Pass the AWAC candidate directory and `--preview-rollback` to check the reverse hashes. The `--rollback` action requires an elevated session and uses a drained Maintenance cycle. The installation helper retains the two originals under `C:/Program Files/AWAC/state/native-residency/rollback` with the suffix `.before-runtime-drain-retry`. After rollback, restore and verify the original 128K residency through AWAC, Ollama and OpenCode.
+
+## AWAC renewal diagnostics
+
+Pass `--renewal-diagnostics --preview-rollback` to the same launcher to verify the reverse projection. Use `--renewal-diagnostics --rollback` from the existing elevated shell to restore `renewal.py` and its pinned launcher. The installation helper keeps both originals under the same rollback directory with the suffix `.before-renewal-diagnostics`. Reverse the diagnostics before reverting the gateway drain retry. After rollback, verify Normal and reload the existing 27B at its selected context.
