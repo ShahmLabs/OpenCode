@@ -38,11 +38,11 @@ def main():
     root = Path(__file__).resolve().parent
     settings = json.loads((root / "pilot-qlora.json").read_text(encoding="utf-8"))
     config = settings["training"]
-    if args.microbatch is not None:
-        effective_batch = config["microbatchSize"] * config["gradientAccumulationSteps"]
-        if effective_batch % args.microbatch:
-            parser.error("Microbatch must divide the configured effective batch size.")
-        config.update(microbatchSize=args.microbatch, gradientAccumulationSteps=effective_batch // args.microbatch)
+    microbatch = args.microbatch or (2 if args.packed else config["microbatchSize"])
+    effective_batch = config["microbatchSize"] * config["gradientAccumulationSteps"]
+    if effective_batch % microbatch:
+        parser.error("Microbatch must divide the configured effective batch size.")
+    config.update(microbatchSize=microbatch, gradientAccumulationSteps=effective_batch // microbatch)
     checkpoint_spec = settings["checkpoint"]
     if args.packed:
         checkpoint_spec = settings["packedCheckpoint"]

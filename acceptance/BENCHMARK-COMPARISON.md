@@ -346,3 +346,14 @@ AWAC rejected the changed container as strict configuration drift and stopped. T
 The first rollback still failed the read-only check against AWAC's reviewed fingerprint. The only differing field was the runtime hash. Reordering the seven Compose-provided environment entries to the approved order reproduced that hash without changing any values. The evaluator recreated the worker from the original files until the installed verifier confirmed a match. The proxy also matched its reviewed baseline. The controller restart still requires Windows elevation.
 
 The [fix](awac-whispersubs-env-order.patch) restores the approved order in the worker's fingerprint when Compose merely reorders those seven unique keys. The live baseline and all seven rotation variants passed in an isolated verifier. A changed environment value, a duplicate key and a changed health check still failed. AWAC returned to Normal after an elevated restart. On December 9 at 03:28:20 local time, the readiness collector completed a one-token request on the RTX 4B runner and Kuma acknowledged its UP update. The fixed verifier was then installed and tested in a fresh process against both live containers. The running controller was left online and will import the fixed verifier on its next start. [Rollback](ROLLBACK.md#whispersubs-runtime-verifier).
+
+## Packed TBrill LoRA training
+
+The two runs used the frozen, byte-verified production GGUF, with no decoder or embedding offload, a 128-token training limit, rank 16, four optimizer steps, and the same 1,327 input tokens in the same order. Both used a constant 0.0002 learning rate with zero warmup. Warm throughput below is the sum of tokens divided by synchronized time for steps two through four. Whole-training throughput includes the first step and trainer overhead. Setup and the separate validation passes are outside that interval.
+
+| Microbatch × accumulation | First step | Whole-training input tokens/s | Warm input tokens/s | Peak process RSS | Peak CUDA reserved | Validation loss |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 × 4 | 16.02 s | 43.08 | 70.76 | 4.30 GiB | 20.03 GiB | 1.64056 → 1.42292 |
+| 2 × 2 | 53.21 s | 21.98 | 173.58 | 3.60 GiB | 20.03 GiB | 1.64056 → 1.42148 |
+
+Microbatch two processed tokens 2.45 times as fast after the first step. Its longer first-step compilation made the four-step run slower overall. The training-only CUDA peaks were 19.78 and 19.42 GiB respectively. The microbatch-two adapter contained 992 finite tensors, 116,727,808 parameters and 496 nonzero LoRA B tensors. Validation loss covers four separate short examples. Unseen task accuracy, inference throughput and 128K behavior with the adapter remain unverified. The raw records are in `D:/AI/OpenCode-FineTuning/packed-pilot-20261209-154953/metrics.json` and `D:/AI/OpenCode-FineTuning/packed-pilot-20261209-155250/metrics.json`.

@@ -102,7 +102,7 @@ try {
         if ($LASTEXITCODE -or !$linuxCheckpoint) { throw 'Check the WSL GGUF path and Transformers 5.18.0 overlay.' }
         $training = 'cd "$HOME/.local/share/opencode-qlora" && export PYTHONPATH="$PWD/packed-transformers-5.18.0" && ' + $runtime
     }
-    if (!$Microbatch) { $Microbatch = @($config.training.microbatchSize) }
+    if (!$Microbatch) { $Microbatch = @(0) }
     $lease = $null
     try {
         Invoke-Awac 'maintenance' | Out-Null
@@ -116,9 +116,9 @@ try {
             $run = "$pilotKind-pilot-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
             $log = Join-Path $root "$run.log"
             $arguments = @('-d', 'kali-linux', '--exec', 'bash', '-c', $training, 'pilot',
-                "$linuxRoot/pilot/run-qlora-pilot.py", $linuxCheckpoint, "$linuxRoot/$run",
-                '--steps', $Steps, '--microbatch', $batch)
+                "$linuxRoot/pilot/run-qlora-pilot.py", $linuxCheckpoint, "$linuxRoot/$run", '--steps', $Steps)
             if ($Packed) { $arguments += '--packed' }
+            if ($batch) { $arguments += @('--microbatch', $batch) }
             & wsl.exe @arguments 2>&1 | Tee-Object -FilePath $log
             if ($LASTEXITCODE) { throw "Pilot failed. See $log." }
         }
