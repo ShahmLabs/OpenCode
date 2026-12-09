@@ -1,10 +1,16 @@
 # 15 Matt Pocock Skills
 
+## Live dashboard and inventory retry
+
+**PARTIAL.** The run passed 7/7 workspace tests but timed out at 369.12 seconds. Authenticated replay verified task creation, blank-title rejection, completion, persistence across restart, positive and negative stock-add handling, identical retries, and oversell rejection. A changed quantity with an existing reservation ID still returned HTTP 200. The signed-in dashboard fetched live metrics on Linux, including storage, but the exact PowerShell command used for Windows storage failed parameter binding.
+
+The public dashboard verifier now runs against a fresh writable copy. The saved candidate passed all seven workspace cases and the metrics case on this path. The original read-only metrics replay failed when the candidate initialized inventory storage. Evidence is in `EXECUTION-TRACES/test15-20261209-020726`.
+
 ## Retry with the four clarification topics
 
 **PARTIAL.** The agent sent one ACP form with four questions, finished in 293.55 seconds and passed all seven original workspace tests. The authenticated replay reached the new routes. A valid task request returned HTTP 400. The task store attempted to write `data/tasks.json` and the clean workspace had no `data` directory. The app supplied seeded inventory and a reservation route but lacked a route to add stock. Its dashboard used a fixed `82% used` string for storage, and the authenticated metrics response supplied no storage data.
 
-The public verifier now checks the authenticated metrics route in a read-only, network-disabled container. It failed on the saved candidate because `storage.total` was absent. The fixture source and the private checks stayed outside the agent session. Evidence is in `EXECUTION-TRACES/test15-20261209-015708`.
+The public verifier now checks the authenticated metrics route in a read-only, network-disabled container. It failed on the saved candidate because `storage.total` was absent. The private evaluator checks stayed outside the agent session. Evidence is in `EXECUTION-TRACES/test15-20261209-015708`.
 
 ## Post-reboot 128K retry
 

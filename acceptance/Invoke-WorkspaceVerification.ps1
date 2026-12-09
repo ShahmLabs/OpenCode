@@ -88,7 +88,7 @@ try {
     if (-not $InventoryMutationWorker -and $contractName -eq 'matt-metrics') {
         $contract = Join-Path $PSScriptRoot 'verification/matt-metrics-contract.test.mjs'
         $checks = docker.exe @container --mount "type=bind,source=$contract,target=/check.mjs,readonly" `
-            $image timeout -k 2 25 node --test --test-reporter=tap /check.mjs
+            $image timeout -k 2 25 sh -c 'cp -R /lab /tmp/workspace && cd /tmp/workspace && node --test --test-reporter=tap /check.mjs'
         $result = $LASTEXITCODE
         $checks | Write-Output
         if ($result -ne 0 -or '# pass 1' -cnotin $checks) {

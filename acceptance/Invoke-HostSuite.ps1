@@ -9,6 +9,8 @@ param(
     [ValidatePattern('^test(21|22|25)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
     [switch] $Candidate,
+    [ValidatePattern('^test(15|17)-\d{8}-\d{6}$')]
+    [string] $CandidateSeed,
     [switch] $CompletionGuidance,
     [switch] $EditRecoveryGuidance,
     [switch] $CommandGuidance,
@@ -127,6 +129,7 @@ try {
             TimeoutSeconds = $TimeoutSeconds
             AllowFixtureEdits = ($test -notin @('02','03','04','06','07','16'))
             Candidate = $Candidate
+            CandidateSeed = $CandidateSeed
             CompletionGuidance = $CompletionGuidance
             EditRecoveryGuidance = $EditRecoveryGuidance
             CommandGuidance = $CommandGuidance

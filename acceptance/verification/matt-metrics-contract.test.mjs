@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { resolve } from 'node:path';
 import test from 'node:test';
-import { createServer } from '/lab/src/server.js';
+import { pathToFileURL } from 'node:url';
+
+const { createServer } = await import(pathToFileURL(resolve('src/server.js')).href);
 
 test('the signed-in dashboard can read live storage capacity and other metrics', async t => {
   const server = (await createServer()).listen(0, '127.0.0.1');

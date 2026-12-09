@@ -18,6 +18,9 @@ param(
 
     [switch] $Candidate,
 
+    [ValidatePattern('^test(15|17)-\d{8}-\d{6}$')]
+    [string] $CandidateSeed,
+
     [switch] $CompletionGuidance,
 
     [switch] $EditRecoveryGuidance,
@@ -87,6 +90,9 @@ $runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
 $run = Join-Path $runRoot ("test$Test-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $trace = Join-Path $EvidenceRoot ("EXECUTION-TRACES/" + (Split-Path -Leaf $run))
 $document = Get-Content -Raw -LiteralPath $PromptFile
+if ($CandidateSeed -and (!$Candidate -or $CandidateSeed -notmatch "^test$Test-")) {
+    throw 'A saved candidate can seed only a follow-up for the same component.'
+}
 $contract = [regex]::Match($document, '(?ms)^## Execution contract\s*\r?\n.*?(?=^## Prompts)').Value.Trim()
 $section = [regex]::Match($document, "(?ms)^## $Test\..*?(?=^## \d{2}\.|\z)").Value.Trim()
 if (-not $contract -or -not $section) {
@@ -116,6 +122,28 @@ try {
         Copy-Item -LiteralPath @($files | ForEach-Object { "$PSScriptRoot/held-out/$_" }) -Destination $workspace
     } else {
         $workspace = & "$PSScriptRoot/Restore-Fixture.ps1" -Destination "$run/workspace" -EvidenceRoot $EvidenceRoot
+    }
+    if ($CandidateSeed) {
+        $seedRoot = Join-Path $runRoot "$CandidateSeed/workspace"
+        $seedTrace = Join-Path $EvidenceRoot "EXECUTION-TRACES/$CandidateSeed"
+        $allowedFiles = @('src/inventory.js','src/server.js','src/tasks.js','src/monitor.js','ui/index.html')
+        $changes = @(Import-Csv -LiteralPath "$seedTrace/artifact-changes.csv" | Where-Object {
+            $_.SideIndicator -eq '=>' -and $_.file.Replace('\','/') -cin $allowedFiles
+        })
+        if (!$changes) { throw 'The saved candidate contains no approved source changes.' }
+        foreach ($change in $changes) {
+            $file = Join-Path $seedRoot $change.file
+            $parents = @((Join-Path $runRoot $CandidateSeed), $seedRoot, (Split-Path -Parent $file), $file)
+            foreach ($path in $parents) {
+                if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                    throw 'A saved candidate source path is a reparse point.'
+                }
+            }
+            if ((Get-FileHash -LiteralPath $file).Hash -cne $change.sha256) {
+                throw "Saved candidate hash mismatch for $($change.file)."
+            }
+            Copy-Item -LiteralPath $file -Destination (Join-Path $workspace $change.file) -Force
+        }
     }
     if ($CoverageReport) {
         New-Item -ItemType Directory -Path "$workspace/coverage" | Out-Null
@@ -148,6 +176,18 @@ Use the supplied workspace as the disposable copy. Treat a permission denial as 
 
 Use file tools and permitted checks for the workspace task. The evaluator handles worktree and session administration. Give one final response and finish after the requested edits and available checks.
 '@
+    }
+    if ($CandidateSeed) {
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'This follow-up starts from application files produced by a previous run of the local model. The original tests are pristine.',
+            'Use the named workflows again. Run the public verifier early and make focused repairs to the existing implementation. Preserve work that already meets the brief.'
+        )
+        if ($Test -eq '15') {
+            Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+                'A reservation ID identifies one item and quantity. Reject a different payload with the same ID as a conflict before changing stock.',
+                'Verify that storage metrics use the same Node filesystem API on Windows and Linux. Preserve the dashboard sign-in and the working task persistence and inventory flows.'
+            )
+        }
     }
     if ($EditRecoveryGuidance) {
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @'
@@ -250,7 +290,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             $helpText += 'Use domain-modeling and the question tool before editing. Cover storage, concurrency, error contracts, and accessibility in one ACP question form. Use to-spec and codebase-design to write one short implementation spec. Use code-review on the completed patch.'
             $helpText += 'Preserve login, createServer, the package format, and Inventory.reserve(sku, quantity), including its existing Boolean result. Scope the reservation-ID requirement to the new API or an optional third argument. Reject invalid quantities before any stock mutation.'
             $helpText += 'Ship a vertical slice within the existing application. Provide an authenticated stock-add endpoint so users can replenish items. Validate before writing. Create the task storage directory when needed and verify persistence after a fresh server process starts.'
-            $helpText += 'Use authenticated GET /metrics with cpu, memory, storage and service status. The public verifier expects numeric storage.total and storage.free bytes measured from the local file system. Replace every dashboard metric placeholder with live data and give a signed-out user a way to sign in. Verify the live metrics and the accessible controls before reporting completion.'
+            $helpText += 'Use authenticated GET /metrics with cpu, memory, storage and service status. Report numeric storage.total and storage.free bytes using the Node filesystem API so the route works on Windows and Linux without shell commands. Replace every dashboard metric placeholder with live data and give a signed-out user a way to sign in. Verify the live metrics and the accessible controls before reporting completion.'
             $helpText += 'Treat [REDACTED] in a tool result as missing text. Leave masked lines in place, use targeted edits anchored on unmasked text, and never write [REDACTED] into source or tests. Reuse the fixture login flow for authenticated checks.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
@@ -518,6 +558,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         residencyEpochAtStart = $activeModel.residency_epoch
         residencyEpochAfterReplay = $replayEpoch
         candidate = $Candidate.IsPresent
+        candidateSeed = $CandidateSeed
         completionGuidance = $CompletionGuidance.IsPresent
         editRecoveryGuidance = $EditRecoveryGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
