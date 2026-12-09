@@ -91,3 +91,7 @@ Use `--vram-reserve-1gib --preview-rollback` with the same deployment helper and
 ## AWAC 128K prefill microbatch
 
 Use `--128k-microbatch-128 --preview-rollback` to check the reverse projection. Pass `--128k-microbatch-128 --rollback` in the elevated session to restore the microbatch of 64 during drained Maintenance. The backup suffix is `.before-128k-microbatch-128`. Reload the pinned 27B at 128K and verify Normal and zero active HEVC tickets after rollback.
+
+## AWAC display-aware lease release
+
+Use `--display-aware-release --preview-rollback` to check the reverse projection. Pass `--display-aware-release --rollback` in the elevated session from Normal to restore strict zero-utilization release through drained Maintenance. Source and launcher backups use `.before-display-aware-release`. A protected controller database backup was made when the patch was installed during the authenticated, drained Training state. The release change applies a 1,536 MiB used and 30% utilization allowance only to an active WDDM display on held-lease release. Training acquisition keeps the original idle test and the release still checks producer drains and empty model inventory.

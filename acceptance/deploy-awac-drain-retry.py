@@ -1,10 +1,13 @@
 """Install or revert reviewed AWAC fixes in a drained Maintenance cycle."""
 
 import argparse
+from contextlib import closing
 import ctypes
 from hashlib import sha256
+import hmac
 import json
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -53,6 +56,14 @@ MICROBATCH_128_LAUNCHER_PINS = (
     VRAM_RESERVE_LAUNCHER_PINS[1],
     "349BDAD51611EEDDE9CDB0E516EFCE1514103DFCC3C20F04B8B19F67EEBCC3E2",
 )
+DISPLAY_RELEASE_PINS = (
+    "918F66EC73FFA1A2F8AD17A4044B030851870287F7F9057119E78EF091CB8677",
+    "DDA22F100C4784B4FAB44C2E52F141D0B8B2BA0C464EA0464CA85F5BE0486D2E",
+)
+DISPLAY_RELEASE_LAUNCHER_PINS = (
+    MICROBATCH_128_LAUNCHER_PINS[1],
+    "1CE31684E913D701F05E95F992A8D83D293E1576898F7629752501E6623F25BE",
+)
 
 
 def digest(data):
@@ -84,6 +95,84 @@ def project_drain_retry(original, rollback):
     return original.replace(before, after)
 
 
+def deploy_to_held_training(prior, projected, change):
+    """Restart a drained controller while retaining the authenticated operator's lease."""
+    from activate_native_fenced import STATE, installed, start_controller, stop_controller, wait_for
+    from win_pipe import API
+
+    token = installed.ps("$p=Join-Path $env:LOCALAPPDATA 'OpenCode-FineTuning/awac-training-lease.xml'; "
+                         "$receipt=Import-Clixml -LiteralPath $p; "
+                         "[PSCredential]::new('AWAC',$receipt).GetNetworkCredential().Password")
+    token_hash = sha256(token.encode()).hexdigest()
+    sid = API().process_sid()
+    db_path = ROOT / "state/controller.db"
+
+    def verify_owner(backup=None):
+        with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)) as db:
+            db.execute("BEGIN")
+            state = json.loads(db.execute("SELECT data FROM coordination WHERE id=1").fetchone()[0])
+            lease = db.execute("SELECT owner,digest FROM ownership WHERE id=1").fetchone()
+            if (state["mode"] != "training" or state["target"] is not None or not lease or lease[0] != sid
+                    or not hmac.compare_digest(lease[1], token_hash) or db.execute("SELECT 1 FROM lease_intent").fetchone()):
+                raise RuntimeError("The existing training lease is not settled or belongs to another operator.")
+            if backup is not None:
+                with closing(sqlite3.connect(backup)) as destination:
+                    db.backup(destination)
+
+    def verify_fenced():
+        expected = {"mode": "training", "target": None, "ready": True, "fault": False}
+        if installed.pipe("status") != expected:
+            raise RuntimeError("AWAC must be ready in committed Training.")
+        status = installed.pipe("native-storage-status")
+        if (status["gateway"] != {"admitting": False, "active": 0, "drained": True}
+                or set(status["gates"]) != {"photoprism", "hevc", "whisper"}
+                or any(gate != {"closed": True, "active": 0} for gate in status["gates"].values())):
+            raise RuntimeError("A gateway or producer remains active.")
+        if installed.ps("(Get-Process -Name 'llama-server','ollama','ollama app' -ErrorAction SilentlyContinue | "
+                        "Measure-Object).Count") != "0":
+            raise RuntimeError("A native inference or benchmark process remains active.")
+        verify_owner()
+
+    changed = False
+    try:
+        verify_fenced()
+        with installed.wud_lock():
+            verify_owner()
+            for path, data in prior.items():
+                if path.read_bytes() != data:
+                    raise RuntimeError(f"Protected source changed before deployment: {path.name}.")
+                backup = STATE / "rollback" / (path.name + ".before-" + change)
+                if not backup.exists():
+                    installed.create(backup, data)
+                if backup.read_bytes() != data:
+                    raise RuntimeError(f"Rollback backup does not match: {backup.name}.")
+            changed = True
+            stop_controller()
+            verify_owner(STATE / "rollback" / ("controller.before-" + change + ".db"))
+            for path, data in projected.items():
+                installed.atomic(path, data)
+        start_controller()
+        wait_for(verify_fenced, 240)
+        installed.task_set(installed.watchdog, True)
+    except Exception as exc:
+        if changed:
+            try:
+                with installed.wud_lock():
+                    stop_controller()
+                    verify_owner()
+                    for path, data in prior.items():
+                        if path.read_bytes() not in (data, projected[path]):
+                            raise RuntimeError(f"Unexpected deployment drift: {path.name}.")
+                        installed.atomic(path, data)
+                start_controller()
+                wait_for(verify_fenced, 240)
+                installed.task_set(installed.watchdog, True)
+            except Exception as rollback:
+                exc.add_note(f"Controller rollback requires reconciliation: {rollback}")
+        raise
+    print("AWAC restarted in Training with the original lease and drain intact.", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
@@ -92,6 +181,7 @@ def main():
     release.add_argument("--docker-inventory-retry", action="store_true")
     release.add_argument("--vram-reserve-1gib", action="store_true")
     release.add_argument("--128k-microbatch-128", action="store_true", dest="microbatch_128")
+    release.add_argument("--display-aware-release", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -117,6 +207,10 @@ def main():
         module = ROOT / "state/native-residency/code/residency_runtime.py"
         pins, launcher_pins = MICROBATCH_128_PINS, MICROBATCH_128_LAUNCHER_PINS
         pin_count, change = 1, "128k-microbatch-128"
+    elif args.display_aware_release:
+        module = ROOT / "state/production_host_acceptance.py"
+        pins, launcher_pins = DISPLAY_RELEASE_PINS, DISPLAY_RELEASE_LAUNCHER_PINS
+        pin_count, change = 2, "display-aware-release"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
         pin_count, change = 2, "runtime-drain-retry"
@@ -137,6 +231,9 @@ def main():
         return
     if not ctypes.windll.shell32.IsUserAnAdmin():
         raise RuntimeError("Use an elevated PowerShell session for the deployment.")
+    if args.display_aware_release and args.apply and installed.pipe("status")["mode"] == "training":
+        deploy_to_held_training(prior, projected, change)
+        return
 
     def require_mode(mode):
         if installed.pipe("status") != {"mode": mode, "target": None, "ready": True, "fault": False}:
