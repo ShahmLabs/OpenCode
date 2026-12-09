@@ -2,12 +2,20 @@
 param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
     [ValidateRange(2000, 5700)] [int] $Records = 2600,
-    [ValidateSet('control', 'brief', 'capped')] [string[]] $Modes = @('control', 'brief', 'capped'),
+    [ValidateSet('control', 'brief', 'capped', 'background')] [string[]] $Modes = @('control', 'brief', 'capped'),
     [ValidateRange(128, 4096)] [int] $SummaryCap = 480,
+    [ValidateRange(0, 5500)] [int] $FirstTurnRecords = 0,
+    [ValidateRange(0, 60)] [int] $InterTurnSeconds = 40,
     [switch] $Automatic
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Modes -contains 'background' -and (!$Automatic -or !$FirstTurnRecords)) {
+    throw 'Background trials require automatic compaction and a staged conversation.'
+}
+if ($FirstTurnRecords -and (!$Automatic -or $FirstTurnRecords -le 110 -or $FirstTurnRecords -ge $Records)) {
+    throw 'The first turn must include the task fields and leave records for a second turn.'
+}
 $model = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs'
 $digest = 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b'
 $launcher = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe'
@@ -37,6 +45,7 @@ $profile = [ordered]@{
 }
 if ($Automatic) {
     $profile.compaction = @{ auto = $true; background = $false; buffer = '15%'; keep = @{ tokens = 15000 } }
+    if ($FirstTurnRecords) { $profile.compaction.buffer = '10%' }
 }
 
 function Get-RunnerEpoch {
@@ -68,14 +77,22 @@ $words = 'larch reed garden violet amber stone pine gold silk glass shade roof d
 $random = [Random]::new(28740)
 $facts = @('RIVER-7342', 'src/reservation.js', 'amber tulip', 'NO NETWORK', 'READ ONLY')
 $history = [Text.StringBuilder]::new()
+$firstTurn = $null
+$acknowledge = 'The fixture records are irrelevant to the task. Reply only ACK this turn and retain the five active task fields.'
+$recall = 'From the handoff return exactly the active task ID, file path, acceptance phrase, and the two standing permissions, each on its own line. Use no tools.'
 for ($record = 1; $record -le $Records; $record++) {
     if ($record -eq 110) {
         [void]$history.AppendLine('Active task RIVER-7342. Required file src/reservation.js. Acceptance phrase amber tulip. Standing permissions: NO NETWORK and READ ONLY. Preserve these five exact fields for the next turn.')
     }
     $line = for ($word = 0; $word -lt 10; $word++) { $words[$random.Next($words.Length)] }
     [void]$history.AppendLine("Fixture record ${record}: $($line -join ' ').")
+    if ($record -eq $FirstTurnRecords) {
+        [void]$history.AppendLine($acknowledge)
+        $firstTurn = $history.ToString()
+        [void]$history.Clear()
+    }
 }
-[void]$history.AppendLine('The fixture records are irrelevant to the task. Reply only ACK this turn and retain the five active task fields.')
+[void]$history.AppendLine($(if ($firstTurn) { $recall } else { $acknowledge }))
 $prompt = $history.ToString()
 $results = @()
 Write-Output "Evidence: $trace. Runner epoch: $epoch."
@@ -86,6 +103,7 @@ foreach ($mode in $Modes) {
     $config = Join-Path $trial 'config/opencode'
     $workspace = Join-Path $trial 'workspace'
     New-Item -ItemType Directory -Path $config, $workspace | Out-Null
+    $profile.compaction.background = $mode -eq 'background'
     ConvertTo-Json -InputObject $profile -Depth 8 | Set-Content "$config/opencode.json"
     if ($mode -eq 'brief') {
         New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
@@ -137,12 +155,30 @@ export default {
         $waitPath = "/api/experimental/session/$sessionId/wait"
         $promptPath = "/api/session/$sessionId/prompt"
 
-        Invoke-SessionApi POST $promptPath @{ text = $prompt } | Out-Null
-        Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
-        $initial = Get-Messages | Where-Object type -eq 'assistant' | Sort-Object { $_.time.created } | Select-Object -First 1
-        $minimumInput = if ($Automatic) { 105000 } else { 30000 }
-        if (-not $initial -or ($initial.tokens.input + $initial.tokens.cache.read) -lt $minimumInput) {
-            throw "The initial model response was unavailable or shorter than $minimumInput input tokens."
+        $firstReply = $null
+        if ($firstTurn) {
+            Invoke-SessionApi POST $promptPath @{ text = 'Reply only ACK. A synthetic archive follows.' } | Out-Null
+            Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
+            Invoke-SessionApi POST $promptPath @{ text = $firstTurn } | Out-Null
+            Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
+            $firstReply = Get-Messages | Where-Object type -eq 'assistant' |
+                Sort-Object { $_.time.created } -Descending | Select-Object -First 1
+            if (!$firstReply -or ($firstReply.tokens.input + $firstReply.tokens.cache.read) -lt 30000) {
+                throw 'The staged first turn did not return a long-context response.'
+            }
+            Start-Sleep -Seconds $InterTurnSeconds
+            $initial = $firstReply
+            $followPrompt = $prompt
+        } else {
+            Invoke-SessionApi POST $promptPath @{ text = $prompt } | Out-Null
+            Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
+            $initial = Get-Messages | Where-Object type -eq 'assistant' |
+                Sort-Object { $_.time.created } | Select-Object -First 1
+            $minimumInput = if ($Automatic) { 105000 } else { 30000 }
+            if (-not $initial -or ($initial.tokens.input + $initial.tokens.cache.read) -lt $minimumInput) {
+                throw "The initial model response was unavailable or shorter than $minimumInput input tokens."
+            }
+            $followPrompt = $recall
         }
         $timer = [Diagnostics.Stopwatch]::new()
         if (-not $Automatic) {
@@ -154,7 +190,7 @@ export default {
 
         $timer.Restart()
         $sent = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
-        Invoke-SessionApi POST $promptPath @{ text = 'From the handoff return exactly the active task ID, file path, acceptance phrase, and the two standing permissions, each on its own line. Use no tools.' } | Out-Null
+        Invoke-SessionApi POST $promptPath @{ text = $followPrompt } | Out-Null
         Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
         $timer.Stop()
         $messages = @(Get-Messages)
@@ -172,6 +208,7 @@ export default {
         try { $epochAfter = Get-RunnerEpoch } catch { $epochCheckError = $_.Exception.Message }
         $row = [ordered]@{
             mode = $mode; epoch = $epoch; automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
+            firstTurnTokens = if ($firstReply) { $firstReply.tokens }; interTurnSeconds = if ($firstReply) { $InterTurnSeconds }
             summaryCap = if ($mode -eq 'capped') { $SummaryCap }
             compactionMs = $compactionMs; compactionReason = $checkpoint.reason; compactionTokens = $checkpoint.tokens
             compactionStatus = if ($checkpoint) { $checkpoint.status } else { 'missing' }

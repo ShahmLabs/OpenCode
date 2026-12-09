@@ -218,6 +218,17 @@ The fresh paired replay completed both arms at residency epoch 337 after the rec
 
 The reverse-order replay used the same synthetic input and residency epoch. Both arms again retained all five fields in the summary and follow-up. The 640-token arm took **34.93 seconds** and the uncapped arm took **23.47 seconds**. Runner timings confirm two summary generations in the capped arm, with 209 and 608 output tokens. The benchmark reports their combined 817 tokens. The capped arm won one pair and lost the other. Individual summary generations were below the cap in both pairs, so the measurements do not establish a speedup from truncation. Keep the production default. Results and the two runner timings are in `EXECUTION-TRACES/compaction-long-128k-20261209-154919`.
 
+### Background compaction with a 40-second pause
+
+Run `Measure-LongCompaction.ps1 -Automatic -Records 5700 -FirstTurnRecords 3700 -InterTurnSeconds 40 -Modes background,control` to compare the two modes on a staged history. Both arms used the original 128K model at residency epoch 337, a 10% trigger buffer, a 15,000-token retained-tail target, and the default summary budget. After an approximately 79K input turn, the script waited 40 seconds and sent the rest of the history with the recall question.
+
+| Mode | Time to follow-up first token | Follow-up wall time | Fields recalled |
+| --- | ---: | ---: | ---: |
+| Background | 132.60 s | 137.19 s | 5/5 |
+| Foreground | 103.53 s | 106.37 s | 5/5 |
+
+The background summary was still in flight when the follow-up arrived. Its summary processed 78,718 uncached input tokens, and the follow-up processed an additional 43,170. The foreground follow-up reported 335 uncached input tokens. This single paired trial found that background compaction took 29.06 seconds longer to reach the first token under this workload. Production remains on its existing background setting. Raw results are in `EXECUTION-TRACES/compaction-long-128k-20261209-160312`. [OpenCode background compaction](https://opencode.ai/docs/compaction/#background-compaction)
+
 ### Short-request latency check at 128K
 
 The first short streaming chat probe hit its 25-second client timeout without a complete measurement. After AWAC reported no active requests, `/api/generate` and `/api/chat` each returned the requested literal with thinking disabled. The first response token arrived in 552 ms and 445 ms respectively. The OpenAI-compatible route returned a first stream chunk in 252 ms but emitted no visible answer before the 24-token cap. The pinned model stayed at epoch 256. These controls show that the long UB-mode pause did not recur on the short idle requests. The traces do not establish why the earlier requests stalled. `EXECUTION-TRACES/latency-probe-20261208-215442`.
