@@ -194,7 +194,7 @@ export default {
         Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
         $timer.Stop()
         $messages = @(Get-Messages)
-        $follow = $messages | Where-Object { $_.type -eq 'assistant' -and $_.id -ne $initial.id } |
+        $follow = $messages | Where-Object { $_.type -eq 'assistant' -and $_.time.created -ge $sent } |
             Sort-Object { $_.time.created } -Descending | Select-Object -First 1
         $reply = ($follow.content | Where-Object type -eq 'text' | ForEach-Object text) -join "`n"
         ConvertTo-Json -InputObject $messages -Depth 20 | Set-Content "$trial/messages.json"
