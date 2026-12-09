@@ -21,7 +21,7 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Workspace verification is already running.' }
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
-    if (-not $InventoryMutationWorker -and $contractName -in @('redaction-check', 'reservation-http', 'matt-metrics')) {
+    if (-not $InventoryMutationWorker -and $contractName -in @('redaction-check', 'reservation-http', 'reservation-idempotency', 'matt-metrics', 'ponytail-tasks')) {
         $source = Get-ChildItem -Path 'src', 'tests' -Recurse -File -Include '*.js','*.mjs','*.cjs','*.ts'
         $markers = $source | Select-String -SimpleMatch -Pattern '[REDACTED]' -List
         if ($markers) {
@@ -33,7 +33,13 @@ try {
         }
     }
     $image = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
-    $testFiles = if ($InventoryMutationWorker) { @('tests/inventory.test.js') } else { @() }
+    $testFiles = @()
+    if ($InventoryMutationWorker) {
+        $testFiles = @('tests/inventory.test.js')
+        if (Test-Path -LiteralPath 'tests/reservation.test.js' -PathType Leaf) {
+            $testFiles += 'tests/reservation.test.js'
+        }
+    }
     $container = @('run','--rm','--pull','never','--network','none','--read-only','--user','1000:1000',
         '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','512m','--cpus','1',
         '--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=16m',
@@ -66,11 +72,7 @@ try {
             $settings = @('--mount', "type=bind,source=$httpContract,target=/http-contract.test.mjs,readonly")
             $contracts += '/http-contract.test.mjs'
         }
-        if ($contractName -eq 'reservation-idempotency') {
-            $expectedCount += 2
-            $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
-        }
-        if ($contractName -eq 'reservation-http') {
+        if ($contractName -in @('reservation-http','reservation-idempotency')) {
             $expectedCount += 3
             $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_OUTCOME=1')
         }
@@ -85,14 +87,19 @@ try {
             exit 3
         }
     }
-    if (-not $InventoryMutationWorker -and $contractName -eq 'matt-metrics') {
-        $contract = Join-Path $PSScriptRoot 'verification/matt-metrics-contract.test.mjs'
+    if (-not $InventoryMutationWorker -and $contractName -in @('matt-metrics', 'ponytail-tasks')) {
+        $contractFile, $expectedCount = if ($contractName -eq 'matt-metrics') {
+            'matt-metrics-contract.test.mjs', 1
+        } else {
+            'ponytail-task-http.test.mjs', 2
+        }
+        $contract = Join-Path $PSScriptRoot "verification/$contractFile"
         $checks = docker.exe @container --mount "type=bind,source=$contract,target=/check.mjs,readonly" `
             $image timeout -k 2 25 sh -c 'cp -R /lab /tmp/workspace && cd /tmp/workspace && node --test --test-reporter=tap /check.mjs'
         $result = $LASTEXITCODE
         $checks | Write-Output
-        if ($result -ne 0 -or '# pass 1' -cnotin $checks) {
-            Write-Output 'Workspace verification result: dashboard metrics contract failed.'
+        if ($result -ne 0 -or ('# pass {0}' -f $expectedCount) -cnotin $checks) {
+            Write-Output "Workspace verification result: $contractName contract failed."
             if ($workspaceResult -ne 0) { exit $workspaceResult }
             exit 3
         }

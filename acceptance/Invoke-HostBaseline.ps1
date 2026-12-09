@@ -18,7 +18,7 @@ param(
 
     [switch] $Candidate,
 
-    [ValidatePattern('^test(15|17)-\d{8}-\d{6}$')]
+    [ValidatePattern('^test(10|12|15|17)-\d{8}-\d{6}$')]
     [string] $CandidateSeed,
 
     [switch] $CompletionGuidance,
@@ -73,8 +73,8 @@ if ($ShippingContract -and ($Test -ne '13' -or -not $Candidate -or -not $Workspa
 if ($QualityParserOverlay -and $Test -notin @('12','13','14','16')) {
     throw 'The quality parser overlay is scoped to UB-mode, Crapper, Mutator and UML Viewer.'
 }
-if ($WorkspaceMutation -and ($Test -ne '14' -or -not $QualityParserOverlay)) {
-    throw 'Workspace mutation testing is scoped to test 14 with the quality parser overlay.'
+if ($WorkspaceMutation -and ($Test -notin @('12','14') -or -not $QualityParserOverlay)) {
+    throw 'Workspace mutation testing is scoped to tests 12 and 14 with the quality parser overlay.'
 }
 if ($GuardianStructuredOutput -and $Test -ne '07') {
     throw 'The Guardian structured output candidate is scoped to test 07.'
@@ -277,12 +277,17 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             )
         }
         if ($Candidate -and $Test -eq '10' -and $WorkspaceVerification) {
-            $helpText += 'Keep the existing login handler and exported server entry point. Make targeted edits around masked tool output. In the writable verifier, check authenticated task creation and persistence across a restart, and connect the existing UI to the task routes.'
+            $helpText += @(
+                'Invoke Ponytail. Keep the existing login handler and exported server entry point. Make targeted edits around masked tool output.',
+                'The public verifier signs in, POSTs /tasks, reads the ID from the returned task property, then POSTs /tasks/<id>/complete with no request body and expects the completed task in a task property. GET /tasks returns a tasks array, including after a server restart. Reject priorities outside low, medium and high and leave storage unchanged on invalid input.',
+                'Keep the task UI usable when signed out by providing a login form. Connect labeled task controls to those same routes and render task titles as text. Run the fixed workspace verifier before finalizing.'
+            )
         }
         if ($Test -eq '12' -and $ReservationContract) {
             $helpText += @(
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
                 'Preserve fixture login and session checks. The public HTTP verifier signs in before testing inventory routes.',
+                'Use UB-mode and UB Gates. Add focused tests for the failing behaviors before editing the implementation. A reused ID must match the original item and quantity. Concurrent identical attempts must report the actual outcome, including insufficient stock. Run workspace verification after the fix and run the available quality checks.',
                 'Preserve existing Inventory.reserve(sku, quantity) calls and accept the reservation ID as an optional third argument. Run the fixed verifier before and after the fix.'
             )
         }
@@ -442,7 +447,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     } elseif ($Candidate -and $WorkspaceVerification -and $Test -eq '15') {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'matt-metrics'
     } elseif ($Candidate -and $WorkspaceVerification -and $Test -eq '10') {
-        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'redaction-check'
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'ponytail-tasks'
     } else {
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_CONTRACT')
     }

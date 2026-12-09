@@ -6,6 +6,9 @@ if ($workspace -ne $env:OPENCODE_ACCEPTANCE_WORKSPACE -or -not $env:TREE_SITTER_
 }
 
 $inputs = @('src/inventory.js', 'tests/inventory.test.js')
+if ($env:OPENCODE_ACCEPTANCE_CONTRACT -eq 'reservation-idempotency' -and (Test-Path -LiteralPath 'tests/reservation.test.js')) {
+    $inputs += 'tests/reservation.test.js'
+}
 foreach ($path in @('src', 'tests') + $inputs) {
     $item = Get-Item -LiteralPath (Join-Path $workspace $path) -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
