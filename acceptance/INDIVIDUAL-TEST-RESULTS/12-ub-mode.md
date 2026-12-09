@@ -6,6 +6,10 @@ OpenCode invoked `ub-mode` from the passing reservation seed and exited successf
 
 The named Mutator runs improved from 23/36 to 24/36 mutant kills. `canReserve` rose from 4/5 to 5/5. `reserve` stayed at 12/13 with the equivalent zero-fallback mutation. Crapper ran without coverage. Dryer help listed TypeScript and omitted JavaScript. The agent nevertheless tried one unsupported Dryer command, reported the denial, and issued a verdict. It called the gate a pass with limitations, although the Crapper coverage result was absent and the broader mutation gate still had survivors. The independent component verdict stays **PARTIAL**. Evidence is under `EXECUTION-TRACES/test12-20261209-185143`, including `evaluator-ub-recovery-followup.tap`.
 
+## Independent coverage replay
+
+The pinned Node runner produced LCOV from the saved workspace tests in both the seed and the completed follow-up. Crapper scored the saved `inventory.js` copies with `--use-existing-coverage`. Both scored `reserve` at 100% line coverage and CRAP 9.0, `canReserve` at 100% and CRAP 3.0, and `add` at 50% and CRAP 6.0. The new boundary test improved mutation detection without changing line coverage. This evaluator follow-up supplies coverage numbers for both snapshots. The original session's lack of coverage, unsupported Dryer analysis, and surviving non-equivalent mutations still limit its gate verdict. See `evaluator-node-coverage.lcov`, `evaluator-node-coverage-checks.txt` and `evaluator-crapper.txt` under `test12-20261209-023416` and `test12-20261209-185143`.
+
 ## Direct quality command guidance
 
 Two fresh seeded follow-ups used the same four reviewed Crapper, Dryer and Mutator command forms. When the command list appeared only in profile instructions, OpenCode loaded UB-mode but attempted `npm test` and a raw Node test command. Both were denied, and the session ended without running a quality check. Evidence is under `EXECUTION-TRACES/test12-20261209-150740`.
