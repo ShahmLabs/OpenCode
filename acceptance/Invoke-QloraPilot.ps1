@@ -22,6 +22,9 @@ param(
     [switch] $CompareMtp,
     [Parameter(ParameterSetName = 'Evaluate')]
     [switch] $MtpOnly,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [ValidateSet('q8_0', 'q4_0')]
+    [string] $DraftKv,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -29,6 +32,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($MtpOnly -and $CompareMtp) { throw 'Choose -CompareMtp or -MtpOnly.' }
+if ($DraftKv -and !$MtpOnly) { throw '-DraftKv requires -MtpOnly and evaluates the base alone.' }
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
@@ -153,6 +157,7 @@ try {
             if ($EvaluateToolUse -or $CompareMtp -or $MtpOnly) { $arguments += @('--tool-fixtures', $toolFixtures.FullName) }
             if ($CompareMtp) { $arguments += '--compare-mtp' }
             if ($MtpOnly) { $arguments += '--mtp-only' }
+            if ($DraftKv) { $arguments += @('--draft-kv', $DraftKv) }
             & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return

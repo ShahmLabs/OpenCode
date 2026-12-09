@@ -143,6 +143,8 @@ def run_case(args, model, *, mtp=False):
         command.extend(("--ctx-checkpoints", "8"))
     if mtp:
         command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling", "--log-verbosity", "4"))
+        if args.draft_kv:
+            command.extend(("--spec-draft-type-k", args.draft_kv, "--spec-draft-type-v", args.draft_kv))
     if model == "adapter":
         command.extend(("--lora", str(args.adapter)))
     runner = None
@@ -175,9 +177,13 @@ def run_case(args, model, *, mtp=False):
             props = request("props")
             if props["default_generation_settings"]["n_ctx"] != args.context:
                 raise RuntimeError("The runner reported a different context size.")
-            with (args.output / f"{label}-runner.log").open(encoding="utf-8", errors="replace") as startup_log:
-                if any("adding speculative implementation 'draft-mtp'" in line for line in startup_log) != mtp:
-                    raise RuntimeError("The runner did not confirm the requested MTP mode.")
+            startup_log = (args.output / f"{label}-runner.log").read_text(encoding="utf-8", errors="replace")
+            if ("adding speculative implementation 'draft-mtp'" in startup_log) != mtp:
+                raise RuntimeError("The runner did not confirm the requested MTP mode.")
+            if args.draft_kv:
+                draft_log = startup_log.partition("creating MTP draft context")[2]
+                if not re.search(rf"K \({args.draft_kv}\):[^\n]*V \({args.draft_kv}\):", draft_log):
+                    raise RuntimeError("The runner did not confirm the requested draft KV type.")
             gpu = subprocess.run(
                 ["nvidia-smi", "--query-gpu=memory.used,memory.free", "--format=csv,noheader,nounits"],
                 capture_output=True, text=True, check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -185,6 +191,7 @@ def run_case(args, model, *, mtp=False):
             used, free = (int(value) for value in gpu.stdout.strip().split(","))
             (args.output / f"{label}-ready.json").write_text(json.dumps({
                 "context": args.context, "kv_type": kv_type, "microbatch": microbatch,
+                "draft_kv_type": (args.draft_kv or "f16") if mtp else None,
                 "device_used_mib": used, "device_free_mib": free,
             }, indent=2), encoding="utf-8")
             if production_context and free < 1024:
@@ -244,13 +251,18 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
     modes.add_argument("--mtp-only", action="store_true", help="Run just the native MTP arms after completed controls.")
+    parser.add_argument("--draft-kv", choices=("q8_0", "q4_0"), help="Test the base MTP draft cache only.")
     args = parser.parse_args()
+    if args.draft_kv and not args.mtp_only:
+        parser.error("--draft-kv requires --mtp-only")
     args.output.mkdir(parents=True, exist_ok=False)
     if not args.mtp_only:
         records = run_case(args, "base") + run_case(args, "adapter")
         (args.output / "comparison.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
     if args.compare_mtp or args.mtp_only:
-        mtp_records = run_case(args, "base", mtp=True) + run_case(args, "adapter", mtp=True)
+        mtp_records = run_case(args, "base", mtp=True)
+        if not args.draft_kv:
+            mtp_records += run_case(args, "adapter", mtp=True)
         (args.output / "comparison-mtp.json").write_text(json.dumps(mtp_records, indent=2), encoding="utf-8")
 
 

@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory)]
-    [string] $EvidenceDirectory
+    [string] $EvidenceDirectory,
+    [switch] $BaseOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +16,8 @@ if (!$arms.Count) { throw 'No completed comparison was found to score.' }
 $summary = foreach ($arm in $arms) {
     $metricsPath = Join-Path $evidence "$arm.json"
     $metrics = Get-Content -LiteralPath $metricsPath -Raw | ConvertFrom-Json
-    foreach ($model in 'base', 'adapter') {
+    $models = if ($BaseOnly) { 'base' } else { 'base', 'adapter' }
+    foreach ($model in $models) {
         $label = if ($arm -eq 'comparison-mtp') { "$model-mtp" } else { $model }
         $checks = foreach ($name in $expectedTests.Keys) {
             $module = Get-Item -LiteralPath (Join-Path $evidence "$label-$name.mjs")
