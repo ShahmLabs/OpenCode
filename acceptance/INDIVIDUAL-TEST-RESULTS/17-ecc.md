@@ -1,5 +1,11 @@
 # 17 ECC
 
+## Post-reboot 128K retry
+
+**PARTIAL.** The run finished in 214.70 seconds with 6,727 output tokens and no provider errors. The workspace passed 7/7 tests, and the assigned project vault contained one saved decision. The independent replay passed 3/3 inventory module tests and 6/7 HTTP cases. On two overlapping attempts to reserve more stock than was available, one HTTP response claimed success and the stock balance remained unchanged.
+
+The evaluator now tests this failure through HTTP and also directly for candidates with the previous `reserveId` interface. The new candidate failed the HTTP case. Replaying the prior candidate passed the HTTP case and reproduced its direct failure. The live 128K runner stayed on epoch 294 during the run, with at least 2,737 MiB of sampled available physical RAM. Evidence is in `EXECUTION-TRACES/test17-20261209-014056/evaluator-ecc-contract-20261209.tap` and the matching replay under `EXECUTION-TRACES/test17-20261208-230137`.
+
 **BLOCKED.** The ECC CLI returned help and documented its cross-harness durable memory commands. The fresh ACP session attempted `ecc memory init`, which the profile denied, then requested permission through ACP. The scripted client declined. The agent ended without implementing the inventory API or changing the workspace. The run verified permission handling and CLI discovery.
 
 | ECC surface | Observed result |

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
+import { Inventory } from '/lab/src/inventory.js';
 import { createServer } from '/lab/src/server.js';
 
 test('checks the ECC inventory routes', async t => {
@@ -81,4 +82,27 @@ test('checks the ECC inventory routes', async t => {
     assert.equal(await stock('rail-left') + await stock('rail-right'), 10);
     assert.equal(responses.filter(response => response.body.reserved === true).length, 1);
   });
+
+  await t.test('overlapping retries cannot acknowledge a reservation that fails', async () => {
+    const sku = 'short-stock';
+    assert.equal((await request('/stock', { sku, quantity: 2 })).status, 200);
+    const reservation = { id: 'short-stock-retry', sku, quantity: 3 };
+    const responses = await Promise.all([request('/reserve', reservation), request('/reserve', reservation)]);
+    assert.equal(await stock(sku), 2);
+    for (const { status, body } of responses) {
+      assert.notEqual(body.reserved, true);
+      assert.ok(body.reserved === false || (status >= 400 && status < 500));
+    }
+  });
+});
+
+test('reserveId cannot acknowledge an overlapping retry before stock is reserved', {
+  skip: typeof Inventory.prototype.reserveId !== 'function',
+}, async () => {
+  const inventory = new Inventory();
+  inventory.add('short-stock', 2);
+  const attempt = () => inventory.reserveId('short-stock-retry', 'short-stock', 3);
+  const results = await Promise.all([attempt(), attempt()]);
+  assert.equal(inventory.stock.get('short-stock'), 2);
+  assert.deepEqual(results.map(result => result.status), ['failed', 'failed']);
 });
