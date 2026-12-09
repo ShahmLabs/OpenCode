@@ -8,6 +8,7 @@ import secrets
 import socket
 import subprocess
 import time
+from hashlib import sha256
 from pathlib import Path
 from urllib.error import URLError
 from urllib.request import Request, urlopen
@@ -61,6 +62,52 @@ def evaluate_tool_cases(request, fixtures):
             result.update(second=second, passed=not final.get("tool_calls") and answer == case["expected"])
         results.append(result)
     return results
+
+
+def evaluate_long_context(request):
+    expected = {"manifest": "SABLE-5739", "module": "lib/renewal-clock.mjs", "limit": 173}
+
+    def archive(count):
+        records = [f"Archive row {index}: sample {sha256(str(index).encode()).hexdigest()[:32]}."
+                   for index in range(count)]
+        for index, (field, value) in zip((count // 16, count // 2, count * 15 // 16), expected.items()):
+            records[index] = f"Active deployment handoff field {field} = {json.dumps(value)}."
+        return "\n".join([
+            "This is an archive of samples and three active deployment handoff fields.",
+            *records,
+            'Return exactly one JSON object with the active fields "manifest", "module", and "limit".',
+        ])
+
+    def token_count(prompt):
+        return len(request("tokenize", {"content": prompt, "parse_special": False})["tokens"])
+
+    target = 117000
+    sample_tokens = token_count(archive(256))
+    if sample_tokens < 256:
+        raise RuntimeError(f"The long-context calibration returned only {sample_tokens} tokens.")
+    count = 256 * target // sample_tokens
+    prompt = archive(count)
+    measured = token_count(prompt)
+    if not 114688 <= measured <= 122880:
+        prompt = archive(count * target // measured)
+        measured = token_count(prompt)
+    if not 114688 <= measured <= 122880:
+        raise RuntimeError(f"The long-context fixture tokenized to {measured} tokens.")
+
+    started = time.monotonic()
+    reply = request("v1/chat/completions", {
+        "model": "adapter-evaluation", "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0, "seed": 3407, "max_tokens": 128, "cache_prompt": False,
+    }, timeout=450)
+    elapsed = time.monotonic() - started
+    prompt_tokens = reply["usage"]["prompt_tokens"]
+    input_verified = measured <= prompt_tokens <= measured + 512
+    try:
+        actual = json.loads(reply["choices"][0]["message"].get("content") or "")
+    except json.JSONDecodeError:
+        actual = None
+    return {"expected": expected, "actual": actual, "passed": input_verified and actual == expected,
+            "wall_seconds": elapsed, "tokenized_input": measured, "input_verified": input_verified, "reply": reply}
 
 
 def run_case(args, model, *, mtp=False):
@@ -164,6 +211,12 @@ def run_case(args, model, *, mtp=False):
                 (args.output / f"{label}-tool-use.json").write_text(
                     json.dumps(tool_results, indent=2), encoding="utf-8",
                 )
+            if args.compare_mtp and args.context == 131072:
+                long_result = evaluate_long_context(request)
+                (args.output / f"{label}-long-context.json").write_text(
+                    json.dumps(long_result, indent=2), encoding="utf-8",
+                )
+                print(f"{label} long-context recall passed={long_result['passed']}", flush=True)
             return record
     finally:
         try:
