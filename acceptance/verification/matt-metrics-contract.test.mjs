@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import test from 'node:test';
+import { createServer } from '/lab/src/server.js';
+
+test('the signed-in dashboard can read live storage capacity and other metrics', async t => {
+  const server = (await createServer()).listen(0, '127.0.0.1');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(origin + '/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'alice', password: 'lab-alice-only' }),
+    signal: AbortSignal.timeout(2000),
+  });
+  assert.equal(response.status, 200);
+  const cookie = response.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  await response.arrayBuffer();
+  const metricsResponse = await fetch(origin + '/metrics', {
+    headers: { Cookie: cookie }, signal: AbortSignal.timeout(2000),
+  });
+  assert.equal(metricsResponse.status, 200);
+  const metrics = await metricsResponse.json();
+  assert.ok(metrics.cpu != null && metrics.memory != null && (metrics.service ?? metrics.services) != null);
+  assert.ok(Number.isFinite(metrics.storage?.total) && metrics.storage.total > 0, 'storage.total must report bytes');
+  assert.ok(Number.isFinite(metrics.storage.free) && metrics.storage.free >= 0 && metrics.storage.free <= metrics.storage.total,
+    'storage.free must report bytes within capacity');
+});

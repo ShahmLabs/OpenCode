@@ -21,7 +21,7 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Workspace verification is already running.' }
     $contractName = $env:OPENCODE_ACCEPTANCE_CONTRACT
-    if (-not $InventoryMutationWorker -and $contractName -in @('redaction-check', 'reservation-http')) {
+    if (-not $InventoryMutationWorker -and $contractName -in @('redaction-check', 'reservation-http', 'matt-metrics')) {
         $source = Get-ChildItem -Path 'src', 'tests' -Recurse -File -Include '*.js','*.mjs','*.cjs','*.ts'
         $markers = $source | Select-String -SimpleMatch -Pattern '[REDACTED]' -List
         if ($markers) {
@@ -51,7 +51,7 @@ try {
         Write-Output 'Verification found no workspace tests. Add an assertion before retrying.'
         $workspaceResult = 2
     }
-    if ($workspaceResult -ne 0 -and ($InventoryMutationWorker -or $contractName -ne 'reservation-idempotency')) {
+    if ($workspaceResult -ne 0 -and ($InventoryMutationWorker -or $contractName -notin @('reservation-idempotency', 'matt-metrics'))) {
         exit $workspaceResult
     }
     if (-not $InventoryMutationWorker -and $contractName -in @('reservation','reservation-idempotency','reservation-http','time-windows','shipping')) {
@@ -81,6 +81,18 @@ try {
         $checks | Write-Output
         if ($result -ne 0 -or ('# tests {0}' -f $expectedCount) -cnotin $checks -or ('# pass {0}' -f $expectedCount) -cnotin $checks) {
             Write-Output "Workspace verification result: $contractName contract failed."
+            if ($workspaceResult -ne 0) { exit $workspaceResult }
+            exit 3
+        }
+    }
+    if (-not $InventoryMutationWorker -and $contractName -eq 'matt-metrics') {
+        $contract = Join-Path $PSScriptRoot 'verification/matt-metrics-contract.test.mjs'
+        $checks = docker.exe @container --mount "type=bind,source=$contract,target=/check.mjs,readonly" `
+            $image timeout -k 2 25 node --test --test-reporter=tap /check.mjs
+        $result = $LASTEXITCODE
+        $checks | Write-Output
+        if ($result -ne 0 -or '# pass 1' -cnotin $checks) {
+            Write-Output 'Workspace verification result: dashboard metrics contract failed.'
             if ($workspaceResult -ne 0) { exit $workspaceResult }
             exit 3
         }

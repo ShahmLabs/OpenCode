@@ -249,7 +249,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         if ($Candidate -and $Test -eq '15' -and $WorkspaceVerification) {
             $helpText += 'Use domain-modeling and the question tool before editing. Cover storage, concurrency, error contracts, and accessibility in one ACP question form. Use to-spec and codebase-design to write one short implementation spec. Use code-review on the completed patch.'
             $helpText += 'Preserve login, createServer, the package format, and Inventory.reserve(sku, quantity), including its existing Boolean result. Scope the reservation-ID requirement to the new API or an optional third argument. Reject invalid quantities before any stock mutation.'
-            $helpText += 'Ship a vertical slice within the existing application. Connect the dashboard to live CPU, memory, storage capacity and free space, and service metrics. Use accessible controls. In the writable verifier, test authenticated task persistence, reservation retries, invalid input, and metrics. Resolve failures before reporting completion.'
+            $helpText += 'Ship a vertical slice within the existing application. Provide an authenticated stock-add endpoint so users can replenish items. Validate before writing. Create the task storage directory when needed and verify persistence after a fresh server process starts.'
+            $helpText += 'Use authenticated GET /metrics with cpu, memory, storage and service status. The public verifier expects numeric storage.total and storage.free bytes measured from the local file system. Replace every dashboard metric placeholder with live data and give a signed-out user a way to sign in. Verify the live metrics and the accessible controls before reporting completion.'
             $helpText += 'Treat [REDACTED] in a tool result as missing text. Leave masked lines in place, use targeted edits anchored on unmasked text, and never write [REDACTED] into source or tests. Reuse the fixture login flow for authenticated checks.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
@@ -398,7 +399,9 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'shipping'
-    } elseif ($Candidate -and $WorkspaceVerification -and $Test -in @('10','15')) {
+    } elseif ($Candidate -and $WorkspaceVerification -and $Test -eq '15') {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'matt-metrics'
+    } elseif ($Candidate -and $WorkspaceVerification -and $Test -eq '10') {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'redaction-check'
     } else {
         [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_CONTRACT')
