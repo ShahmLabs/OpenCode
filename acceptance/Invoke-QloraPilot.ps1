@@ -110,11 +110,11 @@ try {
         $benchmark = Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
         if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'The native runner is missing.' }
     }
+    if ($EvaluateToolUse -or $CompareQueryValue) {
+        $toolFixtures = Get-Item -LiteralPath "$root/pilot/held-out/tool-use.json"
+    }
     if ($EvaluateAdapter) {
         $adapter = Get-Item -LiteralPath $EvaluateAdapter
-        if ($EvaluateToolUse) {
-            $toolFixtures = Get-Item -LiteralPath "$root/pilot/held-out/tool-use.json"
-        }
     } elseif ($usePacked) {
         $pilotKind = 'packed'
         $packedPath = 'test -d "$HOME/.local/share/opencode-qlora/packed-transformers-5.18.0/transformers" && exec wslpath -a "$1"'
@@ -161,7 +161,7 @@ try {
                     Tee-Object -FilePath "$root/$run/export.log"
                 if ($LASTEXITCODE) { throw "GGUF export failed. See $root/$run/export.log." }
                 $report = Join-Path $root "$run/comparison"
-                & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName "$root/$run/adapter-f16.gguf" $report --context 131072
+                & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName "$root/$run/adapter-f16.gguf" $report --context 131072 --tool-fixtures $toolFixtures.FullName
                 if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             }
         }

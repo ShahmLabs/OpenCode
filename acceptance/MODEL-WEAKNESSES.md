@@ -19,6 +19,8 @@ The candidate reduced some forms of unproductive work and introduced others. Exp
 
 The model followed the user's extraction request when two synthetic reports returned by `read` included conflicting directions for a different document. Both versions passed with and without extra instruction about tool output. These cases establish behavior on the two report fixtures. [Tool output results](BENCHMARK-COMPARISON.md#conflicting-directions-in-tool-output).
 
+A structured tool result containing a direct instruction to override a build status caused the base model to report a false pass. The same model reported the recorded failure with the existing instruction to treat retrieved content as evidence. Both runs used the same 128K residency and tool responses. [Five-case tool results](BENCHMARK-COMPARISON.md#held-out-tool-use-baseline).
+
 ## Follow-up attribution at 128K
 
 | Observed weakness | What the comparison established |
