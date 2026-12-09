@@ -358,6 +358,18 @@ The [replay](verification/Measure-128KPromptCache.ps1) submitted three different
 
 The installed 256 MiB profile completed the same four requests with the expected replies and one residency epoch, 251. Peak private bytes fell by 1,342 MiB. Private-byte growth above the first sample fell from 1,787 to 549 MiB. Cold prefill remained between 8.83 and 9.38 seconds per prompt. The repeated prompt took 8.85 seconds of prefill. Minimum commit headroom was 708 MiB, and minimum available RAM was 5,419 MiB. These host-wide readings include concurrent Windows workloads, and the replay covers one prompt-size pattern. OpenCode, AWAC and Ollama then agreed on 131,072 tokens with zero active HEVC tickets. `EXECUTION-TRACES/128k-prompt-cache-comparison-20261208.json`.
 
+### Consecutive turns on the live OpenAI-compatible route
+
+One three-turn conversation used the pinned production 128K runner at epoch 340. The initial request carried a unique prefix and the same synthetic archive as the near-limit recall probe. The next requests appended the previous messages and asked for the same values under different keys. The final request added `response_format: {"type":"json_object"}`.
+
+| Request | Input tokens | Cached input tokens | Prefill | Wall time | Exact JSON |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Initial | 120,511 | 0 | 176.27 s | 191.42 s | Failed |
+| Follow-up | 120,596 | 120,507 | 0.45 s | 8.19 s | Failed |
+| Structured follow-up | 120,683 | 120,592 | 0.69 s | 9.45 s | Passed |
+
+All three replies contained the correct values. The initial response hit its 384-token generation cap before closing the Markdown fence. The second response also wrapped its JSON in a fence. The structured follow-up returned a bare JSON object with all fields correct. Decode remained between 24.28 and 25.55 tokens/s across the three requests. The current 256 MiB setting retained the active conversation prefix in this trial. The earlier replay measured a different case in which other prompts intervened. `EXECUTION-TRACES/production-prefix-reuse-20261209-163057`.
+
 ## WhisperSubs idle model VRAM experiment
 
 After a 128K warmup reached only 1,949 MiB of free dedicated VRAM against the configured 2,048 MiB reserve, the evaluator examined other RTX allocations. The WSL VM accounted for about 2,104 MiB of dedicated memory. The reviewed WhisperSubs worker configuration kept `WHISPER_IDLE_MINUTES` at `0`. The installed adapter supports loading on demand and releasing the model after idle time. Two existing adapter tests passed in a network-disabled container.
