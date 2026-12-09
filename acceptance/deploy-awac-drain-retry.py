@@ -76,6 +76,14 @@ TRAINING_RECOVERY_LAUNCHER_PINS = (
     DISPLAY_RELEASE_LAUNCHER_PINS[1],
     "3326CD942547D962F5324E7B1A48EC04FB26C9AFDADC7878113B208C126E1BC0",
 )
+DESKTOP_ACQUISITION_PINS = (
+    TRAINING_RECOVERY_HOST_PINS[1],
+    "29A9C35042ACDCFF4FDE2E05FDBEF346C0594FDF14CD1FC5E5D01E8BEC64E02F",
+)
+DESKTOP_ACQUISITION_LAUNCHER_PINS = (
+    TRAINING_RECOVERY_LAUNCHER_PINS[1],
+    "68205288DD97C1752D0ED2128ABF6B8D7FDB9AB4EA988A806334D6B24BB64372",
+)
 
 
 def digest(data):
@@ -195,6 +203,7 @@ def main():
     release.add_argument("--128k-microbatch-128", action="store_true", dest="microbatch_128")
     release.add_argument("--display-aware-release", action="store_true")
     release.add_argument("--training-recovery", action="store_true")
+    release.add_argument("--desktop-acquisition", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -228,6 +237,10 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = TRAINING_RECOVERY_HOST_PINS, TRAINING_RECOVERY_LAUNCHER_PINS
         pin_count, change = 2, "training-recovery-host"
+    elif args.desktop_acquisition:
+        module = ROOT / "state/production_host_acceptance.py"
+        pins, launcher_pins = DESKTOP_ACQUISITION_PINS, DESKTOP_ACQUISITION_LAUNCHER_PINS
+        pin_count, change = 2, "desktop-acquisition"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
         pin_count, change = 2, "runtime-drain-retry"

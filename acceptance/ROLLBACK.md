@@ -99,3 +99,7 @@ Use `--display-aware-release --preview-rollback` to check the reverse projection
 ## AWAC Training topology recovery
 
 Use `--training-recovery --preview-rollback` with the same deployment helper and candidate directory to verify the original source and launcher hashes. `--training-recovery --rollback` restores both recovery modules and the launcher from ready Normal through drained Maintenance. The backup suffix is `.before-training-recovery-host`. Reverse this change before the display-aware release patch, then reload the pinned 27B at 128K and verify the HEVC drain.
+
+## AWAC desktop-aware acquisition
+
+Use `--desktop-acquisition --preview-rollback` to verify the reverse source and launcher hashes. Run `--desktop-acquisition --rollback` from the elevated session and ready Normal to restore strict acquisition through drained Maintenance. The backup suffix is `.before-desktop-acquisition`. Roll back this change before the Training recovery patch. Reload the pinned 27B at 128K and verify both HEVC drain markers afterward.
