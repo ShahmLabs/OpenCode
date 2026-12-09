@@ -20,6 +20,7 @@ SMALL = "qwen3.5:4b-q4_K_M"
 DIGEST = "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"
 MTP_LAUNCHER_PIN = "6aaea11656a40240b9e03d2623fff41517f9817167e264d2f9a2520772e064e1"
 ACQUISITION_RECOVERY_LAUNCHER_PIN = "eda24458cd662c557430bd8c11b5006054083eb9db67838568fa55441d3548de"
+DEVICE_PROBE_RETRY_LAUNCHER_PIN = "a57e3161ee63416de7caaa9e950b73d536e58877798a505c651efd014568575e"
 HEVC_STATE = Path("D:/Docker/Automation/Media-HEVC-Worker")
 LOCAL = build_opener(ProxyHandler({}))
 CASES = run_path(str(Path(__file__).with_name("compare-packed-adapter.py")))
@@ -39,7 +40,7 @@ def launcher_digest():
 
 
 def inventory():
-    if launcher_digest() not in (MTP_LAUNCHER_PIN, ACQUISITION_RECOVERY_LAUNCHER_PIN):
+    if launcher_digest() not in (MTP_LAUNCHER_PIN, ACQUISITION_RECOVERY_LAUNCHER_PIN, DEVICE_PROBE_RETRY_LAUNCHER_PIN):
         raise RuntimeError("The reviewed 128K MTP baseline is not installed.")
     if not all((HEVC_STATE / name).is_file() for name in
                ("coordinator-stop.request", "maintenance-drain.request.json")):

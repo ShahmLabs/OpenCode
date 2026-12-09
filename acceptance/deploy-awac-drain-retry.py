@@ -227,6 +227,7 @@ def main():
     release.add_argument("--mtp-128k", action="store_true")
     release.add_argument("--native-gpu-pid", action="store_true")
     release.add_argument("--unapplied-acquisition", action="store_true")
+    release.add_argument("--rtx-device-probe-retry", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -267,6 +268,13 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = DESKTOP_ACQUISITION_PINS, DESKTOP_ACQUISITION_LAUNCHER_PINS
         pin_count, change = 2, "desktop-acquisition"
+    elif args.rtx_device_probe_retry:
+        module = ROOT / "state/native-residency/code/native_runner.py"
+        pins = ("6B0A18CC79B29EB3578E508A3A566594FC6B7E67E186240A9EADD560A5B34988",
+                "637FE505BE33B92ED3BEE09D7562280135E34B502C76BBD2F1D03FB506E0AE26")
+        launcher_pins = ("EDA24458CD662C557430BD8C11B5006054083EB9DB67838568FA55441D3548DE",
+                         "A57E3161EE63416DE7CAAA9E950B73D536E58877798A505C651EFD014568575E")
+        pin_count, change = 1, "rtx-device-probe-retry"
     elif args.unapplied_acquisition:
         module = ROOT / "state/production_host_acceptance.py"
         pins = (DESKTOP_ACQUISITION_PINS[1],

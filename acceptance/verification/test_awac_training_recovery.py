@@ -5,11 +5,13 @@ from contextlib import closing, contextmanager
 import json
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Event
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
 
 SOURCE = Path(sys.argv.pop(1)).resolve()
@@ -145,6 +147,39 @@ class TrainingRecoveryTest(unittest.TestCase):
             self.assertTrue(abort(coordinator))
             self.assertEqual(status(), {**initial, 'target': None, 'snapshots': {'kuma': False}})
             self.assertEqual(db.execute('SELECT * FROM lease_intent').fetchall(), [])
+
+    def test_rtx_fallback_retries_only_a_device_probe_timeout(self):
+        source = SOURCE / 'native-residency/code/native_runner.py'
+        runner = next(node for node in ast.parse(source.read_bytes()).body
+                      if isinstance(node, ast.ClassDef) and node.name == 'NativeRunner')
+        methods = [node for node in runner.body if isinstance(node, ast.FunctionDef)
+                   and node.name == '_discover_device']
+        self.assertEqual(len(methods), 1, 'RTX fallback device discovery has no bounded retry')
+        run = Mock()
+        select = Mock(return_value='CUDA0')
+        scope = {'subprocess': SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+                 'select_native_device': select}
+        exec(compile(ast.Module(body=methods, type_ignores=[]), '<native device probe>', 'exec'), scope)
+        probe = scope['_discover_device']
+        instance = SimpleNamespace(executable=Path('runtime/llama-server.exe'))
+        timeout = subprocess.TimeoutExpired(['llama-server.exe', '--list-devices'], 15)
+        ready = SimpleNamespace(stdout='CUDA listing', stderr='')
+        run.side_effect = [timeout, ready]
+        self.assertEqual(probe(instance, 'rtx-4b', {}), 'CUDA0')
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[0], run.call_args_list[1])
+        select.assert_called_once_with('rtx-4b', 'CUDA listing\n')
+        for backend, failure, expected_calls in (
+                ('rtx-4b', timeout, 2),
+                ('intel-4b', timeout, 1),
+                ('rtx-27b', timeout, 1),
+                ('rtx-4b', subprocess.CalledProcessError(1, ['llama-server.exe']), 1)):
+            with self.subTest(backend=backend, failure=type(failure)):
+                run.reset_mock()
+                run.side_effect = failure
+                with self.assertRaises(type(failure)):
+                    probe(instance, backend, {})
+                self.assertEqual(run.call_count, expected_calls)
 
     def test_training_readback_requires_both_gateways_to_remain_drained(self):
         # Evaluate the actual callback without importing the Windows controller.
