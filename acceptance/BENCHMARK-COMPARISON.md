@@ -605,6 +605,8 @@ The same cap then passed on the physical 64K fallback at epoch 410. The initial 
 
 The isolated comparison used `-Context 65536 -RunnerContext 131072 -Automatic -Records 2750 -Modes control,capped -SummaryCap 1024`. The physical 64K validation omitted `-RunnerContext` and selected `-Modes capped`. Evidence is in `EXECUTION-TRACES/compaction-long-64k-20261209-214349` and `EXECUTION-TRACES/compaction-long-64k-20261209-214901`.
 
+The launcher now enables that summary budget only for the verified 64K profile. A private replay loaded the same directory plugin that the launcher registers, using a 64K OpenCode window on the stable 128K runner. It retained 5/5 fields in the summary and 5/5 on reply. The compaction interval was 9.89 seconds. A config-generation check verified that switching back to 128K removes the 64K plugin, and the live 128K configuration hash stayed identical after launcher synchronization. This repair covers the reproduced near-limit recall case. The tested installation still refreshes context through the launcher. Evidence is in `EXECUTION-TRACES/compaction-long-64k-20261209-215915`.
+
 #### Production stability replay after the 64K round trip
 
 The pinned 128K baseline returned to Normal at epoch 414 with the same 27B checkpoint, the Intel 4B, both HEVC drain requests and zero active HEVC tickets. The live gate required the exact post-PID-fix launcher. The two inventories matched at the start and finish, and the 4B replied before and after the long-context workload.

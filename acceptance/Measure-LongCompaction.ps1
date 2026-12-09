@@ -4,7 +4,7 @@ param(
     [ValidateSet(65536, 131072)] [int] $Context = 131072,
     [ValidateSet(65536, 131072)] [int] $RunnerContext = $Context,
     [ValidateRange(2000, 5700)] [int] $Records = 2600,
-    [ValidateSet('control', 'brief', 'capped', 'background')] [string[]] $Modes = @('control', 'brief', 'capped'),
+    [ValidateSet('control', 'brief', 'capped', 'policy', 'background')] [string[]] $Modes = @('control', 'brief', 'capped'),
     [ValidateRange(128, 4096)] [int] $SummaryCap = 480,
     [ValidateRange(0, 5500)] [int] $FirstTurnRecords = 0,
     [ValidateRange(0, 60)] [int] $InterTurnSeconds = 40,
@@ -14,6 +14,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($RunnerContext -lt $Context) {
     throw 'The configured OpenCode window must fit the resident runner.'
+}
+if ($Modes -contains 'policy' -and $Context -ne 65536) {
+    throw 'The production compaction policy applies only to 64K profiles.'
 }
 if ($Modes -contains 'background' -and (!$Automatic -or !$FirstTurnRecords)) {
     throw 'Background trials require automatic compaction and a staged conversation.'
@@ -110,6 +113,9 @@ foreach ($mode in $Modes) {
     $workspace = Join-Path $trial 'workspace'
     New-Item -ItemType Directory -Path $config, $workspace | Out-Null
     $profile.compaction.background = $mode -eq 'background'
+    $profile.plugins = @(if ($mode -eq 'policy') {
+        ([uri](Resolve-Path -LiteralPath "$PSScriptRoot/../plugins/compaction-64k").Path).AbsoluteUri
+    })
     ConvertTo-Json -InputObject $profile -Depth 8 | Set-Content "$config/opencode.json"
     if ($mode -eq 'brief') {
         New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
