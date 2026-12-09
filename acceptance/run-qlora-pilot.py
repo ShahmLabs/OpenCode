@@ -1,0 +1,133 @@
+"""Run the local, adapter-only Qwen3.8 pilot against synthetic data."""
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import time
+
+
+def read_examples(path):
+    splits = {"train": [], "validation": []}
+    prompts = set()
+    for line in path.read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        prompt = row["prompt"].strip()
+        if not prompt or not row["answer"].strip() or prompt in prompts:
+            raise ValueError("Every example needs a unique prompt and a nonempty answer.")
+        prompts.add(prompt)
+        splits[row["split"]].append(row)
+    train_families, validation_families = (
+        {row["family"] for row in rows} for rows in splits.values()
+    )
+    if not train_families or not validation_families or train_families & validation_families:
+        raise ValueError("Training and validation must use disjoint, nonempty task families.")
+    return splits
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("checkpoint", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--steps", type=int, default=20)
+    parser.add_argument("--validate-data", action="store_true")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parent
+    settings = json.loads((root / "pilot-qlora.json").read_text(encoding="utf-8"))
+    config = settings["training"]
+    if not 1 <= args.steps <= config["steps"]:
+        parser.error("Pilot steps must be between 1 and the configured maximum.")
+    splits = read_examples(root / "pilot-sft-data.jsonl")
+    print({name: len(rows) for name, rows in splits.items()}, flush=True)
+    if args.validate_data:
+        return
+
+    checkpoint = args.checkpoint.resolve(strict=True)
+    if (checkpoint / "model.safetensors").stat().st_size != settings["checkpoint"]["safetensorsBytes"]:
+        raise ValueError("Checkpoint size differs from the pinned artifact.")
+    args.output.mkdir(parents=True, exist_ok=False)
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+    from unsloth import FastModel
+    from datasets import Dataset
+    import resource
+    import torch
+    from transformers import DataCollatorForSeq2Seq
+    from trl import SFTConfig, SFTTrainer
+
+    free, total = torch.cuda.mem_get_info()
+    print(f"{torch.cuda.get_device_name()} VRAM free {free / 2**30:.2f}/{total / 2**30:.2f} GiB", flush=True)
+    if free < 20 * 2**30 or not torch.cuda.is_bf16_supported():
+        raise RuntimeError("This pilot needs at least 20 GiB of free CUDA memory and BF16 support.")
+    started = time.monotonic()
+    torch.cuda.reset_peak_memory_stats()
+    model, processing = FastModel.from_pretrained(
+        model_name=str(checkpoint), max_seq_length=config["sequenceLength"],
+        load_in_4bit=True, full_finetuning=False, offload_embedding=config["offloadEmbedding"],
+        trust_remote_code=False, local_files_only=True,
+    )
+    tokenizer = getattr(processing, "tokenizer", processing)
+    model = FastModel.get_peft_model(
+        model, finetune_vision_layers=False, finetune_language_layers=True,
+        finetune_attention_modules=True, finetune_mlp_modules=True,
+        r=config["rank"], lora_alpha=config["loraAlpha"], lora_dropout=0, bias="none",
+        use_gradient_checkpointing=config["gradientCheckpointing"], random_state=config["seed"],
+    )
+
+    def tokenize(row):
+        prompt = tokenizer.apply_chat_template(
+            [{"role": "user", "content": row["prompt"]}], tokenize=False,
+            add_generation_prompt=True, enable_thinking=False,
+        )
+        prefix = tokenizer(prompt, add_special_tokens=False).input_ids
+        answer = tokenizer(row["answer"].strip(), add_special_tokens=False).input_ids
+        completion = answer + [tokenizer.eos_token_id]
+        if not prefix or not answer or len(prefix) + len(completion) > config["sequenceLength"]:
+            raise ValueError("A pilot example exceeds the configured context or has no training tokens.")
+        return {"input_ids": prefix + completion, "labels": [-100] * len(prefix) + completion}
+
+    train, validation = (
+        Dataset.from_list([tokenize(row) for row in rows]) for rows in splits.values()
+    )
+    trainer = SFTTrainer(
+        model=model, processing_class=tokenizer, train_dataset=train, eval_dataset=validation,
+        data_collator=DataCollatorForSeq2Seq(tokenizer, label_pad_token_id=-100),
+        args=SFTConfig(
+            output_dir=str(args.output), dataset_kwargs={"skip_prepare_dataset": True},
+            max_length=config["sequenceLength"], max_steps=args.steps,
+            per_device_train_batch_size=config["microbatchSize"], per_device_eval_batch_size=1,
+            gradient_accumulation_steps=config["gradientAccumulationSteps"],
+            learning_rate=config["learningRate"], optim=config["optimizer"],
+            seed=config["seed"], logging_steps=1, report_to="none", bf16=True,
+            save_strategy="no", prediction_loss_only=True, push_to_hub=False,
+            dataloader_num_workers=0,
+        ),
+    )
+    batch = next(iter(trainer.get_train_dataloader()))
+    labels = batch["labels"]
+    if not (labels == -100).any() or not (labels != -100).any():
+        raise ValueError("The trainer batch lost its completion-only label mask.")
+    before = trainer.evaluate()["eval_loss"]
+    result = trainer.train()
+    after = trainer.evaluate()["eval_loss"]
+    if not all(math.isfinite(value) for value in (before, result.training_loss, after)):
+        raise RuntimeError("Pilot returned a nonfinite training or evaluation loss.")
+    trainer.save_model(str(args.output / "adapter"))
+    metrics = {
+        "checkpoint": settings["checkpoint"], "steps": result.global_step,
+        "held_out_examples": len(validation), "before_loss": before, "after_loss": after,
+        "training_loss": result.training_loss, "elapsed_seconds": time.monotonic() - started,
+        "peak_process_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
+        "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(),
+        "peak_cuda_reserved_bytes": torch.cuda.max_memory_reserved(),
+    }
+    (args.output / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(metrics), flush=True)
+
+
+if __name__ == "__main__":
+    main()
