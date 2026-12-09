@@ -63,7 +63,8 @@ def evaluate_tool_cases(request, fixtures):
     return results
 
 
-def run_case(args, label):
+def run_case(args, model, *, mtp=False):
+    label = f"{model}-mtp" if mtp else model
     source = Path(__file__).resolve().parent.parent / "held-out"
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
@@ -85,10 +86,12 @@ def run_case(args, label):
         "--offline", "--no-webui", "--jinja", "--no-context-shift",
         "--device", "CUDA0", "-ngl", "999", "-np", "1", "-c", str(args.context),
         "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-        "--cache-ram", "256", "-b", "512", "-ub", "128", "--spec-type", "none",
+        "--cache-ram", "256", "-b", "512", "-ub", "128", "--spec-type", "draft-mtp" if mtp else "none",
         "--reasoning", "off",
     ]
-    if label == "adapter":
+    if mtp:
+        command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling"))
+    if model == "adapter":
         command.extend(("--lora", str(args.adapter)))
     runner = None
     try:
@@ -110,9 +113,9 @@ def run_case(args, label):
 
             adapters = request("lora-adapters")
             (args.output / f"{label}-adapters.json").write_text(json.dumps(adapters, indent=2), encoding="utf-8")
-            if label == "base" and adapters:
+            if model == "base" and adapters:
                 raise RuntimeError("The base run unexpectedly loaded an adapter.")
-            if label == "adapter" and (
+            if model == "adapter" and (
                 len(adapters) != 1 or adapters[0]["scale"] != 1
                 or Path(adapters[0]["path"]).resolve() != args.adapter.resolve()
             ):
@@ -120,6 +123,9 @@ def run_case(args, label):
             props = request("props")
             if props["default_generation_settings"]["n_ctx"] != args.context:
                 raise RuntimeError("The runner reported a different context size.")
+            with (args.output / f"{label}-runner.log").open(encoding="utf-8", errors="replace") as startup_log:
+                if any("adding speculative implementation 'draft-mtp'" in line for line in startup_log) != mtp:
+                    raise RuntimeError("The runner did not confirm the requested MTP mode.")
             gpu = subprocess.run(
                 ["nvidia-smi", "--query-gpu=memory.used,memory.free", "--format=csv,noheader,nounits"],
                 capture_output=True, text=True, check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -148,7 +154,7 @@ def run_case(args, label):
                 block = re.fullmatch(r"\s*```(?:javascript|js|mjs)?\s*\n(.*?)\n```\s*", body, re.S)
                 target.with_suffix(".mjs").write_text(block.group(1) if block else body, encoding="utf-8")
                 record.append({
-                    "task": name, "model": label, "wall_seconds": elapsed,
+                    "task": name, "model": model, "mtp": mtp, "wall_seconds": elapsed,
                     "timings": reply.get("timings"), "usage": reply.get("usage"),
                 })
                 print(f"{label} {name} generated", flush=True)
@@ -174,10 +180,14 @@ def main():
         parser.add_argument(name, type=Path)
     parser.add_argument("--context", type=int, choices=(4096, 65536, 131072), default=131072)
     parser.add_argument("--tool-fixtures", type=Path)
+    parser.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     records = run_case(args, "base") + run_case(args, "adapter")
     (args.output / "comparison.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
+    if args.compare_mtp:
+        mtp_records = run_case(args, "base", mtp=True) + run_case(args, "adapter", mtp=True)
+        (args.output / "comparison-mtp.json").write_text(json.dumps(mtp_records, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
