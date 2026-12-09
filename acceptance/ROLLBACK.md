@@ -103,3 +103,9 @@ Use `--training-recovery --preview-rollback` with the same deployment helper and
 ## AWAC desktop-aware acquisition
 
 Use `--desktop-acquisition --preview-rollback` to verify the reverse source and launcher hashes. Run `--desktop-acquisition --rollback` from the elevated session and ready Normal to restore strict acquisition through drained Maintenance. The backup suffix is `.before-desktop-acquisition`. Roll back this change before the Training recovery patch. Reload the pinned 27B at 128K and verify both HEVC drain markers afterward.
+
+## AWAC 128K MTP serving profile
+
+Pass `--mtp-128k --preview-rollback` to [the deployment helper](deploy-awac-drain-retry.py) with the AWAC candidate directory. The verified reverse projection restores the three original modules and launcher hash `68205288DD97C1752D0ED2128ABF6B8D7FDB9AB4EA988A806334D6B24BB64372`. Pass `--mtp-128k --rollback` from elevated, ready Normal to restore those files through drained Maintenance, then reload 128K and verify the RTX 27B, Intel 4B, both HEVC drain markers and OpenCode's reported limit.
+
+The MTP cache has its own directory under AWAC's protected native-residency state. The previous profile uses `cuda-cache-27b`. The pilot's first cold-cache attempt is preserved in `cuda-cache-27b-mtp-cold-attempt`.

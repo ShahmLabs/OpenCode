@@ -544,3 +544,22 @@ The copy saved **31.37 seconds** on the first request in this pair. The seeded r
 The only coding failure remained the rollup assertion seen in the earlier F16 MTP reference. The cold image, warmed text, and near-limit numbers apply to this isolated CPU-projector profile with reasoning disabled. The run does not include the independently resident 4B and serving workloads. It establishes the quality and latency gates for a combined-load pilot, with the 1 GiB dedicated VRAM floor still to be measured in that configuration. Evidence is under `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-231748/seeded-cache`, including `scores-mtp.json` and `profile-resources.csv`.
 
 On the final seeded-cache run, AWAC released the Training lease at 23:21 local time with three consecutive WDDM samples at 26%, 25%, and 24% GPU utilization and 1,259 MiB dedicated allocation. This exercised the nonzero display allowance in production. AWAC then restored ready Normal and the original 128K profile. The local Training receipt was gone and both HEVC drain markers remained present. The release policy is recorded in commit **80a3683**.
+
+### Live 128K serving with the Intel 4B
+
+The seeded-cache candidate served the 27B at 131,072 tokens on CUDA0 alongside the 16K 4B on Intel Vulkan. The first launch rejected the CPU selector spelling and the corrected cold-cache launch exceeded the authenticated read deadline. The reviewed selector is `none`. The next start used a separate protected cache seeded with 43 hash-verified files and completed. The 64K profile keeps MTP disabled. The AWAC, gateway and OpenCode context values agreed.
+
+| Measure | Live result |
+| --- | ---: |
+| Short coding decode / independent checks | 105.63 TPS / 3 of 3 |
+| Long input / decode | 120,289 tokens / 54.87 TPS |
+| Near-limit recall / wall time | 3 of 3 / 172.24 s |
+| First / repeated image wall time | 2.39 / 0.19 s |
+| Image checks / Intel 4B chat | 2 of 2 / OK |
+| Minimum free dedicated RTX VRAM | 1,947 MiB |
+| Minimum available Windows RAM | 4,984 MiB |
+| Peak Windows commit | 62,396 MiB |
+
+The benchmark used `/api/chat` with thinking disabled per request. The server kept its normal thinking default. The two models had the same inventory before and after the trial. HEVC remained drained and both markers were present. The candidate passed the 40 TPS decode and 1 GiB free dedicated VRAM gates under the observed combined load. The near-limit turn still spent 171.66 seconds in prefill. The test used the original checkpoint with no adapter.
+
+Run [the combined serving verifier](verification/verify-awac-combined-serving.py) against the pinned AWAC launcher with a fresh output directory. Live evidence is at `D:/AI/OpenCode-FineTuning/combined-serving-20261209-235114`, including `results.json`, both one-second resource traces, and the offline `job-queue-score.tap`. [Rollback](ROLLBACK.md#awac-128k-mtp-serving-profile)
