@@ -1,5 +1,11 @@
 # 15 Matt Pocock Skills
 
+## Post-reboot 128K retry
+
+**PARTIAL.** The agent requested clarification through ACP, added a glossary, a specification and three architecture decisions, and implemented task, inventory and metrics routes. It timed out at 255.38 seconds with no provider errors. Six of seven workspace tests passed. The original two-argument reservation call failed because the new implementation required an identifier.
+
+The fixed-route replay was unauthenticated and received HTTP 401. A separate authenticated replay through the routes the candidate actually supplied verified task creation, blank-title rejection, completion and persistence across a server-process restart. Two identical reservations spent stock once, and an oversized reservation left stock unchanged. A negative stock addition reduced the balance from six to four. CPU, memory and process status were available from the metrics route. The storage field contained the platform name alone. Physical RAM stayed above 3,610 MiB in the sampled trace. Evidence is in `EXECUTION-TRACES/test15-20261209-014454`.
+
 **PARTIAL.** The fresh ACP session loaded multiple workflows and produced a glossary, specification and implementation. It timed out without eliciting scripted clarification. An offline run on a writable disposable copy passed task creation, inventory reservation and an identical retry check. The test run finished with six passing and three failing entries. A new test imported an unavailable `@stdlib/assert` package, the replacement server removed the `createServer` export used by the original test, and the bundled runner reported a failed persistence check.
 
 | Workflow | Observed result |
