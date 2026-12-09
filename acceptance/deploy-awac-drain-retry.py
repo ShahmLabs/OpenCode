@@ -195,12 +195,12 @@ def deploy_to_held_training(prior, projected, change):
 
 MTP_128K_LAUNCHER_PINS = (
     "68205288DD97C1752D0ED2128ABF6B8D7FDB9AB4EA988A806334D6B24BB64372",
-    "A1617186EFC7C7B848EE5EFE4ACD7E8DF1A0FD3D2E1A5397670327DA54D4E0AF",
+    "E4E55FD0C14244ADEFACF0B7388120C98F9CF959ECB9739728872EB60B39B3FF",
 )
 MTP_128K_MODULE_PINS = {
     "runner_profile.py": (
         "4D4E20B3B0709D4A330DAE9BD348DC31FA2D616670D87899C44A7CC9284FCE3F",
-        "669F43E79BFE7FE028D4206AE69CBD8F43F2F054C10E5FE61A741519E33FE2A1",
+        "0D7343473D3180EF75F2F8CA9E5B694CDD7DEEF4BAA49329CE0A166EA5F47061",
     ),
     "residency_runtime.py": (
         "A157DA52339C58F2A6E7FCD6A9AA8C5E97795DD9DE0C9034145167637B888CDD",
@@ -236,6 +236,9 @@ def main():
 
     earlier = 1 if args.rollback or args.preview_rollback else 0
     later = 1 - earlier
+    repair_projector = args.mtp_128k and earlier == 0 and digest(LAUNCHER.read_bytes()) == (
+        "A1617186EFC7C7B848EE5EFE4ACD7E8DF1A0FD3D2E1A5397670327DA54D4E0AF"
+    )
     if args.renewal_diagnostics:
         module, pins, launcher_pins = ROOT / "renewal.py", RENEWAL_PINS, RENEWAL_LAUNCHER_PINS
         pin_count, change = 1, "renewal-diagnostics"
@@ -262,6 +265,13 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = DESKTOP_ACQUISITION_PINS, DESKTOP_ACQUISITION_LAUNCHER_PINS
         pin_count, change = 2, "desktop-acquisition"
+    elif repair_projector:
+        module = ROOT / "state/native-residency/code/runner_profile.py"
+        pins = ("669F43E79BFE7FE028D4206AE69CBD8F43F2F054C10E5FE61A741519E33FE2A1",
+                MTP_128K_MODULE_PINS[module.name][1])
+        launcher_pins = ("A1617186EFC7C7B848EE5EFE4ACD7E8DF1A0FD3D2E1A5397670327DA54D4E0AF",
+                         MTP_128K_LAUNCHER_PINS[1])
+        pin_count, change = 1, "mtp-projector-selector"
     elif args.mtp_128k:
         module = ROOT / "state/native-residency/code/runner_profile.py"
         pins, launcher_pins = MTP_128K_MODULE_PINS[module.name], MTP_128K_LAUNCHER_PINS
@@ -274,7 +284,7 @@ def main():
         raise RuntimeError(f"The installed {module.name} differs from the reviewed source.")
     updated = (project_drain_retry(original, earlier == 1) if module == MODULE
                else project_patch(original, earlier == 1, module.name,
-                                  f"{change}-{module.stem}" if args.mtp_128k else change))
+                                  f"{change}-{module.stem}" if args.mtp_128k and not repair_projector else change))
     sources = [(module, updated, pins[earlier], pins[later], pin_count)]
     if args.training_recovery:
         state_source = MODULE.read_bytes()
@@ -283,7 +293,7 @@ def main():
             raise RuntimeError(f"The installed {MODULE.name} differs from the reviewed source.")
         state_updated = project_patch(state_source, earlier == 1, MODULE.name, "training-recovery-state")
         sources.append((MODULE, state_updated, state_pins[earlier], state_pins[later], 2))
-    if args.mtp_128k:
+    if args.mtp_128k and not repair_projector:
         for name, module_pins in MTP_128K_MODULE_PINS.items():
             if name == module.name:
                 continue
