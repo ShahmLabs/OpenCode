@@ -563,3 +563,16 @@ The seeded-cache candidate served the 27B at 131,072 tokens on CUDA0 alongside t
 The benchmark used `/api/chat` with thinking disabled per request. The server kept its normal thinking default. The two models had the same inventory before and after the trial. HEVC remained drained and both markers were present. The candidate passed the 40 TPS decode and 1 GiB free dedicated VRAM gates under the observed combined load. The near-limit turn still spent 171.66 seconds in prefill. The test used the original checkpoint with no adapter.
 
 Run [the combined serving verifier](verification/verify-awac-combined-serving.py) against the pinned AWAC launcher with a fresh output directory. Live evidence is at `D:/AI/OpenCode-FineTuning/combined-serving-20261209-235114`, including `results.json`, both one-second resource traces, and the offline `job-queue-score.tap`. [Rollback](ROLLBACK.md#awac-128k-mtp-serving-profile)
+
+#### Automatic compaction on the live MTP runner
+
+`Measure-LongCompaction.ps1 -Automatic -Records 5500 -Modes control` replayed the existing uncapped foreground benchmark in a fresh private OpenCode session against the live 128K MTP runner. The initial request processed 117,135 input tokens. Automatic compaction reused 117,131 cached tokens and generated a 645-token summary.
+
+| Measure | Earlier non-MTP control runs | Live MTP control |
+| --- | ---: | ---: |
+| Compaction interval | 23.47–27.05 s | 14.25 s |
+| First follow-up token after submission | 24.16–27.79 s | 14.81 s |
+| Follow-up completion | 26.55–30.38 s | 15.91 s |
+| Exact facts in summary and reply | 5/5 and 5/5 | 5/5 and 5/5 |
+
+The measured compaction interval was 39–47% shorter than the two prior control runs. This is a sequential comparison against earlier measurements, with one live MTP sample. The benchmark used a foreground compaction configuration and measured the follow-up after cache reuse. The timings apply to that scenario. Trial output is in `EXECUTION-TRACES/compaction-long-128k-20261209-210859`.
