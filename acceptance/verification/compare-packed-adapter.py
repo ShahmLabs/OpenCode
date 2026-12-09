@@ -127,15 +127,20 @@ def run_case(args, model, *, mtp=False):
         with urlopen(api, timeout=timeout) as reply:
             return json.load(reply)
 
+    production_context = args.compare_mtp and args.context == 131072
+    kv_type = "q4_0" if production_context else "q8_0"
+    microbatch = 64 if production_context else 128
     command = [
         str(args.runner), "--model", str(args.base), "--api-key-file", str(key_file),
         "--host", "127.0.0.1", "--port", str(port), "--alias", "adapter-evaluation",
         "--offline", "--no-webui", "--jinja", "--no-context-shift",
         "--device", "CUDA0", "-ngl", "999", "-np", "1", "-c", str(args.context),
-        "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
-        "--cache-ram", "256", "-b", "512", "-ub", "128", "--spec-type", "draft-mtp" if mtp else "none",
+        "--flash-attn", "on", "--cache-type-k", kv_type, "--cache-type-v", kv_type,
+        "--cache-ram", "256", "-b", "512", "-ub", str(microbatch), "--spec-type", "draft-mtp" if mtp else "none",
         "--reasoning", "off",
     ]
+    if production_context:
+        command.extend(("--ctx-checkpoints", "8"))
     if mtp:
         command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling"))
     if model == "adapter":
@@ -179,8 +184,11 @@ def run_case(args, model, *, mtp=False):
             )
             used, free = (int(value) for value in gpu.stdout.strip().split(","))
             (args.output / f"{label}-ready.json").write_text(json.dumps({
-                "context": args.context, "device_used_mib": used, "device_free_mib": free,
+                "context": args.context, "kv_type": kv_type, "microbatch": microbatch,
+                "device_used_mib": used, "device_free_mib": free,
             }, indent=2), encoding="utf-8")
+            if production_context and free < 1024:
+                raise RuntimeError(f"The benchmark runner left {free} MiB free. At least 1024 MiB is required.")
             record = []
             for name in ("rollup", "job-queue", "time-windows"):
                 prompt = (source / f"{name}-prompt.md").read_text(encoding="utf-8")
@@ -211,7 +219,7 @@ def run_case(args, model, *, mtp=False):
                 (args.output / f"{label}-tool-use.json").write_text(
                     json.dumps(tool_results, indent=2), encoding="utf-8",
                 )
-            if args.compare_mtp and args.context == 131072:
+            if production_context:
                 long_result = evaluate_long_context(request)
                 (args.output / f"{label}-long-context.json").write_text(
                     json.dumps(long_result, indent=2), encoding="utf-8",

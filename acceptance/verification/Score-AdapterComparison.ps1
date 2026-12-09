@@ -40,11 +40,18 @@ $summary = foreach ($arm in 'comparison', 'comparison-mtp') {
             $cases = @(Get-Content -LiteralPath $toolPath -Raw | ConvertFrom-Json)
             @{ Passed = @($cases | Where-Object passed).Count; Total = $cases.Count }
         }
+        $recallPath = Join-Path $evidence "$label-long-context.json"
+        $recall = if (Test-Path -LiteralPath $recallPath -PathType Leaf) {
+            $result = Get-Content -LiteralPath $recallPath -Raw | ConvertFrom-Json
+            @{ Passed = $result.input_verified -eq $true -and $result.passed -eq $true
+                InputVerified = $result.input_verified -eq $true; InputTokens = $result.reply.usage.prompt_tokens
+                DecodeTps = $result.reply.timings.predicted_per_second; WallSeconds = $result.wall_seconds }
+        }
         [pscustomobject]@{ Model = $label; CodingPassed = ($checks.Passed | Measure-Object -Sum).Sum
             CodingTotal = ($checks.Expected | Measure-Object -Sum).Sum
             WarmDecodeMeanTps = ($warm.DecodeTps | Measure-Object -Average).Average
             AllWarmChecksAt40Tps = @($warm | Where-Object DecodeTps -lt 40).Count -eq 0
-            ToolUse = $tool; CodingChecks = $checks }
+            ToolUse = $tool; LongContextRecall = $recall; CodingChecks = $checks }
     }
 }
 $summary | ConvertTo-Json -Depth 6
