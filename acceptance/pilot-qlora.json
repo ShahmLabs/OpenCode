@@ -9,6 +9,14 @@
     "license": "Apache-2.0",
     "purpose": "Public Qwen3.8 hardware control"
   },
+  "packedCheckpoint": {
+    "file": "D:/Docker/Maintenance/Ollama-Hybrid-01/benchmark-models/DavidAU-TBrill-ColdFusion-IQ4_XS-c5d70cf08a2b/Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ4_XS.gguf",
+    "bytes": 15534067200,
+    "sha256": "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b",
+    "modelType": "qwen35",
+    "quantization": "IQ4_XS",
+    "purpose": "Exact deployed GGUF as the frozen LoRA base"
+  },
   "training": {
     "steps": 20,
     "sequenceLength": 128,

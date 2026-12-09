@@ -3,6 +3,8 @@ param(
     [Parameter(ParameterSetName = 'Train')]
     [ValidateRange(1, 20)]
     [int] $Steps = 1,
+    [Parameter(ParameterSetName = 'Train')]
+    [switch] $Packed,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -67,10 +69,18 @@ try {
     }
     $root = (Resolve-Path -LiteralPath $PilotRoot).ProviderPath
     $config = Get-Content -LiteralPath "$root/pilot/pilot-qlora.json" -Raw | ConvertFrom-Json
-    $checkpoint = Get-Item -LiteralPath "$root/checkpoint-qwen38-nf4/model.safetensors"
-    if ($checkpoint.Length -ne $config.checkpoint.safetensorsBytes -or
-        (Get-FileHash -LiteralPath $checkpoint.FullName).Hash -ne $config.checkpoint.safetensorsSha256) {
-        throw 'The pinned public checkpoint failed verification.'
+    if ($Packed) {
+        $checkpoint = Get-Item -LiteralPath $config.packedCheckpoint.file
+        $expectedBytes = $config.packedCheckpoint.bytes
+        $expectedHash = $config.packedCheckpoint.sha256
+    } else {
+        $checkpoint = Get-Item -LiteralPath "$root/checkpoint-qwen38-nf4/model.safetensors"
+        $expectedBytes = $config.checkpoint.safetensorsBytes
+        $expectedHash = $config.checkpoint.safetensorsSha256
+    }
+    if ($checkpoint.Length -ne $expectedBytes -or
+        (Get-FileHash -LiteralPath $checkpoint.FullName).Hash -ne $expectedHash) {
+        throw 'The pinned checkpoint failed verification.'
     }
     $linuxRoot = & wsl.exe -d kali-linux --exec wslpath -a $root.Replace('\', '/')
     if ($LASTEXITCODE -or !$linuxRoot) { throw 'Failed to resolve the WSL pilot path.' }
@@ -78,7 +88,18 @@ try {
     if ($status.mode -ne 'normal' -or $status.target -or !$status.ready) {
         throw 'Start the pilot from verified AWAC Normal mode.'
     }
-    $run = 'control-pilot-' + (Get-Date -Format 'yyyyMMdd-HHmmss')
+    $linuxCheckpoint = "$linuxRoot/checkpoint-qwen38-nf4"
+    $pilotKind = 'control'
+    $runtime = 'exec env UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
+    $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
+    if ($Packed) {
+        $pilotKind = 'packed'
+        $packedPath = 'test -d "$HOME/.local/share/opencode-qlora/packed-transformers-5.18.0/transformers" && exec wslpath -a "$1"'
+        $linuxCheckpoint = & wsl.exe -d kali-linux --exec bash -c $packedPath 'packed' $checkpoint.FullName.Replace('\', '/')
+        if ($LASTEXITCODE -or !$linuxCheckpoint) { throw 'Check the WSL GGUF path and Transformers 5.18.0 overlay.' }
+        $training = 'cd "$HOME/.local/share/opencode-qlora" && export PYTHONPATH="$PWD/packed-transformers-5.18.0" && ' + $runtime
+    }
+    $run = "$pilotKind-pilot-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
     $log = Join-Path $root "$run.log"
     $lease = $null
     try {
@@ -89,9 +110,9 @@ try {
         $lease | Export-Clixml -LiteralPath $leaseFile
         $status = Invoke-Awac 'status'
         if ($status.mode -ne 'training' -or !$status.ready) { throw 'Training mode is unverified.' }
-        $training = 'cd "$HOME/.local/share/opencode-qlora" && exec env UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
         $arguments = @('-d', 'kali-linux', '--exec', 'bash', '-c', $training, 'pilot',
-            "$linuxRoot/pilot/run-qlora-pilot.py", "$linuxRoot/checkpoint-qwen38-nf4", "$linuxRoot/$run", '--steps', $Steps)
+            "$linuxRoot/pilot/run-qlora-pilot.py", $linuxCheckpoint, "$linuxRoot/$run", '--steps', $Steps)
+        if ($Packed) { $arguments += '--packed' }
         & wsl.exe @arguments 2>&1 | Tee-Object -FilePath $log
         if ($LASTEXITCODE) { throw "Pilot failed. See $log." }
     } finally {

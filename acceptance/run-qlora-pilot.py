@@ -32,10 +32,15 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--steps", type=int, default=20)
     parser.add_argument("--validate-data", action="store_true")
+    parser.add_argument("--packed", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     settings = json.loads((root / "pilot-qlora.json").read_text(encoding="utf-8"))
     config = settings["training"]
+    checkpoint_spec = settings["checkpoint"]
+    if args.packed:
+        checkpoint_spec = settings["packedCheckpoint"]
+        config.update(offloadEmbedding=False, offloadLayers=0)
     if not 1 <= args.steps <= config["steps"]:
         parser.error("Pilot steps must be between 1 and the configured maximum.")
     splits = read_examples(root / "pilot-sft-data.jsonl")
@@ -45,7 +50,9 @@ def main():
     print(json.dumps({"training_config": config, "requested_steps": args.steps}), flush=True)
 
     checkpoint = args.checkpoint.resolve(strict=True)
-    if (checkpoint / "model.safetensors").stat().st_size != settings["checkpoint"]["safetensorsBytes"]:
+    weights = checkpoint if args.packed else checkpoint / "model.safetensors"
+    expected_bytes = checkpoint_spec["bytes" if args.packed else "safetensorsBytes"]
+    if weights.stat().st_size != expected_bytes:
         raise ValueError("Checkpoint size differs from the pinned artifact.")
     args.output.mkdir(parents=True, exist_ok=False)
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -66,12 +73,19 @@ def main():
         raise RuntimeError("This pilot needs at least 20 GiB of free CUDA memory and BF16 support.")
     started = time.monotonic()
     torch.cuda.reset_peak_memory_stats()
+    load_options = {"load_in_4bit": True, "model_name": str(checkpoint)}
+    if args.packed:
+        load_options = {
+            "load_in_4bit": False, "gguf_packed": True,
+            "model_name": str(checkpoint.parent), "gguf_file": checkpoint.name,
+        }
     model, processing = FastModel.from_pretrained(
-        model_name=str(checkpoint), max_seq_length=config["sequenceLength"],
-        load_in_4bit=True, full_finetuning=False, offload_embedding=config["offloadEmbedding"],
+        max_seq_length=config["sequenceLength"], full_finetuning=False,
+        offload_embedding=config["offloadEmbedding"],
         offload_layers=config["offloadLayers"],
         device_map_planner_kwargs={"prefetch_depth": config["offloadPrefetchDepth"]},
         trust_remote_code=False, local_files_only=True,
+        **load_options,
     )
     tokenizer = getattr(processing, "tokenizer", processing)
     model = FastModel.get_peft_model(
@@ -130,7 +144,7 @@ def main():
         raise RuntimeError("Pilot returned a nonfinite training or evaluation loss.")
     trainer.save_model(str(args.output / "adapter"))
     metrics = {
-        "checkpoint": settings["checkpoint"], "training_config": config, "steps": result.global_step,
+        "checkpoint": checkpoint_spec, "training_config": config, "steps": result.global_step,
         "trainable_lora_parameters": sum(count for _, count in trainable),
         "held_out_examples": len(validation), "before_loss": before, "after_loss": after,
         "training_seconds": training_seconds, "training_input_tokens": trainer.state.num_input_tokens_seen,
