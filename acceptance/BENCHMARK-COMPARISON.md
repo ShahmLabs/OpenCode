@@ -588,3 +588,11 @@ Run [the combined serving verifier](verification/verify-awac-combined-serving.py
 | Exact facts in summary and reply | 5/5 and 5/5 | 5/5 and 5/5 |
 
 The measured compaction interval was 39–47% shorter than the two prior control runs. This is a sequential comparison against earlier measurements, with one live MTP sample. The benchmark used a foreground compaction configuration and measured the follow-up after cache reuse. The timings apply to that scenario. Trial output is in `EXECUTION-TRACES/compaction-long-128k-20261209-210859`.
+
+#### 64K fallback and compaction recall
+
+AWAC and Ollama switched to 65,536 tokens while the existing OpenCode service initially reported the previous 131,072-token limit. The regular OpenCode launcher synchronized the profile, and the live catalog then reported both context and input at 65,536. Automatic synchronization in an already-running OpenCode service remains unverified.
+
+`Measure-LongCompaction.ps1 -Context 65536 -Automatic -Records 2750 -Modes control` tested the ordinary 64K runner at epoch 397. The initial request processed 58,291 input tokens. Automatic compaction took 9.51 seconds and the first follow-up token arrived after 10.18 seconds. The compaction call processed 1,102 new and 540 cached input tokens. The summary and follow-up both retained **0/5** required facts from the large earlier message. This run failed recall and does not establish a speed improvement. Evidence is under `EXECUTION-TRACES/compaction-long-64k-20261209-212541`.
+
+The first return to 128K reached authenticated inference, then failed placement verification. Windows returned a GPU row from a different PID whose digits extended the runner's PID. The accepted row had a positive dedicated allocation, and NVIDIA independently reported the correct compute PID. The exact-PID regression replay excludes the unrelated row before placement verification. A subsequent 128K load succeeded.

@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
+    [ValidateSet(65536, 131072)] [int] $Context = 131072,
     [ValidateRange(2000, 5700)] [int] $Records = 2600,
     [ValidateSet('control', 'brief', 'capped', 'background')] [string[]] $Modes = @('control', 'brief', 'capped'),
     [ValidateRange(128, 4096)] [int] $SummaryCap = 480,
@@ -20,7 +21,8 @@ $model = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs'
 $digest = 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b'
 $launcher = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe'
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
-$trace = Join-Path $traces ('compaction-long-128k-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
+$contextLabel = "$($Context / 1024)K"
+$trace = Join-Path $traces ("compaction-long-$($contextLabel.ToLowerInvariant())-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $profile = [ordered]@{
     '$schema' = 'https://opencode.ai/config.json'
     model = "ollama/$model"
@@ -30,7 +32,7 @@ $profile = [ordered]@{
         settings = @{ baseURL = 'http://127.0.0.1:11434/v1' }
         models = @{
             'qwen3.5:4b-q4_K_M' = @{ disabled = $true }
-            $model = @{ limit = @{ context = 131072; input = 131072 } }
+            $model = @{ limit = @{ context = $Context; input = $Context } }
         }
     } }
     permissions = @(@{ action = '*'; resource = '*'; effect = 'deny' })
@@ -50,8 +52,8 @@ if ($Automatic) {
 
 function Get-RunnerEpoch {
     $row = (Invoke-RestMethod 'http://127.0.0.1:11434/api/ps' -NoProxy -TimeoutSec 5).models |
-        Where-Object { $_.name -eq $model -and $_.digest -eq $digest -and $_.device -eq 'CUDA0' -and $_.context_length -eq 131072 }
-    if (-not $row.residency_epoch) { throw 'The pinned CUDA0 128K runner is unavailable.' }
+        Where-Object { $_.name -eq $model -and $_.digest -eq $digest -and $_.device -eq 'CUDA0' -and $_.context_length -eq $Context }
+    if (-not $row.residency_epoch) { throw "The pinned CUDA0 $contextLabel runner is unavailable." }
     $row.residency_epoch
 }
 
@@ -150,7 +152,7 @@ export default {
             if ($null -eq $line) { break }
         }
         if (-not $origin) { throw 'The OpenCode server announced no loopback address.' }
-        $sessionId = (Invoke-SessionApi POST '/api/session' @{ title = 'Synthetic 128K compaction trial' }).id
+        $sessionId = (Invoke-SessionApi POST '/api/session' @{ title = "Synthetic $contextLabel compaction trial" }).id
         if (-not $sessionId) { throw 'Session creation returned no identifier.' }
         $waitPath = "/api/experimental/session/$sessionId/wait"
         $promptPath = "/api/session/$sessionId/prompt"
@@ -174,7 +176,7 @@ export default {
             Invoke-SessionApi POST $waitPath @{} 300 | Out-Null
             $initial = Get-Messages | Where-Object type -eq 'assistant' |
                 Sort-Object { $_.time.created } | Select-Object -First 1
-            $minimumInput = if ($Automatic) { 105000 } else { 30000 }
+            $minimumInput = if (!$Automatic) { 30000 } elseif ($Context -eq 65536) { 52500 } else { 105000 }
             if (-not $initial -or ($initial.tokens.input + $initial.tokens.cache.read) -lt $minimumInput) {
                 throw "The initial model response was unavailable or shorter than $minimumInput input tokens."
             }
@@ -207,7 +209,7 @@ export default {
         $epochCheckError = $null
         try { $epochAfter = Get-RunnerEpoch } catch { $epochCheckError = $_.Exception.Message }
         $row = [ordered]@{
-            mode = $mode; epoch = $epoch; automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
+            mode = $mode; epoch = $epoch; context = $Context; automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
             firstTurnTokens = if ($firstReply) { $firstReply.tokens }; interTurnSeconds = if ($firstReply) { $InterTurnSeconds }
             summaryCap = if ($mode -eq 'capped') { $SummaryCap }
             compactionMs = $compactionMs; compactionReason = $checkpoint.reason; compactionTokens = $checkpoint.tokens

@@ -16,21 +16,25 @@ try {
 
 let context;
 try {
-  const response = await fetch(statusUrl, { signal: AbortSignal.timeout(1500) });
+  const response = await fetch(statusUrl, { redirect: 'error', signal: AbortSignal.timeout(1500) });
   if (response.ok) {
     const { models } = await response.json();
-    context = models?.find(({ name }) => name === modelId)?.context_length;
+    const resident = models.find(({ name, device, digest }) =>
+      name === modelId && device === 'CUDA0' && digest === 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b');
+    if ([65536, 131072].includes(resident?.context_length)) context = resident.context_length;
   }
 } catch {
   // AWAC may be starting or the model may have been unloaded.
 }
 
-if (!Number.isSafeInteger(context) || context <= 0) {
+if (context === undefined) {
   const lastConfig = previous ? JSON.parse(previous) : {};
-  context = lastConfig.providers?.ollama?.models?.[modelId]?.limit?.context ?? 65536;
+  const lastContext = lastConfig.providers?.ollama?.models?.[modelId]?.limit?.context;
+  context = [65536, 131072].includes(lastContext) ? lastContext : 65536;
 }
 
-ollama.models[modelId] = { ...ollama.models[modelId], limit: { context, input: context } };
+const model = ollama.models[modelId] ?? {};
+ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
 const next = `${JSON.stringify(config, null, 2)}\n`;
 if (next !== previous) {
   const temporary = `${destination}.${randomUUID()}.tmp`;
