@@ -6,6 +6,8 @@ The model loaded UB-mode and UB Gates, added a failing reservation test, then ed
 
 Crapper measured complexity 9 for reservation and 4 for stock addition without coverage. The first Mutator run included only the inventory test file and killed 11 of 36 mutations. The evaluator corrected the worker to include the candidate's reservation tests. The replay killed 23 of 36 inventory mutations and 12 of 13 in reservation, returning exit 3 for the survivors. The installed Dryer help lists TypeScript and omits JavaScript. The reservation behavior passed. The full quality gate remains partial. Evidence is in `EXECUTION-TRACES/test12-20261209-023416`, including `evaluator-ub-final.tap` and `evaluator-ub-mutation-final.txt`.
 
+The one reservation survivor replaces the fallback from `stock.get(sku) ?? 0` with `stock.get(sku) || 0`. For absent keys and the nonnegative numeric balances reached through normal stock operations, both variants give the same reservation outcome. Four mutations in stock addition still survived, including changes to input validation. The evaluator also corrected the independent exact-depletion case to actually reserve all available stock before retrying. The unchanged candidate passed all 12 independent checks again. Evidence is in `evaluator-ub-zero-stock-replay.tap`.
+
 ## Post-reboot 128K retry
 
 **FAIL.** The patch passed 7/9 workspace tests and 0/6 independent checks. The three HTTP cases stopped because the API rejected stock initialization. The three module cases hit an undefined reservation store on the first reservation. The run timed out at 180.91 seconds with 5,062 output tokens and no provider errors. The pinned 128K runner remained loaded at epoch 289. Evidence is in `EXECUTION-TRACES/test12-20261209-010921`.
