@@ -76,7 +76,7 @@
       "effect": "deny"
     },
     {
-      "action": "mcp",
+      "action": "windows-mcp_*",
       "resource": "*",
       "effect": "ask"
     }

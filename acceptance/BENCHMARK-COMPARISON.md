@@ -1,5 +1,11 @@
 # Benchmark comparison
 
+## Windows-MCP approval replay
+
+Two fresh ACP sessions exposed only the read-only Windows-MCP `ControlStatus` tool. With the former generic `mcp` rule, the call completed and the client received zero permission requests. With the `windows-mcp_*` ask rule, the client received a named permission request, selected the reject option, and the tool call ended failed. The installed profile now uses that rule. This verifies OpenCode's approval boundary for the tested tool. Guardian's policy across individual GUI actions remains open. [OpenCode MCP permission actions](https://opencode.ai/docs/mcp-servers#permissions)
+
+The private traces are `guardian-mcp-approval-20261209-025547/acp.jsonl` and `guardian-mcp-named-20261209-025709/acp.jsonl` under `EXECUTION-TRACES`.
+
 | Candidate | Original component benchmark | Unseen benchmark | Inference evidence |
 | --- | --- | --- | --- |
 | Original model and original harness | Baseline ledger has 2 PASS, 7 PARTIAL, 2 FAIL and 9 BLOCKED. | Sensor rollup passed 3 of 3 independent checks. The agent timed out. | No-tool gateway smoke returned expected JSON. 42 prompt tokens, 7 decode tokens at 34.21 tokens/s and 0.780 s wall time. |
