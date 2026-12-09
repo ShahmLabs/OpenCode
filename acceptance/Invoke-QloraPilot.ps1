@@ -36,6 +36,8 @@ param(
     [switch] $CompareProjectorCache,
     [Parameter(ParameterSetName = 'Evaluate')]
     [string] $ValidateProjectorCache,
+    [Parameter(Mandatory, ParameterSetName = 'PromptCache')]
+    [string] $ComparePromptCache,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -115,7 +117,7 @@ try {
     $root = (Resolve-Path -LiteralPath $PilotRoot).ProviderPath
     $config = Get-Content -LiteralPath "$root/pilot/pilot-qlora.json" -Raw | ConvertFrom-Json
     $usePacked = $Packed -or $CompareQueryValue
-    if ($usePacked -or $EvaluateAdapter) {
+    if ($usePacked -or $EvaluateAdapter -or $ComparePromptCache) {
         $checkpoint = Get-Item -LiteralPath $config.packedCheckpoint.file
         $expectedBytes = $config.packedCheckpoint.bytes
         $expectedHash = $config.packedCheckpoint.sha256
@@ -128,7 +130,7 @@ try {
         (Get-FileHash -LiteralPath $checkpoint.FullName).Hash -ne $expectedHash) {
         throw 'The pinned checkpoint failed verification.'
     }
-    if ($CompareProjector) {
+    if ($CompareProjector -or $ComparePromptCache) {
         $projector = Get-Item -LiteralPath (Join-Path $checkpoint.DirectoryName 'mmproj-BF16.gguf')
         if ($projector.Length -ne 931145920 -or (Get-FileHash -LiteralPath $projector.FullName).Hash -ne
             'B0D8D89E9C9C90E0FB8CA74742D9D9BD7CC0F966A29B6F8C14227000EA6BD89E') {
@@ -139,8 +141,17 @@ try {
         $ValidateProjectorCache = (Resolve-Path -LiteralPath $ValidateProjectorCache).ProviderPath
         if (!(Test-Path -LiteralPath $ValidateProjectorCache -PathType Container)) { throw 'The cache seed must be a directory.' }
     }
-    $linuxRoot = & wsl.exe -d kali-linux --exec wslpath -a $root.Replace('\', '/')
-    if ($LASTEXITCODE -or !$linuxRoot) { throw 'Failed to resolve the WSL pilot path.' }
+    if ($ComparePromptCache) {
+        $ComparePromptCache = (Get-Item -LiteralPath $ComparePromptCache).FullName
+        if (!(Test-Path -LiteralPath $ComparePromptCache -PathType Container) -or
+            !(Get-ChildItem -LiteralPath $ComparePromptCache -File -Recurse | Select-Object -First 1)) {
+            throw 'The cache comparison requires a readable saved CUDA cache.'
+        }
+    }
+    if (!$ComparePromptCache) {
+        $linuxRoot = & wsl.exe -d kali-linux --exec wslpath -a $root.Replace('\', '/')
+        if ($LASTEXITCODE -or !$linuxRoot) { throw 'Failed to resolve the WSL pilot path.' }
+    }
     $status = Invoke-Awac 'status'
     if ($status.mode -ne 'normal' -or $status.target -or !$status.ready) {
         throw 'Start the pilot from verified AWAC Normal mode.'
@@ -149,9 +160,13 @@ try {
     $pilotKind = 'control'
     $runtime = 'exec env HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
     $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
-    if ($EvaluateAdapter -or $CompareQueryValue) {
+    if ($EvaluateAdapter -or $CompareQueryValue -or $ComparePromptCache) {
         $runner = 'C:/Program Files/AWAC/state/native-residency/runtime/llama-server.exe'
-        $benchmark = Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
+        $benchmark = if ($ComparePromptCache) {
+            Get-Item -LiteralPath "$PSScriptRoot/verification/compare-packed-adapter.py"
+        } else {
+            Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
+        }
         if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'The native runner is missing.' }
     }
     if ($EvaluateToolUse -or $CompareQueryValue -or $CompareMtp -or $MtpOnly) {
@@ -198,6 +213,14 @@ try {
         $lease | Export-Clixml -LiteralPath $leaseFile
         $status = Invoke-Awac 'status'
         if ($status.mode -ne 'training' -or !$status.ready) { throw 'Training mode is unverified.' }
+        if ($ComparePromptCache) {
+            $report = Join-Path $root ('prompt-cache-comparison-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+            Write-Output $report
+            & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName $report --mtp-only `
+                --projector $projector.FullName --compare-prompt-cache $ComparePromptCache
+            if ($LASTEXITCODE) { throw "Prompt cache comparison failed. See $report." }
+            return
+        }
         if ($EvaluateAdapter) {
             $report = Join-Path $root ('adapter-comparison-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
             $arguments = @($runner, $checkpoint.FullName, $adapter.FullName, $report, '--context', $Context)

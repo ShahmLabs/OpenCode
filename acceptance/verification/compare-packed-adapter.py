@@ -116,6 +116,23 @@ def evaluate_long_context(request):
             "wall_seconds": elapsed, "tokenized_input": measured, "input_verified": input_verified, "reply": reply}
 
 
+def evaluate_prompt_cache(request):
+    records = []
+    for batch in "ABCAA":
+        expected = f"READY-{batch}"
+        rows = [f"Batch {batch} | item {i:04d} | warehouse fixture | count {i % 29:02d} | reviewed"
+                for i in range(480)]
+        prompt = "\n".join([*rows, f"Reply exactly with {expected} and nothing else."])
+        reply = request("v1/chat/completions", {
+            "model": "adapter-evaluation", "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0, "seed": 21, "max_tokens": 24, "cache_prompt": True,
+        }, timeout=120)
+        if (reply["choices"][0]["message"].get("content") or "").strip() != expected:
+            raise RuntimeError(f"The request for batch {batch} did not return its expected reply.")
+        records.append({"batch": batch, "reply": reply})
+    return records
+
+
 def evaluate_projector(request):
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
@@ -143,7 +160,7 @@ def evaluate_projector(request):
     return results
 
 
-def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None):
+def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None, prompt_cache_mib=256):
     label = f"{model}-mtp" if mtp else model
     source = Path(__file__).resolve().parent.parent / "held-out"
     with socket.socket() as listener:
@@ -169,7 +186,8 @@ def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None):
         "--offline", "--no-webui", "--jinja", "--no-context-shift",
         "--device", "CUDA0", "-ngl", "999", "-np", "1", "-c", str(args.context),
         "--flash-attn", "on", "--cache-type-k", kv_type, "--cache-type-v", kv_type,
-        "--cache-ram", "256", "-b", "512", "-ub", str(microbatch), "--spec-type", "draft-mtp" if mtp else "none",
+        "--cache-ram", str(prompt_cache_mib), "-b", "512", "-ub", str(microbatch),
+        "--spec-type", "draft-mtp" if mtp else "none",
         "--reasoning", "off",
     ]
     if production_context:
@@ -244,6 +262,17 @@ def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None):
             }, indent=2), encoding="utf-8")
             if production_context and free < 1024:
                 raise RuntimeError(f"The benchmark runner left {free} MiB free. At least 1024 MiB is required.")
+            if args.compare_prompt_cache:
+                if f"prompt cache is enabled, size limit: {prompt_cache_mib} MiB" not in startup_log:
+                    raise RuntimeError("The runner did not confirm the requested prompt cache size.")
+                result = {"cache_mib": prompt_cache_mib, "requests": evaluate_prompt_cache(request)}
+                path = args.output / "prompt-cache.json"
+                path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+                result["near_limit"] = evaluate_long_context(request)
+                path.write_text(json.dumps(result, indent=2), encoding="utf-8")
+                if not result["near_limit"]["passed"]:
+                    raise RuntimeError("The near-limit recall check failed.")
+                return []
             if projector_device:
                 vision = evaluate_projector(request)
                 (args.output / "vision.json").write_text(json.dumps(vision, indent=2), encoding="utf-8")
@@ -298,8 +327,10 @@ def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("runner", "base", "adapter", "output"):
+    for name in ("runner", "base"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("adapter", type=Path, nargs="?")
+    parser.add_argument("output", type=Path)
     parser.add_argument("--context", type=int, choices=(4096, 65536, 131072), default=131072)
     parser.add_argument("--tool-fixtures", type=Path)
     modes = parser.add_mutually_exclusive_group()
@@ -311,7 +342,14 @@ def main():
     parser.add_argument("--projector-without-mtp", action="store_true", help="Run the matched projector control without speculation.")
     parser.add_argument("--projector-cache-seed", type=Path, help="Compare an empty CUDA cache against a local cache copy.")
     parser.add_argument("--validate-projector-cache", type=Path, help="Run vision and held-out tasks after a fresh start with a saved MTP cache.")
+    parser.add_argument("--compare-prompt-cache", type=Path, help="Compare 256 and 768 MiB using a private copy of the seeded CUDA cache.")
     args = parser.parse_args()
+    if args.compare_prompt_cache:
+        if (args.adapter or not args.projector or not args.mtp_only or args.context != 131072 or args.draft_kv
+                or args.projector_without_mtp or args.projector_cache_seed or args.validate_projector_cache):
+            parser.error("--compare-prompt-cache requires the base-only 128K MTP projector profile")
+    elif args.adapter is None:
+        parser.error("an adapter is required outside the base-only prompt-cache comparison")
     if args.draft_kv and not args.mtp_only:
         parser.error("--draft-kv requires --mtp-only")
     if args.draft_microbatch is not None and (not args.draft_kv or not 1 <= args.draft_microbatch <= 128):
@@ -325,8 +363,8 @@ def main():
     if args.validate_projector_cache and (not args.projector or args.projector_cache_seed or args.projector_without_mtp):
         parser.error("--validate-projector-cache requires just the MTP projector profile")
     args.output.mkdir(parents=True, exist_ok=False)
-    if args.projector_cache_seed or args.validate_projector_cache:
-        seed = args.projector_cache_seed or args.validate_projector_cache
+    if args.projector_cache_seed or args.validate_projector_cache or args.compare_prompt_cache:
+        seed = args.projector_cache_seed or args.validate_projector_cache or args.compare_prompt_cache
         entries = [seed, *seed.rglob("*")]
         if any(path.is_symlink() or path.is_junction() for path in entries):
             raise RuntimeError("CUDA cache snapshots require an ordinary directory tree.")
@@ -334,12 +372,15 @@ def main():
         if not seed_files:
             raise RuntimeError("The source CUDA cache is empty.")
         output = args.output
-        arms = ("seeded-cache",) if args.validate_projector_cache else ("empty-cache", "seeded-cache")
+        if args.compare_prompt_cache:
+            arms = ("prompt-cache-256", "prompt-cache-768")
+        else:
+            arms = ("seeded-cache",) if args.validate_projector_cache else ("empty-cache", "seeded-cache")
         for name in arms:
             args.output = output / name
             args.output.mkdir()
             cache = args.output / "cuda-cache"
-            if name == "seeded-cache":
+            if name == "seeded-cache" or args.compare_prompt_cache:
                 shutil.copytree(seed, cache)
             else:
                 cache.mkdir()
@@ -350,7 +391,8 @@ def main():
                         files[path.relative_to(cache).as_posix()] = file_digest(handle, "sha256").hexdigest()
             record = {"initial_files": files}
             (args.output / "cache.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
-            records = run_case(args, "base", mtp=not args.projector_without_mtp, projector_device="none", cuda_cache=cache)
+            records = run_case(args, "base", mtp=not args.projector_without_mtp, projector_device="none",
+                               cuda_cache=cache, prompt_cache_mib=768 if name == "prompt-cache-768" else 256)
             if args.validate_projector_cache:
                 (args.output / "comparison-mtp.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
         return
