@@ -485,3 +485,16 @@ On that restored CUDA profile, the fixture passed twice through local Ollama wit
 #### Windows GPU activity during the acquisition investigation
 
 Twelve additional NVIDIA device samples ranged from 5% to 15% without a zero. A separate read-only Windows counter trace used the adapter LUID recorded for the running 27B. It sampled 16 one-second intervals around one local 256-token request. At idle, the Codex desktop process peaked at 3.87% on the `3d` engine, Desktop Window Manager at 1.27%, and the Windows client/server runtime at 0.32%. During the request, the verified 27B process also used the `3d` engine and peaked at 98.28%. The short unmodified serving request decoded at 47.98 tokens/s. These measurements show that engine type cannot distinguish model compute from desktop rendering on this driver. Per-process attribution can distinguish this observed session, while some protected executables do not expose image paths through ordinary process queries. Acquisition kept its original idle policy and the CPU projector comparison remained pending. Evidence is in `EXECUTION-TRACES/wddm-attribution-20261209-221857`.
+
+#### Completed paired projector screen
+
+The desktop acquisition update recognizes activity through protected executable paths or a verified Windows owner. It requires the pinned RTX and active WDDM display, at most 1,536 MiB used, at most 20% device utilization, attributable 3D/copy activity, and the existing before-and-after workload and model drain checks. A live acquisition passed at 6%, 13% and 6%, each at 1,269 MiB used. Unknown activity and unavailable telemetry still require the original strict idle evidence.
+
+The completed paired test produced the following results with both arms at 128K, with F16 MTP and the same pinned vision projector. The runner logged the requested backend in each case.
+
+| Projector | Free VRAM at readiness | Lowest sampled free VRAM after readiness | Lowest sampled host RAM available after readiness | Peak sampled host commit after readiness | First / repeat image wall time | Checks |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CUDA | 2,654 MiB | 2,606 MiB | 12,016 MiB | 54,057 MiB | 45.32 / 0.45 s | 2/2 |
+| CPU | 3,793 MiB | 3,768 MiB | 11,169 MiB | 54,470 MiB | 41.76 / 1.70 s | 2/2 |
+
+Moving the projector to CPU freed 1,139 MiB at readiness and increased sampled peak host commit by 413 MiB. Both F16 MTP arms logged non-consecutive image token positions and accepted zero draft tokens in the image requests. Cold image latency was above 40 seconds on both profiles. The image timings compare two drained benchmark arms. The combined serving footprint and first-image latency under an optimized MTP production path remain unverified. Keep the original serving profile pending those checks. Raw runner logs, vision responses and host resource samples are under `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-223606`.
