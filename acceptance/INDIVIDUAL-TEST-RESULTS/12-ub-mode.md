@@ -1,5 +1,11 @@
 # 12 UB-mode
 
+## Completed 128K follow-up after AWAC recovery deployment
+
+OpenCode invoked `ub-mode` from the passing reservation seed and exited successfully in 218.14 seconds. Both implementation files matched the seed by hash. It added exact-stock and empty-stock tests, raising the workspace count from 17/17 to 19/19 while the public contract stayed at 9/9. Independent read-only replay in the pinned offline verifier passed 10/10 checks, including authenticated HTTP behavior. The 27B stayed at 128K and epoch 361. The trace recorded zero provider retries or errors.
+
+The named Mutator runs improved from 23/36 to 24/36 mutant kills. `canReserve` rose from 4/5 to 5/5. `reserve` stayed at 12/13 with the equivalent zero-fallback mutation. Crapper ran without coverage. Dryer help listed TypeScript and omitted JavaScript. The agent nevertheless tried one unsupported Dryer command, reported the denial, and issued a verdict. It called the gate a pass with limitations, although the Crapper coverage result was absent and the broader mutation gate still had survivors. The independent component verdict stays **PARTIAL**. Evidence is under `EXECUTION-TRACES/test12-20261209-185143`, including `evaluator-ub-recovery-followup.tap`.
+
 ## Direct quality command guidance
 
 Two fresh seeded follow-ups used the same four reviewed Crapper, Dryer and Mutator command forms. When the command list appeared only in profile instructions, OpenCode loaded UB-mode but attempted `npm test` and a raw Node test command. Both were denied, and the session ended without running a quality check. Evidence is under `EXECUTION-TRACES/test12-20261209-150740`.
