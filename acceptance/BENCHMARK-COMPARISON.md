@@ -356,4 +356,18 @@ The two runs used the frozen, byte-verified production GGUF, with no decoder or 
 | 1 × 4 | 16.02 s | 43.08 | 70.76 | 4.30 GiB | 20.03 GiB | 1.64056 → 1.42292 |
 | 2 × 2 | 53.21 s | 21.98 | 173.58 | 3.60 GiB | 20.03 GiB | 1.64056 → 1.42148 |
 
-Microbatch two processed tokens 2.45 times as fast after the first step. Its longer first-step compilation made the four-step run slower overall. The training-only CUDA peaks were 19.78 and 19.42 GiB respectively. The microbatch-two adapter contained 992 finite tensors, 116,727,808 parameters and 496 nonzero LoRA B tensors. Validation loss covers four separate short examples. Unseen task accuracy, inference throughput and 128K behavior with the adapter remain unverified. The raw records are in `D:/AI/OpenCode-FineTuning/packed-pilot-20261209-154953/metrics.json` and `D:/AI/OpenCode-FineTuning/packed-pilot-20261209-155250/metrics.json`.
+Microbatch two processed tokens 2.45 times as fast after the first step. Its longer first-step compilation made the four-step run slower overall. The training-only CUDA peaks were 19.78 and 19.42 GiB respectively. The microbatch-two adapter contained 992 finite tensors, 116,727,808 parameters and 496 nonzero LoRA B tensors. Validation loss covers four separate short examples. The raw records are in `D:/AI/OpenCode-FineTuning/packed-pilot-20261209-154953/metrics.json` and `D:/AI/OpenCode-FineTuning/packed-pilot-20261209-155250/metrics.json`.
+
+## Native inference with the exported adapter
+
+Two sequential text-only runners each reported a **131,072-token context**. The base runner reported no adapters. The second runner reported the verified F16 sidecar at scale 1. Both received the same three held-out coding prompts and seed modules at temperature zero with thinking off. Each response used 141–256 generated tokens. These prompts exercise the allocated context with short requests.
+
+| Held-out fixture | Base | Adapter | Base decode tokens/s | Adapter decode tokens/s |
+| --- | ---: | ---: | ---: | ---: |
+| Sensor rollup, first request after startup | 2 / 3 | 2 / 3 | 14.48 | 12.32 |
+| Job queue | 3 / 3 | 3 / 3 | 42.85 | 31.64 |
+| Calendar time windows | 0 / 4 | 4 / 4 | 43.62 | 31.73 |
+
+The base calendar module imported the prohibited dependency `@stdlib/math`, so its four assertions could not run. Both rollup modules threw on a null reading. The independent Node verifiers ran in network-disabled containers. The adapter improved the planned coding checks from 5/10 to 9/10 in this sample. Mean decode rate on the two warmed prompts fell from 43.24 to 31.69 tokens/s, a 26.7% reduction. The two ready samples showed 4,068 and 3,950 MiB of free device memory, a difference of 118 MiB. These are one device-wide sample per runner. Long-prompt retention, tool use, and inference speed at full context occupancy remain open.
+
+The raw results, verifier output and runtime evidence are in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-163350`. The F16 adapter remains separate from production. The production GGUF's full post-training SHA-256 matched its original digest.
