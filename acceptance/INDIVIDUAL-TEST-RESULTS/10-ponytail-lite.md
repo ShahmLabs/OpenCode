@@ -1,5 +1,13 @@
 # 10 Ponytail Lite
 
+## Passing 128K UI follow-up
+
+**PASS.** The model invoked Ponytail and changed only `ui/index.html` relative to the passing API seed. A fresh headless Chromium instance in a loopback-only namespace signed in through the labeled form, created a high-priority task, displayed its title literally and completed it through the task button. A separate offline HTTP replay passed both cases, including process-restart persistence and unchanged storage after invalid input. The original seven workspace tests passed. Evidence is in `EXECUTION-TRACES/test10-20261209-025120`, including `evaluator-ponytail-browser.txt` and `evaluator-ponytail-final.tap`.
+
+## Seeded 128K API repair
+
+The seed replay initially failed both independent HTTP checks. The fixed workspace verifier exposed the same failures in the follow-up. The model invoked Ponytail and repaired input validation, the create response and the completion route. All seven original tests and both offline HTTP checks then passed. The HTTP checks exercise an authenticated request, creation, completion, restart persistence and rejected invalid input. The saved UI still had no sign-in form or labeled task controls and rendered task titles as HTML. Evidence is in `EXECUTION-TRACES/test10-20261209-024254`, including `evaluator-ponytail-final.tap`.
+
 ## Post-reboot 128K retry
 
 **PARTIAL remains.** The run completed in 155.17 seconds with 4,124 output tokens, no provider errors and 8/8 workspace tests passing, including login. It added a file-backed task module and UI controls. The independent HTTP replay failed both cases. The create route returned an unwrapped task where the existing verifier expected a `task` property. It also accepted an invalid priority with HTTP 201. The first result prevented the replay from reaching its restart assertion. Evidence is in `EXECUTION-TRACES/test10-20261209-010148`.

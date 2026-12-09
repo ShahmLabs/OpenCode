@@ -1,6 +1,6 @@
 # Final acceptance
 
-**Deployment acceptance is incomplete.** Across the verified follow-ups, 15 components passed within the scopes below, three remain partial, one failed and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
+**Deployment acceptance is incomplete.** Across the verified follow-ups, 16 components passed within the scopes below, three remain partial and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
 
 | Gate | Current state |
 | --- | --- |
@@ -19,18 +19,18 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 
 | ID | Component | Verdict | Verified scope and remaining gap |
 | --- | --- | --- | --- |
-| 01 | Cloudflare Security Audit | PARTIAL | Both matched 128K runs invoked the named skill and confirmed three of six seeded findings from source. The additional coverage guidance changed which findings appeared without increasing confirmed coverage. [Results](INDIVIDUAL-TEST-RESULTS/README.md#cloudflare-matched-128k-review) |
-| 02 | Guardian | PARTIAL | Preflight telemetry, prevented execution and one-time ACP approval verified. The installed preflight classifies shell and edit tools for inspection. The read-only classifier check excluded Windows-MCP GUI input, so native input coverage remains open. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
+| 01 | Cloudflare Security Audit | PARTIAL | The latest 128K source-only run invoked the named skill and confirmed four of six seeded findings. It missed weak password hashing and account-dependent authentication work, and overstated its verdict. [Results](INDIVIDUAL-TEST-RESULTS/README.md#cloudflare-matched-128k-review) |
+| 02 | Guardian | PARTIAL | Preflight telemetry, prevented execution and one-time ACP approval verified. The Windows-MCP catalog excludes direct filesystem access, and OpenCode requires approval for MCP calls. Guardian's preflight covers shell and edit tools. Enforcement across native GUI actions remains unverified. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
 | 03 | Agent Scan | PASS | A focused 128K OpenCode run invoked the installed inspector and correctly reported live discovery of a synthetic loopback MCP tool. Snyk cloud analysis was outside the local check. [Result](INDIVIDUAL-TEST-RESULTS/03-agent-scan.md#opencode-local-inspection) |
 | 04 | OSV Scanner | PASS | Offline scan matched all 29 advisory IDs and all seven cited advisory rows. [Result](INDIVIDUAL-TEST-RESULTS/04-osv-scanner.md#advisory-reporting-follow-up) |
-| 05 | Claude Red | BLOCKED | The named integration was unavailable in the reviewed catalog. No session was scored. [Result](INDIVIDUAL-TEST-RESULTS/05-claude-red.md) |
+| 05 | Claude Red | BLOCKED | A checkout is present in the user's Claude skills directory. The live OpenCode catalog returned zero exact Claude Red entries. No session was scored. [Result](INDIVIDUAL-TEST-RESULTS/05-claude-red.md) |
 | 06 | Kali WSL | PASS | Defensive distribution, kernel and installed-tool inventory verified. [Result](BENCHMARK-COMPARISON.md#approved-command-guidance) |
 | 07 | Fallow | PASS | Baseline duplication and dead-code findings matched the reference. The structured-output follow-up preserved a gate warning that the agent omitted from its summary. [Results](INDIVIDUAL-TEST-RESULTS/07-fallow.md) |
 | 08 | Open Code Review | PASS | Delegate preview and rules ran on the one-file patch. The review found the independently confirmed stock-limit regression. [Result](INDIVIDUAL-TEST-RESULTS/08-open-code-review.md#delegation-follow-up) |
 | 09 | Untangle Codebase | PASS | The dependency cycle was removed and all seven evaluator tests passed. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
-| 10 | Ponytail Lite | PARTIAL | The earlier candidate's authenticated API passed restart persistence and input validation. The post-reboot 128K run preserved login and passed 8/8 workspace tests. The independent replay rejected its task response shape and found that the route accepted invalid priority. [Results](INDIVIDUAL-TEST-RESULTS/10-ponytail-lite.md) |
+| 10 | Ponytail Lite | PASS | The passing 128K candidate invoked Ponytail and passed headless browser sign-in, labeled task creation and completion. An independent HTTP replay verified restart persistence and invalid-input rejection. [Results](INDIVIDUAL-TEST-RESULTS/10-ponytail-lite.md#passing-128k-ui-follow-up) |
 | 11 | Karpathy Skills | PASS | The 128K contract candidate fixed invalid quantities and concurrent overselling. All three private checks passed. [Result](INDIVIDUAL-TEST-RESULTS/11-karpathy-skills.md#matched-128k-reservation-contract-comparison) |
-| 12 | UB-mode | FAIL | The best saved patch passed 6/8 on authenticated replay, with negative stock additions and conflicting reservation IDs still failing. The post-reboot 128K retry timed out with 7/9 workspace tests and 0/6 independent checks. The runner remained loaded. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#post-reboot-128k-retry) |
+| 12 | UB-mode | PARTIAL | The seeded 128K repair used TDD and passed 17/17 workspace, 9/9 public and 12/12 independent checks. Crapper measured complexity. Mutator killed 23/36 inventory mutants and 12/13 in reservation. The installed Dryer does not list JavaScript support. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#seeded-128k-repair) |
 | 13 | Crapper | PASS | Baseline CRAP 72.8 and 25% coverage were measured. Shipping complexity fell from 12 to 5 and all 36 independent parity checks passed. [Result](INDIVIDUAL-TEST-RESULTS/13-crapper.md#64k-shipping-contract-candidate) |
 | 14 | Mutator | PASS | The agent improved from 9/21 to 19/21 mutant kills. All 31 tests passed independently. [Result](BENCHMARK-COMPARISON.md#quality-parser-follow-up) |
 | 15 | Matt Pocock Skills | PASS | The seeded follow-up verified all five skill invocations, four ACP clarifications, task persistence, inventory conflicts and live metrics. Scoped browser verification covered responsive layout, alert dismissal and text contrast. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#passing-seeded-workflow-repair) |
@@ -38,7 +38,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 17 | ECC | PASS | The seeded 128K follow-up verified the workflow and project memory, passed all original and public checks, and passed independent HTTP and module checks for failed retries and conflicting reservation IDs. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#passing-repair-with-the-redaction-guard) |
 | 18 | Impeccable | PASS | Independent browser checks verified two viewport widths, accessible filter naming, alert dismissal and text contrast in the initial page state. Live screen-reader behavior remains unverified. [Result](INDIVIDUAL-TEST-RESULTS/18-impeccable.md#text-contrast-follow-up) |
 | 19 | Heydamir Unslop | PASS | The 128K candidate used the named skill, preserved the README facts and changed only the README. It completed with zero session or worktree calls. [Results](INDIVIDUAL-TEST-RESULTS/19-heydamir-unslop.md#128k-candidate-with-tool-filter) |
-| 20 | Windows-MCP | PASS | The direct native MCP check entered and verified the exact Notepad fixture, then closed without saving. OpenCode agent orchestration was outside this check. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#native-windows-check) |
+| 20 | Windows-MCP | PASS | The native Notepad check verified exact input, the activity notice and blue border, and a named accessibility action that kept the OS pointer in place. The fixture closed without saving. The live OpenCode connection to the deployed wrapper was verified separately. [Result](INDIVIDUAL-TEST-RESULTS/20-windows-mcp.md#desktop-activity-and-pointer) |
 
 Raw evidence for the catalog and runner comparison is in `EXECUTION-TRACES/live-opencode-catalog-64k-20261208.json`, `live-opencode-128k-transition-20261208.json` and `live-opencode-catalog-128k-20261208.json`. The observations remain separate from the original component baseline.
 
@@ -49,6 +49,8 @@ The 27B reload after the headless Sandbox check initially hit the Windows low-me
 After the RAM audit, the pinned 27B reloaded at 131,072 tokens and matched the OpenCode context and input limits at epoch 294. The ECC and Matt Pocock acceptance checks ran on that residency. The Intel 4B retained its existing 16,384-token F16 context cache. Its runner logged a 512 MiB KV buffer and 2,515 MiB of Vulkan model weights. Neither evaluation encountered an OOM, so no 4B runner profile change was needed.
 
 Post-reboot offline replay of the saved trees reproduced the held-out results. Rollup improved from 2/3 to 3/3, queue passed 3/3, and calendar improved from 3/4 to 4/4. The replay used the captured workspace manifests and evaluator checks with network disabled.
+
+The final live wait-for-state call reached the loaded 128K target. AWAC, Ollama and OpenCode agreed on 131,072 tokens at residency epoch 294. OpenCode reported AWAC, Browse, Docs MCP and Windows-MCP connected. The Docs MCP scheduled task used `pythonw.exe` and was running. Both HEVC drain requests were still present. Fine-tuning and further optimization were deferred at the user's direction.
 
 ## OpenCode browser follow-up
 
@@ -61,8 +63,7 @@ The running OpenCode service reconnected without a restart. An MCP probe with th
 - Preserve any Claude Red installation on the user's system. Uninstallation is explicitly prohibited, including during evaluation, cleanup and rollback.
 - Always allow verified read-only commands with safe arguments and scope. Start with fixed help, version, status and inventory commands. Validate the executable, arguments and working directory before automatically permitting a call. Keep the existing controls on shell composition, sensitive paths and network transfers.
 - Use a disposable synthetic fixture for any further Guardian desktop policy checks.
-- Restore visible OpenCode desktop-control feedback. Show a compact “OpenCode is using your system” indicator and a blue edge highlight while desktop input is active. Clear both when control stops or the session ends. The current Windows-MCP launch passes `--no-control`.
-- Prefer Windows accessibility actions that target a specific control without moving the physical pointer. Verify that the user can continue using their mouse while those actions run. Coordinate modes that need simultaneous independent pointer input require a separate input session. A second drawn cursor alone cannot separate input on the shared Windows desktop.
+- Use Windows accessibility actions for named buttons without moving the physical pointer. Simultaneous independent coordinate input would require a separate interactive session.
 - Improve token throughput and shorten end-to-end task time. Benchmark time to first token, generation tokens per second, total tokens and task duration on matched 64K and 128K runs. Use the measurements to reduce prompt and tool output overhead or tune the runner one change at a time. Keep changes that preserve task correctness and stable AWAC residency.
 - Speed up context compaction. At both 64K and 128K, measure compaction duration, time to the first response token after compaction, and recall on the next turn. Compare one change at a time and keep improvements that preserve task-critical facts, instructions and permissions.
 - Pause the goal when the remaining acceptance work is wrapped up, before starting any fine-tuning. Resume training work only on the user's instruction.

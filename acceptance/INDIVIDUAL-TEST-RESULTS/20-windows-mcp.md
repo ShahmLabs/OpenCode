@@ -1,5 +1,11 @@
 # 20 Windows-MCP
 
+## Desktop activity and pointer
+
+The native fixture saw the blue border and “OpenCode is using your system” notice while typing. Both cleared afterward. The accessibility-based `InvokeControl` action selected “Don't save” without moving the Windows pointer. All six calls succeeded, Notepad returned the exact fixture text, and the original scratch file stayed empty. The deployed wrapper matched the repository file hash, and the live OpenCode service reported Windows-MCP connected after a targeted reconnect. [Native result](D:/AI/OpenCode-Desktop-Activity-20261209/result-2.json)
+
+The named-button action uses Windows accessibility. Coordinate clicks and drags share the interactive desktop pointer.
+
 ## Native Windows check
 
 **PASS for direct MCP integration.** The user authorized testing on the shared Windows desktop. The [verifier](../verification/windows-mcp-notepad.py) used Windows-MCP 0.9.1 to launch and focus a uniquely named disposable Notepad document. `Type` entered the exact original fixture, including its trailing newline. Windows accessibility returned identical text. `Shortcut` closed the tab and `Click` selected “Don't save.” The test window closed and the scratch file remained empty. The verifier recorded six successful MCP calls and used neither clipboard nor screen capture. Evidence is in `D:/AI/OpenCode-Native-Notepad-20261209/result-3.json`. The verifier called the MCP server directly. OpenCode agent orchestration was outside this check.
