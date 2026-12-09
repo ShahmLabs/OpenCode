@@ -12,6 +12,21 @@ test('only a complete recognized inspection gains automatic approval', () => {
   assert.equal(shellDecision('git reset --hard HEAD', ['git reset --hard HEAD']), 'deny');
 });
 
+test('new local inspection commands qualify through a literal argument check', () => {
+  for (const command of ['Get-ChildItem -Name', 'Get-Item -LiteralPath src/parser.js', "Test-Path -LiteralPath 'tests/unit tests'"]) {
+    assert.equal(shellDecision(command, [command]), 'allow', command);
+  }
+  for (const command of [
+    'Get-ChildItem -Recurse', 'Get-Item -LiteralPath ../private.txt',
+    'Get-Item -LiteralPath HKLM:/Software', String.raw`Test-Path -LiteralPath \\server\share`,
+    'Get-Item -LiteralPath src/CON.txt', 'Get-Item -LiteralPath $env:TEMP',
+    'Get-ChildItem -Name > files.txt', 'Get-ChildItem -Name | Set-Content files.txt',
+  ]) {
+    assert.equal(shellDecision(command, [command]), 'ask', command);
+  }
+  assert.equal(shellDecision('Get-ChildItem -Name; git clean -fd', ['Get-ChildItem -Name', 'git clean -fd']), 'deny');
+});
+
 test('the permission hook matches a shell call and preserves explicit decisions', async () => {
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);

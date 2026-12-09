@@ -76,6 +76,8 @@ Pass `--renewal-diagnostics --preview-rollback` to the same launcher to verify t
 
 ## OpenCode shell policy
 
+Revert the read-only heuristic change and run `OpenCode.cmd --version` to copy the prior policy back into the profile. New OpenCode processes load that copy. The isolated ACP trace `shell-policy-heuristic-20261209-161438` records one whitelist approval, two heuristic approvals, one user permission request, and one hard denial.
+
 Revert the shell policy commit and remove its installed `shell-policy.js` from `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
 
 ## AWAC Docker inventory retry
