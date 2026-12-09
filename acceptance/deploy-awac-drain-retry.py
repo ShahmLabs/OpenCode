@@ -37,6 +37,14 @@ INVENTORY_LAUNCHER_PINS = (
     RENEWAL_LAUNCHER_PINS[1],
     "63817A7BCAE9D105E38D1DCA536D111D8DB149F8C3CA295E40B3B5E48B8D4267",
 )
+VRAM_RESERVE_PINS = (
+    "E6854D20E59450361144436165C154671B70D2E2EEB877D40902AEA835389106",
+    "509236607B01E7831DAD0A802A3220B61223EDDC6FE7E0F032EAEB0AEC728241",
+)
+VRAM_RESERVE_LAUNCHER_PINS = (
+    INVENTORY_LAUNCHER_PINS[1],
+    "84FEF887B11BFDA22F4956CEC0E8BE875A55976526831F282828B096CC7B5622",
+)
 
 
 def digest(data):
@@ -74,6 +82,7 @@ def main():
     release = parser.add_mutually_exclusive_group()
     release.add_argument("--renewal-diagnostics", action="store_true")
     release.add_argument("--docker-inventory-retry", action="store_true")
+    release.add_argument("--vram-reserve-1gib", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -91,6 +100,10 @@ def main():
     elif args.docker_inventory_retry:
         module, pins, launcher_pins = ROOT / "state/boot_gate_resilient.py", INVENTORY_PINS, INVENTORY_LAUNCHER_PINS
         pin_count, change = 2, "docker-inventory-retry"
+    elif args.vram_reserve_1gib:
+        module = ROOT / "state/native-residency/code/production_native_factory.py"
+        pins, launcher_pins = VRAM_RESERVE_PINS, VRAM_RESERVE_LAUNCHER_PINS
+        pin_count, change = 1, "vram-reserve-1gib"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
         pin_count, change = 2, "runtime-drain-retry"

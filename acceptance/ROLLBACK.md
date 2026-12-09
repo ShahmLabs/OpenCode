@@ -83,3 +83,7 @@ Revert the shell policy commit and remove its installed `shell-policy.js` from `
 ## AWAC Docker inventory retry
 
 Use `--docker-inventory-retry --preview-rollback` with [deploy-awac-drain-retry.py](deploy-awac-drain-retry.py) and the AWAC candidate directory to verify the reverse projection. `--docker-inventory-retry --rollback` restores the reviewed boot gate and launcher during drained Maintenance. The backup suffix is `.before-docker-inventory-retry`. Reverse this change before earlier launcher changes. After rollback, verify Normal and reload the existing 27B at its selected context.
+
+## AWAC 1 GiB VRAM reserve
+
+Use `--vram-reserve-1gib --preview-rollback` with the same deployment helper and candidate directory to verify the reverse projection. Pass `--vram-reserve-1gib --rollback` in the elevated session to restore the 2 GiB startup, commit, and recovery reserve during drained Maintenance. The backup suffix is `.before-vram-reserve-1gib`. Reverse this change before earlier launcher changes. Verify Normal, the 27B at 128K, and zero active HEVC tickets after rollback.
