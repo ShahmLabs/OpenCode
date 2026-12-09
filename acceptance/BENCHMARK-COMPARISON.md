@@ -675,3 +675,21 @@ Four fresh scenarios exercised grounded tool selection, exact retry, access deni
 The control and evidence-instruction variants both reported a failed record as passed after seeing a contradictory free-form note. Every arm performed the required bounded retry. In the denial case the two format misses were fenced JSON with the correct status. The terminal arm contract disallowed new calls after a terminal result, so that arm verifies the request constraint rather than freely chosen stopping behavior.
 
 The tested projection is appropriate for a known record schema when the user needs only those fields. The result does not support dropping free text from general tools. This was a single-seed gateway bench, with no production prompt, tool cache or model change. Run `python -B acceptance/verification/verify-workflow-tool-judgment.py <new-results.jsonl>` for the first three arms or add `--typed-terminal` for the fourth. Evidence is in `D:/AI/OpenCode-FineTuning/workflow-tool-judgment-projection-20261210-022630.jsonl` and `workflow-tool-judgment-typed-20261210-022735.jsonl`.
+
+## Production 128K reliability after the live context handoff
+
+The combined serving verifier passed after AWAC restored the production context to 131,072 tokens. Both model inventories matched before and after at epoch 435. The Intel 4B passed before and after the workload, the CPU projector passed both image checks, and the independently graded short coding output passed all three checks in the existing offline verifier. The short coding request decoded at 110.66 tokens/s.
+
+| Measure | Cold request | Identical repeat |
+| --- | ---: | ---: |
+| Input tokens | 120,289 | 120,289 |
+| Prefill | 163.551 s | 0.137 s |
+| Wall time | 164.211 s | 0.753 s |
+| Decode | 57.81 tokens/s | 57.67 tokens/s |
+| Exact recall | 3/3 | 3/3 |
+
+The workload's one-second resource samples recorded at least 1,983 MiB of free dedicated VRAM and 3,309 MiB of available host RAM, with peak Windows commit of 64,215 MiB. Against the prior matched epoch-414 run, cold prefill differed by under one second and warm prefill by 2 ms. Peak host commit was 1,769 MiB higher, measured system-wide. The readings include other Windows workloads.
+
+Seven AWAC and OpenCode snapshots over 311 seconds covered active inference and the return to idle. Every sample showed Normal, ready, no fault, an open gateway, matching 128K limits, the pinned digest at epoch 435 and zero active HEVC work. Both HEVC drain requests remained present. The four recent Kuma inference heartbeats were up, and Docker reported healthy Ollama and Kuma. This window did not exercise fresh boot or sustained resource pressure. No settings changed and no training ran.
+
+Evidence is under D:/AI/OpenCode-FineTuning/production-reliability-20261210-024832, including results.json, one-second VRAM and host-memory traces, the independent TAP and AWAC snapshots.
