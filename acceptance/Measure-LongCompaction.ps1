@@ -3,6 +3,7 @@ param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
     [ValidateRange(2000, 5700)] [int] $Records = 2600,
     [ValidateSet('control', 'brief', 'capped')] [string[]] $Modes = @('control', 'brief', 'capped'),
+    [ValidateRange(128, 4096)] [int] $SummaryCap = 480,
     [switch] $Automatic
 )
 
@@ -94,16 +95,17 @@ export default { id: "acceptance-brief-compaction", async setup(ctx) { await ctx
     }
     if ($mode -eq 'capped') {
         New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
-        @'
+        $capPlugin = @'
 export default {
   id: "acceptance-capped-compaction",
   async setup(ctx) {
     await ctx.session.hook("compaction", (event) => {
-      event.options.maxTokens = 480;
+      event.options.maxTokens = __SUMMARY_CAP__;
     });
   },
 };
-'@ | Set-Content "$config/plugins/capped-compaction.ts"
+'@
+        $capPlugin.Replace('__SUMMARY_CAP__', [string]$SummaryCap) | Set-Content "$config/plugins/capped-compaction.ts"
     }
 
     $start = [Diagnostics.ProcessStartInfo]::new($launcher)
@@ -165,8 +167,12 @@ export default {
         if ($Automatic) {
             $compactionMs = if ($follow -and $checkpoint) { $follow.time.created - $checkpoint.time.created }
         }
+        $epochAfter = $null
+        $epochCheckError = $null
+        try { $epochAfter = Get-RunnerEpoch } catch { $epochCheckError = $_.Exception.Message }
         $row = [ordered]@{
             mode = $mode; epoch = $epoch; automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
+            summaryCap = if ($mode -eq 'capped') { $SummaryCap }
             compactionMs = $compactionMs; compactionReason = $checkpoint.reason; compactionTokens = $checkpoint.tokens
             compactionStatus = if ($checkpoint) { $checkpoint.status } else { 'missing' }
             compactionError = $checkpoint.error; followAnswered = [bool]$reply
@@ -174,11 +180,13 @@ export default {
             summaryMatch = if ($checkpoint.summary) { @($facts | Where-Object { $checkpoint.summary -match [regex]::Escape($_) }).Count }
             followMatch = if ($reply) { @($facts | Where-Object { $reply -match [regex]::Escape($_) }).Count }
             followFirstTokenMs = if ($follow.time.firstToken) { $follow.time.firstToken - $sent }
-            followMs = $timer.ElapsedMilliseconds; followTokens = $follow.tokens; epochAfter = Get-RunnerEpoch
+            followMs = $timer.ElapsedMilliseconds; followTokens = $follow.tokens; epochAfter = $epochAfter
+            epochCheckError = $epochCheckError
         }
         $results += $row
         ConvertTo-Json -InputObject $results -Depth 10 | Set-Content "$trace/results.json"
         ConvertTo-Json -InputObject $row -Depth 10 -Compress
+        if ($epochCheckError) { throw "Post-trial runner verification failed. Evidence saved in $trace. $epochCheckError" }
         if ($row.epochAfter -ne $epoch) { throw 'Runner epoch changed during the trial.' }
     } finally {
         if (-not $server.HasExited) { $server.Kill($true); [void]$server.WaitForExit(10000) }
