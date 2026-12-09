@@ -248,7 +248,8 @@ def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None):
                 vision = evaluate_projector(request)
                 (args.output / "vision.json").write_text(json.dumps(vision, indent=2), encoding="utf-8")
                 print(f"Projector {projector_device}: {sum(case['passed'] for case in vision)}/{len(vision)} image checks", flush=True)
-                return []
+                if not args.validate_projector_cache:
+                    return []
             record = []
             for name in ("rollup", "job-queue", "time-windows"):
                 prompt = (source / f"{name}-prompt.md").read_text(encoding="utf-8")
@@ -309,6 +310,7 @@ def main():
     parser.add_argument("--projector", type=Path, help="Compare GPU and CPU placement of the pinned 128K projector.")
     parser.add_argument("--projector-without-mtp", action="store_true", help="Run the matched projector control without speculation.")
     parser.add_argument("--projector-cache-seed", type=Path, help="Compare an empty CUDA cache against a local cache copy.")
+    parser.add_argument("--validate-projector-cache", type=Path, help="Run vision and held-out tasks after a fresh start with a saved MTP cache.")
     args = parser.parse_args()
     if args.draft_kv and not args.mtp_only:
         parser.error("--draft-kv requires --mtp-only")
@@ -320,9 +322,11 @@ def main():
         parser.error("--projector-without-mtp requires --projector")
     if args.projector_cache_seed and not args.projector:
         parser.error("--projector-cache-seed requires --projector")
+    if args.validate_projector_cache and (not args.projector or args.projector_cache_seed or args.projector_without_mtp):
+        parser.error("--validate-projector-cache requires just the MTP projector profile")
     args.output.mkdir(parents=True, exist_ok=False)
-    if args.projector_cache_seed:
-        seed = args.projector_cache_seed
+    if args.projector_cache_seed or args.validate_projector_cache:
+        seed = args.projector_cache_seed or args.validate_projector_cache
         entries = [seed, *seed.rglob("*")]
         if any(path.is_symlink() or path.is_junction() for path in entries):
             raise RuntimeError("CUDA cache snapshots require an ordinary directory tree.")
@@ -330,7 +334,8 @@ def main():
         if not seed_files:
             raise RuntimeError("The source CUDA cache is empty.")
         output = args.output
-        for name in ("empty-cache", "seeded-cache"):
+        arms = ("seeded-cache",) if args.validate_projector_cache else ("empty-cache", "seeded-cache")
+        for name in arms:
             args.output = output / name
             args.output.mkdir()
             cache = args.output / "cuda-cache"
@@ -345,7 +350,9 @@ def main():
                         files[path.relative_to(cache).as_posix()] = file_digest(handle, "sha256").hexdigest()
             record = {"initial_files": files}
             (args.output / "cache.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
-            run_case(args, "base", mtp=not args.projector_without_mtp, projector_device="none", cuda_cache=cache)
+            records = run_case(args, "base", mtp=not args.projector_without_mtp, projector_device="none", cuda_cache=cache)
+            if args.validate_projector_cache:
+                (args.output / "comparison-mtp.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
         return
     if args.projector:
         output = args.output

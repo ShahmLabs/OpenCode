@@ -34,6 +34,8 @@ param(
     [switch] $ProjectorWithoutMtp,
     [Parameter(ParameterSetName = 'Evaluate')]
     [switch] $CompareProjectorCache,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [string] $ValidateProjectorCache,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -48,6 +50,9 @@ if ($CompareProjector -and (!$MtpOnly -or $DraftKv -or $Context -ne 131072)) {
 }
 if ($ProjectorWithoutMtp -and !$CompareProjector) { throw '-ProjectorWithoutMtp requires -CompareProjector.' }
 if ($CompareProjectorCache -and !$CompareProjector) { throw '-CompareProjectorCache requires -CompareProjector.' }
+if ($ValidateProjectorCache -and (!$CompareProjector -or $CompareProjectorCache -or $ProjectorWithoutMtp)) {
+    throw '-ValidateProjectorCache requires just the MTP projector profile.'
+}
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
@@ -130,6 +135,10 @@ try {
             throw 'The pinned production projector failed verification.'
         }
     }
+    if ($ValidateProjectorCache) {
+        $ValidateProjectorCache = (Resolve-Path -LiteralPath $ValidateProjectorCache).ProviderPath
+        if (!(Test-Path -LiteralPath $ValidateProjectorCache -PathType Container)) { throw 'The cache seed must be a directory.' }
+    }
     $linuxRoot = & wsl.exe -d kali-linux --exec wslpath -a $root.Replace('\', '/')
     if ($LASTEXITCODE -or !$linuxRoot) { throw 'Failed to resolve the WSL pilot path.' }
     $status = Invoke-Awac 'status'
@@ -202,6 +211,7 @@ try {
             if ($CompareProjectorCache) {
                 $arguments += @('--projector-cache-seed', 'C:/Program Files/AWAC/state/native-residency/cuda-cache-27b')
             }
+            if ($ValidateProjectorCache) { $arguments += @('--validate-projector-cache', $ValidateProjectorCache) }
             & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return

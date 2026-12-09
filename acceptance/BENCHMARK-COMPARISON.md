@@ -522,3 +522,23 @@ Both no-MTP arms had 12 non-consecutive token-position warnings, matching the MT
 | Copied AWAC cache | 3,834 MiB | 10.88 s | 1.74 s | 2/2 |
 
 The copy saved **31.37 seconds** on the first request in this pair. The seeded runner added four cache files. This supports CUDA cache state as a major contributor to the first-image delay. The evidence is one ordered pair across process starts. The combined serving profile and first-image behavior from a fully populated MTP cache remain unverified. Both image requests still accepted zero draft tokens. Evidence is in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-230603`, including the two cache manifests and raw `vision.json` files.
+
+#### Restart from the MTP-generated cache and run the full suite
+
+`-MtpOnly -CompareProjector -ValidateProjectorCache <saved-cache-directory>` starts a fresh CPU-projector runner from a scratch copy of the completed MTP cache. It runs the vision probe before the held-out coding, tool-use, and near-limit recall checks on the same process. The new run started with all 43 files from the previous seeded arm. The source hashes still matched after the copy, and the base runner reported an empty adapter inventory and a 131,072-token context.
+
+| Measure | Result |
+| --- | ---: |
+| First / repeat image wall time | 2.36 / 1.74 s |
+| Image checks | 2/2 |
+| Mean warm coding decode | 107.09 TPS |
+| First coding fixture decode after images | 107.21 TPS |
+| Decode at 120,447 input tokens | 51.65 TPS |
+| End-to-end time for that recall turn | 171.89 s |
+| Independent coding assertions | 9/10 |
+| Tool-use checks / recall items | 5/5 and 3/3 |
+| Free VRAM at readiness / lowest sample | 3,828 / 3,753 MiB |
+| Lowest sampled available Windows RAM | 10,420 MiB |
+| Peak sampled Windows commit | 54,472 MiB |
+
+The only coding failure remained the rollup assertion seen in the earlier F16 MTP reference. The cold image, warmed text, and near-limit numbers apply to this isolated CPU-projector profile with reasoning disabled. The run does not include the independently resident 4B and serving workloads. It establishes the quality and latency gates for a combined-load pilot, with the 1 GiB dedicated VRAM floor still to be measured in that configuration. Evidence is under `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-231748/seeded-cache`, including `scores-mtp.json` and `profile-resources.csv`.
