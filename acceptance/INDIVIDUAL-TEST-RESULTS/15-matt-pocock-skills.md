@@ -1,5 +1,11 @@
 # 15 Matt Pocock Skills
 
+## Passing seeded workflow repair
+
+**PASS within the brief's evaluated scope.** The seeded follow-up used `matt-pocock`, `domain-modeling`, `codebase-design`, `to-spec` and `code-review`. Its ACP form clarified storage, concurrency, error responses and accessibility. The agent finished in 234.69 seconds with 7,784 output tokens and no provider errors. All seven workspace tests passed.
+
+Authenticated replay verified blank-input rejection, task completion and persistence across a fresh server process, stock addition, negative-stock rejection, concurrent identical reservations, changed-payload conflict rejection and oversell rejection. The dashboard served CPU, memory, storage capacity and free space, and service status. The storage implementation uses the Node `statfs` API, which returned valid capacity on Windows as well. Headless Chromium showed no horizontal overflow at 375 and 1280 px, dismissed the alert at both widths and passed 19 sampled text-contrast checks per viewport. The Impeccable verifier also checked for its own filter control, absent in the Matt dashboard. These checks cover the stated workflow and exercised controls. They do not certify full WCAG conformance. Evidence is in `EXECUTION-TRACES/test15-20261209-021646`.
+
 ## Live dashboard and inventory retry
 
 **PARTIAL.** The run passed 7/7 workspace tests but timed out at 369.12 seconds. Authenticated replay verified task creation, blank-title rejection, completion, persistence across restart, positive and negative stock-add handling, identical retries, and oversell rejection. A changed quantity with an existing reservation ID still returned HTTP 200. The signed-in dashboard fetched live metrics on Linux, including storage, but the exact PowerShell command used for Windows storage failed parameter binding.

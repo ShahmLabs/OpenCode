@@ -1,6 +1,6 @@
 # Final acceptance
 
-**Deployment acceptance is incomplete.** Across the verified follow-ups, 13 components passed within the scopes below, five remain partial, one failed and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
+**Deployment acceptance is incomplete.** Across the verified follow-ups, 14 components passed within the scopes below, four remain partial, one failed and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
 
 | Gate | Current state |
 | --- | --- |
@@ -33,7 +33,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 12 | UB-mode | FAIL | The best saved patch passed 6/8 on authenticated replay, with negative stock additions and conflicting reservation IDs still failing. The post-reboot 128K retry timed out with 7/9 workspace tests and 0/6 independent checks. The runner remained loaded. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#post-reboot-128k-retry) |
 | 13 | Crapper | PASS | Baseline CRAP 72.8 and 25% coverage were measured. Shipping complexity fell from 12 to 5 and all 36 independent parity checks passed. [Result](INDIVIDUAL-TEST-RESULTS/13-crapper.md#64k-shipping-contract-candidate) |
 | 14 | Mutator | PASS | The agent improved from 9/21 to 19/21 mutant kills. All 31 tests passed independently. [Result](BENCHMARK-COMPARISON.md#quality-parser-follow-up) |
-| 15 | Matt Pocock Skills | PARTIAL | The post-reboot candidate verified restart persistence, blank-title rejection and identical reservation retries. It accepted negative stock additions, changed the original reservation interface and lacked a storage capacity metric. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#post-reboot-128k-retry) |
+| 15 | Matt Pocock Skills | PASS | The seeded follow-up verified all five skill invocations, four ACP clarifications, task persistence, inventory conflicts and live metrics. Scoped browser verification covered responsive layout, alert dismissal and text contrast. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#passing-seeded-workflow-repair) |
 | 16 | UML Viewer | PASS | The 128K run rendered all four fixture edges, reloaded a regenerated view and displayed Crapper measurements for three functions. Grok remains unverified. [Result](INDIVIDUAL-TEST-RESULTS/16-uml-viewer.md#128k-rerun-with-measured-quality-metrics) |
 | 17 | ECC | PARTIAL | A prior run verified project decision recall. The post-reboot 128K candidate passed 7/7 workspace and 3/3 inventory module tests. It passed 6/7 HTTP cases because one overlapping retry claimed success without reserving stock. [Results](INDIVIDUAL-TEST-RESULTS/17-ecc.md#post-reboot-128k-retry) |
 | 18 | Impeccable | PASS | Independent browser checks verified two viewport widths, accessible filter naming, alert dismissal and text contrast in the initial page state. Live screen-reader behavior remains unverified. [Result](INDIVIDUAL-TEST-RESULTS/18-impeccable.md#text-contrast-follow-up) |
