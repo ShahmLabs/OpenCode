@@ -110,7 +110,7 @@ def main():
             learning_rate=config["learningRate"], optim=config["optimizer"],
             seed=config["seed"], logging_steps=1, report_to="none", bf16=True,
             save_strategy="no", prediction_loss_only=True, push_to_hub=False,
-            dataloader_num_workers=0,
+            dataloader_num_workers=0, include_num_input_tokens_seen="non_padding",
         ),
     )
     batch = next(iter(trainer.get_train_dataloader()))
@@ -118,7 +118,12 @@ def main():
     if not (labels == -100).any() or not (labels != -100).any():
         raise ValueError("The trainer batch lost its completion-only label mask.")
     before = trainer.evaluate()["eval_loss"]
+    setup_peak = torch.cuda.max_memory_reserved()
+    torch.cuda.reset_peak_memory_stats()
+    training_started = time.monotonic()
     result = trainer.train()
+    training_seconds = time.monotonic() - training_started
+    training_peak = torch.cuda.max_memory_reserved()
     after = trainer.evaluate()["eval_loss"]
     if not all(math.isfinite(value) for value in (before, result.training_loss, after)):
         raise RuntimeError("Pilot returned a nonfinite training or evaluation loss.")
@@ -127,10 +132,12 @@ def main():
         "checkpoint": settings["checkpoint"], "steps": result.global_step,
         "trainable_lora_parameters": sum(count for _, count in trainable),
         "held_out_examples": len(validation), "before_loss": before, "after_loss": after,
+        "training_seconds": training_seconds, "training_input_tokens": trainer.state.num_input_tokens_seen,
+        "training_input_tokens_per_second": trainer.state.num_input_tokens_seen / training_seconds,
         "training_loss": result.training_loss, "elapsed_seconds": time.monotonic() - started,
         "peak_process_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
-        "peak_cuda_allocated_bytes": torch.cuda.max_memory_allocated(),
-        "peak_cuda_reserved_bytes": torch.cuda.max_memory_reserved(),
+        "setup_peak_cuda_reserved_bytes": setup_peak, "training_peak_cuda_reserved_bytes": training_peak,
+        "peak_cuda_reserved_bytes": max(setup_peak, torch.cuda.max_memory_reserved()),
     }
     (args.output / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(metrics), flush=True)

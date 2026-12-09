@@ -11,7 +11,7 @@
   },
   "training": {
     "steps": 20,
-    "sequenceLength": 1024,
+    "sequenceLength": 128,
     "microbatchSize": 1,
     "gradientAccumulationSteps": 4,
     "rank": 16,
