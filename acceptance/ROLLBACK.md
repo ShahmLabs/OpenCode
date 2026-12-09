@@ -31,6 +31,10 @@ The 17:22 UTC collector run on December 8, 2026 finished 97.226 seconds after th
 
 The publisher directory has no Git repository. The previous script is in `D:/Docker/Maintenance/Kuma-Collectors/Measure-UdpUtilization-V1.ps1.bak-udp-cadence-20261208-172853`. Its SHA-256 is `6D50CC8E3F0667F99ED4B20973B32DAA1B89110ABCFB1F3A1188887CE2802CE6`. Restore that file over the live publisher to revert the timing change and verify the hash before the next collector run.
 
+## WhisperSubs runtime verifier
+
+The approved configuration and image were restored before restarting AWAC. The protected `C:/Program Files/AWAC/wud_strict.py` was then replaced atomically with the verified environment-order fix. A fresh process checked both live containers against their original fingerprints and confirmed that changing a worker environment value still fails. The controller imports the update at its next start. To revert, an administrator can restore `C:/Program Files/AWAC/state/wud_strict.before-compose-env-order.py` over `wud_strict.py` and verify the original SHA-256 `8374391DBA489A0BD258945D12F1E652460FFD1285DE0E569A29AAE2E1EAF621`. The installed SHA-256 is `19C2B37A958BF74AF3CFB2C6F2D31EAF9A4C44FF5D43527D4F8D2F63C4264E36`.
+
 For future experiments, capture the harness config hashes, repository commit, active runner digest, context and residency before changing anything. Use a disposable guest snapshot, per-run config and separate adapter/output paths. Restore the guest snapshot or discard the candidate and verify the original route and fixture results before repeating a baseline. Keep full raw traces private and preserve earlier results as append-only run evidence.
 
 ## Windows prerequisites
