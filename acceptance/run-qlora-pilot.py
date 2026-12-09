@@ -147,7 +147,7 @@ def main():
             max_length=config["sequenceLength"], max_steps=args.steps,
             per_device_train_batch_size=config["microbatchSize"], per_device_eval_batch_size=1,
             gradient_accumulation_steps=config["gradientAccumulationSteps"],
-            learning_rate=config["learningRate"], lr_scheduler_type=config["lrScheduler"],
+            learning_rate=config["learningRate"], lr_scheduler_type=config["lrScheduler"], warmup_steps=0,
             optim=config["optimizer"],
             seed=config["seed"], logging_steps=1, report_to="none", bf16=True,
             save_strategy="no", prediction_loss_only=True, push_to_hub=False,
