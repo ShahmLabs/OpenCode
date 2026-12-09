@@ -604,3 +604,17 @@ In a fresh private profile with a 65,536-token OpenCode limit and the unchanged 
 The same cap then passed on the physical 64K fallback at epoch 410. The initial prompt used 58,293 tokens, the summary retained 5/5 facts, and the follow-up retained 5/5. The compaction interval was 20.13 seconds and the first follow-up token arrived after 20.88 seconds. The earlier 9.51-second uncapped physical 64K run lost all five facts. This result favors retention over elapsed time on this fixture. The cap ran only in the private benchmark profile.
 
 The isolated comparison used `-Context 65536 -RunnerContext 131072 -Automatic -Records 2750 -Modes control,capped -SummaryCap 1024`. The physical 64K validation omitted `-RunnerContext` and selected `-Modes capped`. Evidence is in `EXECUTION-TRACES/compaction-long-64k-20261209-214349` and `EXECUTION-TRACES/compaction-long-64k-20261209-214901`.
+
+#### Production stability replay after the 64K round trip
+
+The pinned 128K baseline returned to Normal at epoch 414 with the same 27B checkpoint, the Intel 4B, both HEVC drain requests and zero active HEVC tickets. The live gate required the exact post-PID-fix launcher. The two inventories matched at the start and finish, and the 4B replied before and after the long-context workload.
+
+| Measure | Cold near-limit request | Identical repeat |
+| --- | ---: | ---: |
+| Input tokens | 120,289 | 120,289 |
+| Prompt evaluation | 164.52 s | 0.139 s |
+| End-to-end time | 165.11 s | 0.743 s |
+| Decode | 57.35 TPS | 58.27 TPS |
+| Exact recall | 3/3 | 3/3 |
+
+The runner log confirmed reuse of 120,285 tokens on the repeat. Short coding ran at 109.49 TPS and passed 3/3 independent checks. Both images were correct. The lowest free dedicated RTX allocation was 1,823 MiB, minimum available Windows RAM was 4,633 MiB, and peak Windows commit was 62,446 MiB. The latest four Kuma inference-monitor heartbeats recorded status 1, and Docker reported healthy Ollama and Kuma containers. The replay covers session continuity and resource headroom for this load sequence. A fresh Windows boot and longer endurance remain separate checks. Evidence is under `D:/AI/OpenCode-FineTuning/production-baseline-20261210-005235`.

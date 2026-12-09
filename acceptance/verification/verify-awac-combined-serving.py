@@ -18,7 +18,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 MODEL = "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs"
 SMALL = "qwen3.5:4b-q4_K_M"
 DIGEST = "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"
-MTP_LAUNCHER_PIN = "e4e55fd0c14244adefacf0b7388120c98f9cf959ecb9739728872eb60b39b3ff"
+MTP_LAUNCHER_PIN = "6aaea11656a40240b9e03d2623fff41517f9817167e264d2f9a2520772e064e1"
+HEVC_STATE = Path("D:/Docker/Automation/Media-HEVC-Worker")
 LOCAL = build_opener(ProxyHandler({}))
 CASES = run_path(str(Path(__file__).with_name("compare-packed-adapter.py")))
 
@@ -34,7 +35,10 @@ def request(path, body=None, timeout=30):
 def inventory():
     launcher = Path(os.environ["ProgramFiles"]) / "AWAC/Start-AWACController.ps1"
     if sha256(launcher.read_bytes()).hexdigest() != MTP_LAUNCHER_PIN:
-        raise RuntimeError("The reviewed 128K MTP pilot is not installed.")
+        raise RuntimeError("The reviewed 128K MTP baseline is not installed.")
+    if not all((HEVC_STATE / name).is_file() for name in
+               ("coordinator-stop.request", "maintenance-drain.request.json")):
+        raise RuntimeError("Both HEVC drain requests must be present during 27B serving.")
     models = {row["name"]: row for row in request("api/ps")["models"]}
     large, small = models[MODEL], models[SMALL]
     if (large.get("digest") != DIGEST or large.get("device") != "CUDA0"
@@ -97,7 +101,7 @@ def main():
     args = parser.parse_args()
     before = inventory()
     args.output.mkdir(parents=True, exist_ok=False)
-    results = {"inventory_before": before}
+    results = {"launcher_sha256": MTP_LAUNCHER_PIN, "inventory_before": before}
     system = Path(os.environ["SystemRoot"]) / "System32"
     gpu_output = args.output / "dedicated-vram.csv"
     ram_output = args.output / "windows-memory.csv"
@@ -146,16 +150,20 @@ def main():
             calibrated = chat(MODEL, {"role": "user", "content": archive(256)}, 1)["prompt_eval_count"]
             if calibrated < 256:
                 raise RuntimeError(f"Insufficient archive calibration: {calibrated} tokens")
-            started = time.monotonic()
-            long = chat(MODEL, {"role": "user", "content": archive(256 * 117000 // calibrated)}, 128, 450)
-            actual = long["message"].get("content") or ""
-            try:
-                recalled = json.loads(actual)
-            except json.JSONDecodeError:
-                recalled = None
-            results["long"] = {"reply": long, "wall_seconds": time.monotonic() - started, "expected": expected,
-                               "recall_passed": recalled == expected,
-                               "tokens_per_second": long["eval_count"] * 1e9 / long["eval_duration"]}
+            message = {"role": "user", "content": archive(256 * 117000 // calibrated)}
+            for phase in ("long", "repeat_long"):
+                started = time.monotonic()
+                reply = chat(MODEL, message, 128, 450)
+                elapsed = time.monotonic() - started
+                try:
+                    recalled = json.loads(reply["message"].get("content") or "")
+                except json.JSONDecodeError:
+                    recalled = None
+                results[phase] = {"reply": reply, "wall_seconds": elapsed, "expected": expected,
+                                  "recall_passed": recalled == expected,
+                                  "tokens_per_second": reply["eval_count"] * 1e9 / reply["eval_duration"]}
+                print(f"Completed {phase} recall probe.", flush=True)
+            results["4b_after"] = chat(SMALL, {"role": "user", "content": "Reply OK."}, 8)
             results["inventory_after"] = inventory()
         finally:
             resources.close()
@@ -172,12 +180,16 @@ def main():
                       "tokens_per_second": result["tokens_per_second"],
                       "recall_passed": result["recall_passed"],
                       "free_dedicated_mib_min": results["free_dedicated_mib_min"]}), flush=True)
-    return not (before == results["inventory_after"] and small.get("done") is True and small.get("eval_count", 0) > 0
-                and all(item["passed"] for item in results["vision"]) and result["recall_passed"]
-                and 114688 <= result["reply"]["prompt_eval_count"] <= 122880
+    return not (before == results["inventory_after"]
+                and all(reply.get("done") is True and reply.get("eval_count", 0) > 0
+                        and reply["message"].get("content", "").strip().rstrip(".").lower() == "ok"
+                        for reply in (small, results["4b_after"]))
+                and all(item["passed"] for item in results["vision"])
+                and all(item["recall_passed"] and 114688 <= item["reply"]["prompt_eval_count"] <= 122880
+                        and item["tokens_per_second"] >= 40 for item in (result, results["repeat_long"]))
                 and results["coding"]["tokens_per_second"] >= 40
                 and results.get("available_ram_mib_min") is not None
-                and result["tokens_per_second"] >= 40 and (results["free_dedicated_mib_min"] or 0) >= 1024)
+                and (results["free_dedicated_mib_min"] or 0) >= 1024)
 
 
 if __name__ == "__main__":
