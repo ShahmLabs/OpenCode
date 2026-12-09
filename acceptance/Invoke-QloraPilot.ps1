@@ -30,6 +30,8 @@ param(
     [int] $DraftMicrobatch,
     [Parameter(ParameterSetName = 'Evaluate')]
     [switch] $CompareProjector,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [switch] $ProjectorWithoutMtp,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -42,6 +44,7 @@ if ($DraftMicrobatch -and !$DraftKv) { throw '-DraftMicrobatch requires -DraftKv
 if ($CompareProjector -and (!$MtpOnly -or $DraftKv -or $Context -ne 131072)) {
     throw '-CompareProjector requires 128K -MtpOnly with the default F16 draft cache.'
 }
+if ($ProjectorWithoutMtp -and !$CompareProjector) { throw '-ProjectorWithoutMtp requires -CompareProjector.' }
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
@@ -176,6 +179,7 @@ try {
             if ($DraftKv) { $arguments += @('--draft-kv', $DraftKv) }
             if ($DraftMicrobatch) { $arguments += @('--draft-microbatch', $DraftMicrobatch) }
             if ($CompareProjector) { $arguments += @('--projector', $projector.FullName) }
+            if ($ProjectorWithoutMtp) { $arguments += '--projector-without-mtp' }
             & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return

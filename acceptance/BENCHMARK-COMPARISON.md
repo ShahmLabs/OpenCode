@@ -498,3 +498,16 @@ The completed paired test produced the following results with both arms at 128K,
 | CPU | 3,793 MiB | 3,768 MiB | 11,169 MiB | 54,470 MiB | 41.76 / 1.70 s | 2/2 |
 
 Moving the projector to CPU freed 1,139 MiB at readiness and increased sampled peak host commit by 413 MiB. Both F16 MTP arms logged non-consecutive image token positions and accepted zero draft tokens in the image requests. Cold image latency was above 40 seconds on both profiles. The image timings compare two drained benchmark arms. The combined serving footprint and first-image latency under an optimized MTP production path remain unverified. Keep the original serving profile pending those checks. Raw runner logs, vision responses and host resource samples are under `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-223606`.
+
+#### Matched projector run with speculation disabled
+
+The source at the installed runner revision, `17701e48d`, disables per-request speculation settings. A request containing `speculative.n_max` is therefore not a verified opt-out. Add `-ProjectorWithoutMtp` to the paired projector launcher to run the control with speculation disabled at startup. The runner confirmed 128K, the expected projector backend, and no `draft-mtp` implementation in both arms. [Pinned server schema](https://raw.githubusercontent.com/ggml-org/llama.cpp/17701e48d/tools/server/server-schema.cpp)
+
+| Projector | MTP | Free VRAM at readiness | First / repeat image wall time | Image checks |
+| --- | --- | ---: | ---: | ---: |
+| CUDA | On | 2,654 MiB | 45.32 / 0.45 s | 2/2 |
+| CUDA | Off | 4,238 MiB | 36.69 / 0.59 s | 2/2 |
+| CPU | On | 3,793 MiB | 41.76 / 1.70 s | 2/2 |
+| CPU | Off | 5,377 MiB | 32.67 / 1.90 s | 2/2 |
+
+Both no-MTP arms had 12 non-consecutive token-position warnings, matching the MTP arms. The first image remained slow with speculation disabled. In this isolated comparison, MTP cost 1,584 MiB of ready VRAM on either placement and coincided with 8.64 to 9.09 seconds of additional first-image wall time. CPU placement saved 1,139 MiB at readiness in both cases. Windows and kernel-cache state can vary across starts. The isolated environment does not set AWAC's dedicated CUDA cache path, so the large remaining first-image cost is not attributable to speculation alone. Evidence is in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261209-225049`.

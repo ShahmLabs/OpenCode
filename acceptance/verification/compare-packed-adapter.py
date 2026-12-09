@@ -174,6 +174,8 @@ def run_case(args, model, *, mtp=False, projector_device=None):
     if projector_device:
         command.extend(("--mmproj", str(args.projector), "--mmproj-device", projector_device,
                         "--load-mode", "dio", "--no-host", "--override-tensor", r"^token_embd\.weight$=CUDA0"))
+        if not mtp:
+            command.extend(("--log-verbosity", "4"))
     if mtp:
         command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling", "--log-verbosity", "4"))
         if args.draft_kv:
@@ -301,6 +303,7 @@ def main():
     parser.add_argument("--draft-kv", choices=("q8_0", "q4_0"), help="Test the base MTP draft cache only.")
     parser.add_argument("--draft-microbatch", type=int, help="Set the draft context's physical batch size (1–128).")
     parser.add_argument("--projector", type=Path, help="Compare GPU and CPU placement of the pinned 128K projector.")
+    parser.add_argument("--projector-without-mtp", action="store_true", help="Run the matched projector control without speculation.")
     args = parser.parse_args()
     if args.draft_kv and not args.mtp_only:
         parser.error("--draft-kv requires --mtp-only")
@@ -308,13 +311,15 @@ def main():
         parser.error("--draft-microbatch requires --draft-kv and a value from 1 to 128")
     if args.projector and (not args.mtp_only or args.context != 131072 or args.draft_kv):
         parser.error("--projector requires 128K --mtp-only with the default F16 draft cache")
+    if args.projector_without_mtp and not args.projector:
+        parser.error("--projector-without-mtp requires --projector")
     args.output.mkdir(parents=True, exist_ok=False)
     if args.projector:
         output = args.output
         for name, device in (("projector-cuda", "CUDA0"), ("projector-cpu", "none")):
             args.output = output / name
             args.output.mkdir()
-            run_case(args, "base", mtp=True, projector_device=device)
+            run_case(args, "base", mtp=not args.projector_without_mtp, projector_device=device)
         return
     if not args.mtp_only:
         records = run_case(args, "base") + run_case(args, "adapter")
