@@ -27,14 +27,13 @@ def runner_environment(runner):
     return env
 
 
-def compare(args):
+def run_case(args, label):
     source = Path(__file__).resolve().parent.parent / "held-out"
-    args.output.mkdir(parents=True, exist_ok=False)
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     key = secrets.token_hex(32)
-    key_file = args.output / "runner.key"
+    key_file = args.output / f"{label}-runner.key"
     key_file.write_text(key + "\n", encoding="ascii")
 
     def request(path, data=None, timeout=30):
@@ -45,25 +44,26 @@ def compare(args):
             return json.load(reply)
 
     command = [
-        str(args.runner), "--model", str(args.base), "--lora", str(args.adapter),
-        "--lora-init-without-apply", "--api-key-file", str(key_file),
+        str(args.runner), "--model", str(args.base), "--api-key-file", str(key_file),
         "--host", "127.0.0.1", "--port", str(port), "--alias", "adapter-evaluation",
         "--offline", "--no-webui", "--jinja", "--no-context-shift",
         "--device", "CUDA0", "-ngl", "999", "-np", "1", "-c", str(args.context),
         "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0",
         "--cache-ram", "256", "-b", "512", "-ub", "128", "--spec-type", "none",
-        "--chat-template-kwargs", '{"enable_thinking":false}',
+        "--reasoning", "off",
     ]
+    if label == "adapter":
+        command.extend(("--lora", str(args.adapter)))
     runner = None
     try:
-        with (args.output / "runner.log").open("wb") as log:
+        with (args.output / f"{label}-runner.log").open("wb") as log:
             runner = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log,
                                       stderr=subprocess.STDOUT, cwd=args.runner.parent,
                                       env=runner_environment(args.runner), creationflags=subprocess.CREATE_NO_WINDOW)
             deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
                 if runner.poll() is not None:
-                    raise RuntimeError(f"Runner exited with code {runner.returncode}. See runner.log.")
+                    raise RuntimeError(f"Runner exited with code {runner.returncode}. See {label}-runner.log.")
                 try:
                     if request("health", timeout=3)["status"] == "ok":
                         break
@@ -73,11 +73,25 @@ def compare(args):
                 raise TimeoutError("The runner did not become ready.")
 
             adapters = request("lora-adapters")
-            if len(adapters) != 1 or adapters[0]["id"] != 0 or adapters[0]["scale"] != 0:
-                raise RuntimeError("The adapter did not load in the expected disabled state.")
+            (args.output / f"{label}-adapters.json").write_text(json.dumps(adapters, indent=2), encoding="utf-8")
+            if label == "base" and adapters:
+                raise RuntimeError("The base run unexpectedly loaded an adapter.")
+            if label == "adapter" and (
+                len(adapters) != 1 or adapters[0]["scale"] != 1
+                or Path(adapters[0]["path"]).resolve() != args.adapter.resolve()
+            ):
+                raise RuntimeError("The runner did not confirm the requested adapter at scale one.")
             props = request("props")
             if props["default_generation_settings"]["n_ctx"] != args.context:
                 raise RuntimeError("The runner reported a different context size.")
+            gpu = subprocess.run(
+                ["nvidia-smi", "--query-gpu=memory.used,memory.free", "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+            used, free = (int(value) for value in gpu.stdout.strip().split(","))
+            (args.output / f"{label}-ready.json").write_text(json.dumps({
+                "context": args.context, "device_used_mib": used, "device_free_mib": free,
+            }, indent=2), encoding="utf-8")
             record = []
             for name in ("rollup", "job-queue", "time-windows"):
                 prompt = (source / f"{name}-prompt.md").read_text(encoding="utf-8")
@@ -86,27 +100,23 @@ def compare(args):
                     f"{prompt}\nCurrent module:\n```javascript\n{seed}\n```\n"
                     "Return only the complete revised module in one JavaScript code block."
                 )}]
-                for label, scale in (("base", 0), ("adapter", 1)):
-                    request("lora-adapters", [{"id": 0, "scale": scale}])
-                    if request("lora-adapters")[0]["scale"] != scale:
-                        raise RuntimeError("The runner did not apply the requested LoRA scale.")
-                    started = time.monotonic()
-                    reply = request("v1/chat/completions", {
-                        "model": "adapter-evaluation", "messages": messages, "temperature": 0,
-                        "seed": 3407, "max_tokens": 640, "cache_prompt": False,
-                    }, timeout=120)
-                    elapsed = time.monotonic() - started
-                    body = reply["choices"][0]["message"].get("content") or ""
-                    target = args.output / f"{label}-{name}"
-                    target.with_suffix(".json").write_text(json.dumps(reply, indent=2), encoding="utf-8")
-                    block = re.fullmatch(r"\s*```(?:javascript|js|mjs)?\s*\n(.*?)\n```\s*", body, re.S)
-                    target.with_suffix(".mjs").write_text(block.group(1) if block else body, encoding="utf-8")
-                    record.append({
-                        "task": name, "model": label, "wall_seconds": elapsed,
-                        "timings": reply.get("timings"), "usage": reply.get("usage"),
-                    })
-                    print(f"{label} {name} generated", flush=True)
-            (args.output / "comparison.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
+                started = time.monotonic()
+                reply = request("v1/chat/completions", {
+                    "model": "adapter-evaluation", "messages": messages, "temperature": 0,
+                    "seed": 3407, "max_tokens": 640, "cache_prompt": False,
+                }, timeout=120)
+                elapsed = time.monotonic() - started
+                body = reply["choices"][0]["message"].get("content") or ""
+                target = args.output / f"{label}-{name}"
+                target.with_suffix(".json").write_text(json.dumps(reply, indent=2), encoding="utf-8")
+                block = re.fullmatch(r"\s*```(?:javascript|js|mjs)?\s*\n(.*?)\n```\s*", body, re.S)
+                target.with_suffix(".mjs").write_text(block.group(1) if block else body, encoding="utf-8")
+                record.append({
+                    "task": name, "model": label, "wall_seconds": elapsed,
+                    "timings": reply.get("timings"), "usage": reply.get("usage"),
+                })
+                print(f"{label} {name} generated", flush=True)
+            return record
     finally:
         try:
             if runner is not None and runner.poll() is None:
@@ -121,7 +131,10 @@ def main():
     for name in ("runner", "base", "adapter", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--context", type=int, choices=(4096, 65536, 131072), default=131072)
-    compare(parser.parse_args())
+    args = parser.parse_args()
+    args.output.mkdir(parents=True, exist_ok=False)
+    records = run_case(args, "base") + run_case(args, "adapter")
+    (args.output / "comparison.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":
