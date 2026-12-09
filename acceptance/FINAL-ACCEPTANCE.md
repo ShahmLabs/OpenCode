@@ -1,6 +1,6 @@
 # Final acceptance
 
-**Deployment acceptance is incomplete.** Across the verified follow-ups, 16 components passed within the scopes below, three remain partial and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
+**Deployment acceptance is incomplete.** Across the verified follow-ups, 17 components passed within the scopes below, two remain partial and one is blocked. These results come from several isolated configurations. The first candidate matrix records the results of the common candidate profile.
 
 | Gate | Current state |
 | --- | --- |
@@ -30,7 +30,7 @@ The host-safe cases used the local inference route, fresh workspaces and one inf
 | 09 | Untangle Codebase | PASS | The dependency cycle was removed and all seven evaluator tests passed. [Result](BENCHMARK-COMPARISON.md#component-rerun) |
 | 10 | Ponytail Lite | PASS | The passing 128K candidate invoked Ponytail and passed headless browser sign-in, labeled task creation and completion. An independent HTTP replay verified restart persistence and invalid-input rejection. [Results](INDIVIDUAL-TEST-RESULTS/10-ponytail-lite.md#passing-128k-ui-follow-up) |
 | 11 | Karpathy Skills | PASS | The 128K contract candidate fixed invalid quantities and concurrent overselling. All three private checks passed. [Result](INDIVIDUAL-TEST-RESULTS/11-karpathy-skills.md#matched-128k-reservation-contract-comparison) |
-| 12 | UB-mode | PARTIAL | The best 128K repair used TDD and passed 17/17 workspace, 9/9 public and 13/13 independent checks. The candidate on 128K MTP ran Crapper with fresh coverage during the session. Its matched rerun passed 18/18 workspace, 9/9 public and 10/10 independent checks, killed 24/36 mutants and correctly skipped Dryer for JavaScript. It misclassified the changed stock-add guard and left four `add` mutants alive. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#fresh-coverage-in-the-128k-mtp-candidate) |
+| 12 | UB-mode | PASS | The best 128K repair used TDD. A scoped follow-up at 128K MTP passed 26/26 workspace, 9/9 public and 10/10 independent checks. It killed all 23 non-equivalent mutants in the three changed inventory functions. Fresh Crapper line coverage reached 100% for those functions. The candidate correctly reported Dryer as unsupported for JavaScript. [Results](INDIVIDUAL-TEST-RESULTS/12-ub-mode.md#stock-add-and-reservation-gate-acceptance) |
 | 13 | Crapper | PASS | Baseline CRAP 72.8 and 25% coverage were measured. Shipping complexity fell from 12 to 5 and all 36 independent parity checks passed. [Result](INDIVIDUAL-TEST-RESULTS/13-crapper.md#64k-shipping-contract-candidate) |
 | 14 | Mutator | PASS | The agent improved from 9/21 to 19/21 mutant kills. All 31 tests passed independently. [Result](BENCHMARK-COMPARISON.md#quality-parser-follow-up) |
 | 15 | Matt Pocock Skills | PASS | The seeded follow-up verified all five skill invocations, four ACP clarifications, task persistence, inventory conflicts and live metrics. Scoped browser verification covered responsive layout, alert dismissal and text contrast. [Results](INDIVIDUAL-TEST-RESULTS/15-matt-pocock-skills.md#passing-seeded-workflow-repair) |

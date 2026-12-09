@@ -1,5 +1,13 @@
 # 12 UB-mode
 
+## Stock-add and reservation gate acceptance
+
+**PASS for the reservation scenario.** The 128K candidate loaded UB-mode and UB Gates and tested the changed stock-add guard, eligibility predicate and reservation method. The submitted patch changed tests only. The application files matched the previous TDD implementation by hash. The workspace suite grew from 17/17 to 26/26, the public contract passed 9/9, and the independent network-disabled replay passed 10/10. The session completed in 161.75 seconds at epoch 385.
+
+Mutator improved from 23/36 to 27/36 for the full inventory module. It killed 23 of 25 mutants in the three affected functions. The survivors replace `?? 0` with `|| 0` when reading stock in `add` and `reserve`. These expressions behave identically within the public API's stock domain, where an absent entry and a zero balance both yield zero, and positive values pass through. The other seven survivors are in unchanged discount and shipping code.
+
+Crapper ran against fresh coverage. It measured 100% line coverage for all three affected functions. The CRAP scores were 4.0 for `add`, 3.0 for `canReserve`, and 9.0 for `reserve`. OpenCode read Dryer help, correctly reported JavaScript as unsupported, and issued no denied shell calls. Evidence is in `EXECUTION-TRACES/test12-20261209-210614`, including `evaluator-ub-stock-gate-replay.tap`. The scoped task is saved as `ub-stock-gate-followup.input` in the acceptance evidence directory.
+
 ## Fresh coverage in the 128K MTP candidate
 
 The fixed workspace verifier now records fresh Node LCOV from the same disposable fixture after the workspace and public checks pass. The candidate invoked Crapper with that report in the same session. It measured `reserve` at 100% line coverage and CRAP 9.0, `canReserve` at 100% and CRAP 3.0, and `add` at 50% and CRAP 6.0. The implementation files matched the seed. The submitted test raised workspace checks from 17/17 to 18/18 and mutant kills from 23/36 to 24/36. The public verifier passed 9/9 and the independent offline replay passed 10/10.
