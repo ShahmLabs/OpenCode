@@ -193,6 +193,26 @@ def deploy_to_held_training(prior, projected, change):
     print("AWAC restarted in Training with the original lease and drain intact.", flush=True)
 
 
+MTP_128K_LAUNCHER_PINS = (
+    "68205288DD97C1752D0ED2128ABF6B8D7FDB9AB4EA988A806334D6B24BB64372",
+    "A1617186EFC7C7B848EE5EFE4ACD7E8DF1A0FD3D2E1A5397670327DA54D4E0AF",
+)
+MTP_128K_MODULE_PINS = {
+    "runner_profile.py": (
+        "4D4E20B3B0709D4A330DAE9BD348DC31FA2D616670D87899C44A7CC9284FCE3F",
+        "669F43E79BFE7FE028D4206AE69CBD8F43F2F054C10E5FE61A741519E33FE2A1",
+    ),
+    "residency_runtime.py": (
+        "A157DA52339C58F2A6E7FCD6A9AA8C5E97795DD9DE0C9034145167637B888CDD",
+        "F84E574510884008F14F3A4ED351A2F350B8997094175EEF42BC73B6DD17F6E3",
+    ),
+    "native_runner.py": (
+        "A4DD990B4716D1A3E64951DDC4EBE6AF2714AEAC508FDE89135AC7D9BEDD4480",
+        "FA69C7C8984ADF9C5BF806CF502BF0C09927597DDD2C065D40389CD83C0C0E66",
+    ),
+}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
@@ -204,6 +224,7 @@ def main():
     release.add_argument("--display-aware-release", action="store_true")
     release.add_argument("--training-recovery", action="store_true")
     release.add_argument("--desktop-acquisition", action="store_true")
+    release.add_argument("--mtp-128k", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -241,6 +262,10 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = DESKTOP_ACQUISITION_PINS, DESKTOP_ACQUISITION_LAUNCHER_PINS
         pin_count, change = 2, "desktop-acquisition"
+    elif args.mtp_128k:
+        module = ROOT / "state/native-residency/code/runner_profile.py"
+        pins, launcher_pins = MTP_128K_MODULE_PINS[module.name], MTP_128K_LAUNCHER_PINS
+        pin_count, change = 1, "mtp-128k"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
         pin_count, change = 2, "runtime-drain-retry"
@@ -248,7 +273,8 @@ def main():
     if digest(original) != pins[earlier]:
         raise RuntimeError(f"The installed {module.name} differs from the reviewed source.")
     updated = (project_drain_retry(original, earlier == 1) if module == MODULE
-               else project_patch(original, earlier == 1, module.name, change))
+               else project_patch(original, earlier == 1, module.name,
+                                  f"{change}-{module.stem}" if args.mtp_128k else change))
     sources = [(module, updated, pins[earlier], pins[later], pin_count)]
     if args.training_recovery:
         state_source = MODULE.read_bytes()
@@ -257,6 +283,16 @@ def main():
             raise RuntimeError(f"The installed {MODULE.name} differs from the reviewed source.")
         state_updated = project_patch(state_source, earlier == 1, MODULE.name, "training-recovery-state")
         sources.append((MODULE, state_updated, state_pins[earlier], state_pins[later], 2))
+    if args.mtp_128k:
+        for name, module_pins in MTP_128K_MODULE_PINS.items():
+            if name == module.name:
+                continue
+            extra = module.with_name(name)
+            original = extra.read_bytes()
+            if digest(original) != module_pins[earlier]:
+                raise RuntimeError(f"The installed {name} differs from the reviewed source.")
+            updated = project_patch(original, earlier == 1, name, f"{change}-{extra.stem}")
+            sources.append((extra, updated, module_pins[earlier], module_pins[later], 1))
     prior, projected = prepare_reviewed_controller_sources(sources, launcher_pins[earlier])
     if digest(projected[LAUNCHER]) != launcher_pins[later]:
         raise RuntimeError("The projected launcher differs from the reviewed release.")
