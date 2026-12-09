@@ -1,5 +1,11 @@
 # 12 UB-mode
 
+## Direct quality command guidance
+
+Two fresh seeded follow-ups used the same four reviewed Crapper, Dryer and Mutator command forms. When the command list appeared only in profile instructions, OpenCode loaded UB-mode but attempted `npm test` and a raw Node test command. Both were denied, and the session ended without running a quality check. Evidence is under `EXECUTION-TRACES/test12-20261209-150740`.
+
+With the same commands repeated in the candidate task, OpenCode loaded UB-mode and UB Gates, ran the workspace verifier and Crapper, inspected Dryer help, and ran Mutator twice. It added one test. Workspace checks rose from 17/17 to 18/18, public checks stayed at 9/9, and inventory mutant kills rose from 23/36 to 24/36. The evaluator's network-disabled replay passed all 10 reservation and authenticated HTTP checks. OpenCode also tried unapproved command variants and reached the time limit without a final verdict. The controller logged a Docker read failure during the run and then recovered. Those results keep UB-mode partial. Evidence is under `EXECUTION-TRACES/test12-20261209-150945`.
+
 ## Interrupted 128K rerun after the AWAC recovery fix
 
 A fresh session started from the best seeded implementation at residency epoch 325. OpenCode loaded UB-mode and UB Gates. Its ad hoc test commands were denied, and it had made no verified edits to the implementation or submitted test files when the provider returned `503 AI_MAINTENANCE`. The session exited with code 1 after 188.31 seconds. The four implementation and test files matched the prior seed by hash. An independent network-disabled replay on the saved workspace passed 10/10 reservation and authenticated HTTP checks. The interrupted session produced no new mutation or Dryer result, and the component remains partial. Evidence is under `EXECUTION-TRACES/test12-20261209-143734`, including `evaluator-ub-fault-replay.tap`.

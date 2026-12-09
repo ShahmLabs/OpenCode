@@ -382,6 +382,12 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
 
     $exe = "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
     $message = $contract + [Environment]::NewLine + [Environment]::NewLine + $section
+    if ($Candidate -and $Test -eq '12' -and $WorkspaceVerification -and $WorkspaceMutation -and $CommandGuidance) {
+        $message += "`n`nFor this follow-up, run the approved checks using these exact shell commands from the workspace:`n"
+        $message += "- $verifyCommand`n- $mutationCommand`n"
+        $message += ($AllowedShell | Where-Object { $_ -match '^(?:crapper|dryer) ' } | ForEach-Object { "- $_`n" }) -join ''
+        $message += 'Use the recorded command results in your verdict. If a command is denied, stop retrying that operation.'
+    }
     $begin = [DateTime]::UtcNow
     $title = $section.Split("`n", 2)[0].Trim().Substring(3)
     Write-Output "Capturing test $Test under $trace"
