@@ -375,3 +375,9 @@ The raw results, verifier output and runtime evidence are in `D:/AI/OpenCode-Fin
 Replay the deterministic coding checks with `Invoke-HostSuite.ps1 -ScoreAdapterComparison <comparison-directory>`. It uses the pinned Node image, mounts one generated module and its verifier read-only, disables networking, and records per-fixture exit codes and assertion counts. A verifier failure to load a module can prevent the remaining assertions in that fixture from running.
 
 After the comparison, AWAC returned to verified Normal. AWAC, Ollama and OpenCode agreed on 131,072 tokens for the original 27B digest at residency epoch 313. The 27B was on CUDA0, the 4B fallback was on Vulkan0, and AWAC showed zero active HEVC tickets with both drain request files still present.
+
+## Held-out tool-use baseline
+
+The unchanged 27B passed three fixture tasks through the production gateway's OpenAI-compatible chat route at residency epoch 317. It chose the expected read-only function with exact arguments in all three cases. It returned the requested stock count, stopped after an access denial, and reported an unknown build status after a missing record. The repeat check confirmed the same 131,072-token CUDA0 residency. Raw requests and replies are in `D:/AI/OpenCode-FineTuning/production-tool-use-20261209-140317.json`. The responses came from deterministic fixtures with no system access. The adapter has yet to run these cases.
+
+The smaller query/value pilot did not reach training in this session. The controller first refused Maintenance while the update interlock was occupied. After Docker recovery, a later attempt reached the GPU check and failed to obtain three consecutive idle samples. AWAC returned to Normal and the original model reloaded at 128K. The replayed rank-16 F16 coding verification still produced the same per-fixture results.
