@@ -64,6 +64,18 @@ DISPLAY_RELEASE_LAUNCHER_PINS = (
     MICROBATCH_128_LAUNCHER_PINS[1],
     "1CE31684E913D701F05E95F992A8D83D293E1576898F7629752501E6623F25BE",
 )
+TRAINING_RECOVERY_STATE_PINS = (
+    MODULE_PINS[1],
+    "3BDD7C701936225DCF0CDE45A74CED931C7A90F65CB91B2D45211E9E4C88E52C",
+)
+TRAINING_RECOVERY_HOST_PINS = (
+    DISPLAY_RELEASE_PINS[1],
+    "374C037488578C96DD7ECAAE3A6EDA33C5B40F477F7BF0D7F64E693944090001",
+)
+TRAINING_RECOVERY_LAUNCHER_PINS = (
+    DISPLAY_RELEASE_LAUNCHER_PINS[1],
+    "3326CD942547D962F5324E7B1A48EC04FB26C9AFDADC7878113B208C126E1BC0",
+)
 
 
 def digest(data):
@@ -182,6 +194,7 @@ def main():
     release.add_argument("--vram-reserve-1gib", action="store_true")
     release.add_argument("--128k-microbatch-128", action="store_true", dest="microbatch_128")
     release.add_argument("--display-aware-release", action="store_true")
+    release.add_argument("--training-recovery", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -211,6 +224,10 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = DISPLAY_RELEASE_PINS, DISPLAY_RELEASE_LAUNCHER_PINS
         pin_count, change = 2, "display-aware-release"
+    elif args.training_recovery:
+        module = ROOT / "state/production_host_acceptance.py"
+        pins, launcher_pins = TRAINING_RECOVERY_HOST_PINS, TRAINING_RECOVERY_LAUNCHER_PINS
+        pin_count, change = 2, "training-recovery-host"
     else:
         module, pins, launcher_pins = MODULE, MODULE_PINS, LAUNCHER_PINS
         pin_count, change = 2, "runtime-drain-retry"
@@ -220,6 +237,13 @@ def main():
     updated = (project_drain_retry(original, earlier == 1) if module == MODULE
                else project_patch(original, earlier == 1, module.name, change))
     sources = [(module, updated, pins[earlier], pins[later], pin_count)]
+    if args.training_recovery:
+        state_source = MODULE.read_bytes()
+        state_pins = TRAINING_RECOVERY_STATE_PINS
+        if digest(state_source) != state_pins[earlier]:
+            raise RuntimeError(f"The installed {MODULE.name} differs from the reviewed source.")
+        state_updated = project_patch(state_source, earlier == 1, MODULE.name, "training-recovery-state")
+        sources.append((MODULE, state_updated, state_pins[earlier], state_pins[later], 2))
     prior, projected = prepare_reviewed_controller_sources(sources, launcher_pins[earlier])
     if digest(projected[LAUNCHER]) != launcher_pins[later]:
         raise RuntimeError("The projected launcher differs from the reviewed release.")
