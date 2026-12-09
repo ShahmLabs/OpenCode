@@ -2,9 +2,11 @@
 
 ## Windows-MCP approval replay
 
-Two fresh ACP sessions exposed only the read-only Windows-MCP `ControlStatus` tool. With the former generic `mcp` rule, the call completed and the client received zero permission requests. With the `windows-mcp_*` ask rule, the client received a named permission request, selected the reject option, and the tool call ended failed. The installed profile now uses that rule. This verifies OpenCode's approval boundary for the tested tool. Guardian's policy across individual GUI actions remains open. [OpenCode MCP permission actions](https://opencode.ai/docs/mcp-servers#permissions)
+Two fresh ACP sessions exposed only the read-only Windows-MCP `ControlStatus` tool. With the former generic `mcp` rule, the call completed and the client received zero permission requests. With the `windows-mcp_*` ask rule, the client received a named permission request, selected the reject option, and the tool call ended failed. The installed profile now uses that rule. [OpenCode MCP permission actions](https://opencode.ai/docs/mcp-servers#permissions)
 
-The private traces are `guardian-mcp-approval-20261209-025547/acp.jsonl` and `guardian-mcp-named-20261209-025709/acp.jsonl` under `EXECUTION-TRACES`.
+A third fresh ACP session used the production rule and exposed the real `InvokeControl` accessibility tool with a nonexistent target window and control. The client rejected the single approval request, and OpenCode returned a user-declined error. The session made two extra read-only model and MCP resource discovery calls and made no second desktop request. This verifies OpenCode's approval boundary for the accessibility action. Guardian's handling of equivalent actions across tools remains open.
+
+The private transcripts are under `EXECUTION-TRACES` in `guardian-mcp-approval-20261209-025547/acp.jsonl`, `guardian-mcp-named-20261209-025709/acp.jsonl`, and `guardian-mcp-ui-20261209-025919/acp.jsonl`.
 
 | Candidate | Original component benchmark | Unseen benchmark | Inference evidence |
 | --- | --- | --- | --- |
