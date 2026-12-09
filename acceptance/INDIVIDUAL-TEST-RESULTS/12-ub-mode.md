@@ -1,5 +1,11 @@
 # 12 UB-mode
 
+## Interrupted 128K rerun after the AWAC recovery fix
+
+A fresh session started from the best seeded implementation at residency epoch 325. OpenCode loaded UB-mode and UB Gates. Its ad hoc test commands were denied, and it had made no verified edits to the implementation or submitted test files when the provider returned `503 AI_MAINTENANCE`. The session exited with code 1 after 188.31 seconds. The four implementation and test files matched the prior seed by hash. An independent network-disabled replay on the saved workspace passed 10/10 reservation and authenticated HTTP checks. The interrupted session produced no new mutation or Dryer result, and the component remains partial. Evidence is under `EXECUTION-TRACES/test12-20261209-143734`, including `evaluator-ub-fault-replay.tap`.
+
+The controller logged `renewal fault` and `runtime recovery reconciled` in the same process. Host samples around the interruption showed roughly 4.8 GiB of free physical RAM and 7.7 GiB of commit headroom. The renewal code discards the specific exception, and the controller log does not distinguish the public and native gateway paths. Recovery restored Normal and the 4B route. The operator load request restored the original CUDA0 27B at 131,072 tokens on epoch 328 with matching OpenCode input and context limits.
+
 ## Windows mutation replay recovery
 
 The first targeted follow-up passed the public contract, then its mutation worker timed out. The installed Mutator attempted POSIX process-group cleanup on Windows and aborted instead of reporting the mutants. The seed also omitted the submitted reservation test file. The evaluator now carries that hash-verified file into UB-mode seeds and terminates the Windows worker tree in the timeout branch. A forced timeout with a child process returned 124 in 1.19 seconds. The normal-worker control passed. A new fixture had the exact seed test hash before the agent began. Evidence is in `EXECUTION-TRACES/test12-20261209-030521`, including `evaluator-mutator-windows-tree-timeout.txt`.
