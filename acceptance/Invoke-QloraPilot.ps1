@@ -28,6 +28,8 @@ param(
     [Parameter(ParameterSetName = 'Evaluate')]
     [ValidateRange(1, 128)]
     [int] $DraftMicrobatch,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [switch] $CompareProjector,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -37,6 +39,9 @@ $ErrorActionPreference = 'Stop'
 if ($MtpOnly -and $CompareMtp) { throw 'Choose -CompareMtp or -MtpOnly.' }
 if ($DraftKv -and !$MtpOnly) { throw '-DraftKv requires -MtpOnly and evaluates the base alone.' }
 if ($DraftMicrobatch -and !$DraftKv) { throw '-DraftMicrobatch requires -DraftKv.' }
+if ($CompareProjector -and (!$MtpOnly -or $DraftKv -or $Context -ne 131072)) {
+    throw '-CompareProjector requires 128K -MtpOnly with the default F16 draft cache.'
+}
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
@@ -112,6 +117,13 @@ try {
         (Get-FileHash -LiteralPath $checkpoint.FullName).Hash -ne $expectedHash) {
         throw 'The pinned checkpoint failed verification.'
     }
+    if ($CompareProjector) {
+        $projector = Get-Item -LiteralPath (Join-Path $checkpoint.DirectoryName 'mmproj-BF16.gguf')
+        if ($projector.Length -ne 931145920 -or (Get-FileHash -LiteralPath $projector.FullName).Hash -ne
+            'B0D8D89E9C9C90E0FB8CA74742D9D9BD7CC0F966A29B6F8C14227000EA6BD89E') {
+            throw 'The pinned production projector failed verification.'
+        }
+    }
     $linuxRoot = & wsl.exe -d kali-linux --exec wslpath -a $root.Replace('\', '/')
     if ($LASTEXITCODE -or !$linuxRoot) { throw 'Failed to resolve the WSL pilot path.' }
     $status = Invoke-Awac 'status'
@@ -163,6 +175,7 @@ try {
             if ($MtpOnly) { $arguments += '--mtp-only' }
             if ($DraftKv) { $arguments += @('--draft-kv', $DraftKv) }
             if ($DraftMicrobatch) { $arguments += @('--draft-microbatch', $DraftMicrobatch) }
+            if ($CompareProjector) { $arguments += @('--projector', $projector.FullName) }
             & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return

@@ -1,13 +1,16 @@
 """Compare the base and a local LoRA sidecar on the held-out coding fixtures."""
 
 import argparse
+import base64
 import json
 import os
 import re
 import secrets
 import socket
+import struct
 import subprocess
 import time
+import zlib
 from hashlib import sha256
 from pathlib import Path
 from urllib.error import URLError
@@ -110,7 +113,34 @@ def evaluate_long_context(request):
             "wall_seconds": elapsed, "tokenized_input": measured, "input_verified": input_verified, "reply": reply}
 
 
-def run_case(args, model, *, mtp=False):
+def evaluate_projector(request):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    side = 448
+    pixels = (b"\x00" + b"\x00\x00\xff" * side) * side
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
+    image = "data:image/png;base64," + base64.b64encode(png).decode("ascii")
+    payload = {
+        "model": "adapter-evaluation", "temperature": 0, "seed": 3407, "max_tokens": 24,
+        "cache_prompt": False, "messages": [{"role": "user", "content": [
+            {"type": "image_url", "image_url": {"url": image}},
+            {"type": "text", "text": "What is the dominant color in this image? Answer in one word."},
+        ]}],
+    }
+    results = []
+    for _ in range(2):
+        started = time.monotonic()
+        reply = request("v1/chat/completions", payload, timeout=120)
+        elapsed = time.monotonic() - started
+        answer = (reply["choices"][0]["message"].get("content") or "").strip().rstrip(".").lower()
+        results.append({"passed": answer == "blue", "answer": answer, "wall_seconds": elapsed,
+                        "timings": reply.get("timings"), "usage": reply.get("usage")})
+    return results
+
+
+def run_case(args, model, *, mtp=False, projector_device=None):
     label = f"{model}-mtp" if mtp else model
     source = Path(__file__).resolve().parent.parent / "held-out"
     with socket.socket() as listener:
@@ -141,6 +171,9 @@ def run_case(args, model, *, mtp=False):
     ]
     if production_context:
         command.extend(("--ctx-checkpoints", "8"))
+    if projector_device:
+        command.extend(("--mmproj", str(args.projector), "--mmproj-device", projector_device,
+                        "--load-mode", "dio", "--no-host", "--override-tensor", r"^token_embd\.weight$=CUDA0"))
     if mtp:
         command.extend(("--spec-draft-n-max", "4", "--spec-draft-backend-sampling", "--log-verbosity", "4"))
         if args.draft_kv:
@@ -182,6 +215,10 @@ def run_case(args, model, *, mtp=False):
             startup_log = (args.output / f"{label}-runner.log").read_text(encoding="utf-8", errors="replace")
             if ("adding speculative implementation 'draft-mtp'" in startup_log) != mtp:
                 raise RuntimeError("The runner did not confirm the requested MTP mode.")
+            if projector_device:
+                expected_device = "CPU" if projector_device == "none" else projector_device
+                if f"mtmd_subcontext: using {expected_device} backend" not in startup_log:
+                    raise RuntimeError("The runner did not confirm the requested projector device.")
             if args.draft_kv:
                 draft_log = startup_log.partition("creating MTP draft context")[2]
                 if not re.search(rf"K \({args.draft_kv}\):[^\n]*V \({args.draft_kv}\):", draft_log):
@@ -201,6 +238,11 @@ def run_case(args, model, *, mtp=False):
             }, indent=2), encoding="utf-8")
             if production_context and free < 1024:
                 raise RuntimeError(f"The benchmark runner left {free} MiB free. At least 1024 MiB is required.")
+            if projector_device:
+                vision = evaluate_projector(request)
+                (args.output / "vision.json").write_text(json.dumps(vision, indent=2), encoding="utf-8")
+                print(f"Projector {projector_device}: {sum(case['passed'] for case in vision)}/{len(vision)} image checks", flush=True)
+                return []
             record = []
             for name in ("rollup", "job-queue", "time-windows"):
                 prompt = (source / f"{name}-prompt.md").read_text(encoding="utf-8")
@@ -258,12 +300,22 @@ def main():
     modes.add_argument("--mtp-only", action="store_true", help="Run just the native MTP arms after completed controls.")
     parser.add_argument("--draft-kv", choices=("q8_0", "q4_0"), help="Test the base MTP draft cache only.")
     parser.add_argument("--draft-microbatch", type=int, help="Set the draft context's physical batch size (1–128).")
+    parser.add_argument("--projector", type=Path, help="Compare GPU and CPU placement of the pinned 128K projector.")
     args = parser.parse_args()
     if args.draft_kv and not args.mtp_only:
         parser.error("--draft-kv requires --mtp-only")
     if args.draft_microbatch is not None and (not args.draft_kv or not 1 <= args.draft_microbatch <= 128):
         parser.error("--draft-microbatch requires --draft-kv and a value from 1 to 128")
+    if args.projector and (not args.mtp_only or args.context != 131072 or args.draft_kv):
+        parser.error("--projector requires 128K --mtp-only with the default F16 draft cache")
     args.output.mkdir(parents=True, exist_ok=False)
+    if args.projector:
+        output = args.output
+        for name, device in (("projector-cuda", "CUDA0"), ("projector-cpu", "none")):
+            args.output = output / name
+            args.output.mkdir()
+            run_case(args, "base", mtp=True, projector_device=device)
+        return
     if not args.mtp_only:
         records = run_case(args, "base") + run_case(args, "adapter")
         (args.output / "comparison.json").write_text(json.dumps(records, indent=2), encoding="utf-8")
