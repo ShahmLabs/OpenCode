@@ -1,5 +1,9 @@
 # 12 UB-mode
 
+## Post-reboot 128K retry
+
+**FAIL.** The patch passed 7/9 workspace tests and 0/6 independent checks. The three HTTP cases stopped because the API rejected stock initialization. The three module cases hit an undefined reservation store on the first reservation. The run timed out at 180.91 seconds with 5,062 output tokens and no provider errors. The pinned 128K runner remained loaded at epoch 289. Evidence is in `EXECUTION-TRACES/test12-20261209-010921`.
+
 ## 128K retry with both test reports available on failure
 
 **FAIL for the API.** The agent loaded UB-mode, observed a failing agent-written test and all five public contract failures in its first verifier call, then revised the module and server. Its saved patch passed all 11 workspace tests and four of five public checks. Independent replay confirmed that negative additions still reduced stock from eight to four. Identical reservation retries passed, but changed-quantity ID reuse and concurrent same-ID requests on different items both failed. The independent idempotency score was 1/3, compared with 0/3 in the preceding 128K run.
