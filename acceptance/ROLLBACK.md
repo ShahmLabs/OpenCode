@@ -42,3 +42,9 @@ For future experiments, capture the harness config hashes, repository commit, ac
 The Windows-MCP tool exclusion is a one-line profile change in `73897f1`. To restore the previous tool catalog, revert that change and invoke the OpenCode launcher to refresh the active profile. Verify the catalog before restoring access to `FileSystem`, which exposes a separate filesystem operation path.
 
 Windows Sandbox was enabled with restart suppressed. An administrator can roll the optional feature back using `Disable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -NoRestart`, followed by a separately authorized restart if Windows requests one.
+
+## Docker recovery after a reboot
+
+On December 9, Windows booted at 03:31:32 local time. The recovery watchdog issued a Docker restart at 03:42:33. The existing ten-minute boot grace had expired, and Docker Desktop had started only 47 seconds earlier. Until the first successful engine and container-listing check of a boot, the [watchdog patch](docker-watchdog-startup-grace.patch) allows a late Docker Desktop start five minutes to come up, with a 25-minute limit from Windows boot. The existing ten-minute minimum and the thresholds for later outages still apply. Deadline tests covered the observed startup, an already healthy engine, no running Desktop, and the upper bound. A live scheduled run verified Docker and its dependent checks after rollout. No further reboot was performed for this verification.
+
+The deployed script is `D:/Docker/Maintenance/Docker-Network-Watchdog/Watch-Docker-Network.ps1` with SHA-256 `3441BEF75F97F5FCD1F42B9D53CAB685EEB6DA02D6870821699A468E3A937D42`. Restore `Watch-Docker-Network.ps1.before-docker-startup-grace-20261209.bak` in the same directory to revert it. The prior SHA-256 is `2E3F9F6CA5EE8EA0129EAE086302DD1D871A8E0CB5D062A5CAB9A8B75D91865E`.
