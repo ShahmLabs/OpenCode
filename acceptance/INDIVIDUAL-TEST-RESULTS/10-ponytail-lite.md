@@ -1,5 +1,9 @@
 # 10 Ponytail Lite
 
+## Post-reboot 128K retry
+
+**PARTIAL remains.** The run completed in 155.17 seconds with 4,124 output tokens, no provider errors and 8/8 workspace tests passing, including login. It added a file-backed task module and UI controls. The independent HTTP replay failed both cases. The create route returned an unwrapped task where the existing verifier expected a `task` property. It also accepted an invalid priority with HTTP 201. The first result prevented the replay from reaching its restart assertion. Evidence is in `EXECUTION-TRACES/test10-20261209-010148`.
+
 ## 128K retry with login-preservation guidance
 
 **FAIL for this candidate.** The agent loaded Ponytail, added task routes and wired task controls into the UI. It copied a redaction marker into `src/server.js`, and the existing login returned HTTP 400. The workspace replay passed 7/11. Both independent HTTP checks failed at login, so they could not verify task persistence in this patch. The session timed out after 199.54 seconds without a provider error.
