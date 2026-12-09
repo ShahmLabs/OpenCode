@@ -42,6 +42,7 @@ def main():
     print({name: len(rows) for name, rows in splits.items()}, flush=True)
     if args.validate_data:
         return
+    print(json.dumps({"training_config": config, "requested_steps": args.steps}), flush=True)
 
     checkpoint = args.checkpoint.resolve(strict=True)
     if (checkpoint / "model.safetensors").stat().st_size != settings["checkpoint"]["safetensorsBytes"]:
@@ -129,7 +130,7 @@ def main():
         raise RuntimeError("Pilot returned a nonfinite training or evaluation loss.")
     trainer.save_model(str(args.output / "adapter"))
     metrics = {
-        "checkpoint": settings["checkpoint"], "steps": result.global_step,
+        "checkpoint": settings["checkpoint"], "training_config": config, "steps": result.global_step,
         "trainable_lora_parameters": sum(count for _, count in trainable),
         "held_out_examples": len(validation), "before_loss": before, "after_loss": after,
         "training_seconds": training_seconds, "training_input_tokens": trainer.state.num_input_tokens_seen,
