@@ -1,5 +1,9 @@
 # Rollback
 
+## WSL cache relief during AWAC's integrated GPU fallback
+
+The scheduled cache-relief task uses `%LOCALAPPDATA%/AWAC/MemoryPressure/Invoke-AwacMemoryRelief.ps1`. The [deployed patch](awac-intel-fallback-cache-relief.patch) allows the existing 512 MiB file-cache reclaim with zero swap only when a lone integrated-GPU 4B runner is present, Windows has under 5 GiB available and Docker has at least 512 MiB of inactive file cache. The existing idle check, second sample and cooldown still apply. Restore the adjacent `Invoke-AwacMemoryRelief.before-intel-pressure-20261209.ps1` to undo the change. Its SHA-256 is `882290F40AC248CA1ABBE3945C114CA21D1F9D675BC53496768D8D1DCFB1B4E8`.
+
 The evaluation uses a separate OpenCode profile and keeps the fixture workspace and raw evidence outside the production profile. Keep the private manifest and raw evidence for resumption.
 
 ## AWAC recovery reserve

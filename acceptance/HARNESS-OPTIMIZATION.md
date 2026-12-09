@@ -1,5 +1,15 @@
 # Harness optimization
 
+## December 9 physical-memory audit
+
+Windows initially had 3,139 MiB available out of 32,218 MiB. WSL had 7,575 MiB of private resident RAM, and the 34 Docker containers reported about 5,304 MiB combined. The WSL guest reported about 3.0 GiB of file cache, including shared memory, so these numbers overlap. Host paged and nonpaged pools totaled 4,910 MiB. `FMfn` was the largest tagged allocation at 598 MiB. Total pool usage was essentially flat across the audit samples. The tag data did not identify a growing leak in this window.
+
+The 27B was absent. The 4B's integrated-GPU process showed 4,353 MiB of private resident RAM and 4,103 MiB of shared GPU memory. AWAC restored the 4B to CUDA0, where the process measured 165 MiB private resident, 4,834 MiB dedicated GPU memory and 134 MiB shared GPU memory. Windows later reported 6,251 MiB available and zero pages read per second, with 34 containers running and a successful Kuma inference heartbeat. The modeled 27B residency remains unloaded.
+
+Scheduled task enumeration showed 14 running tasks. Their process trees accounted for about 0.5 GiB of private resident memory, dominated by Docker Desktop, Steam and Bitwarden. The Docker recovery and Kuma host collectors were idle in the snapshot. JetBrains Toolbox's startup task was disabled and no Toolbox process was present. Kali had a logged-in user session and was kept running.
+
+The installed cache-relief policy now starts earlier on the integrated-GPU fallback. The PowerShell parser and three policy branches passed. The live inspection confirmed the dedicated-GPU 4B path retained its 3 GiB trigger and correctly took no action with nearly 6 GiB available. [Rollback](ROLLBACK.md#wsl-cache-relief-during-awacs-integrated-gpu-fallback)
+
 Production baseline settings remain in place. The following are experiment specifications, pending an isolated baseline.
 
 1. Verify a disposable Windows environment first. Copy reviewed runtime dependencies and only the pristine fixture workspace. Keep host drives, evaluator files, prior run artifacts, desktop, credentials, shared service and vault unavailable. Use a narrowly scoped local inference connection and verify blocked egress. A guest path or loopback relay for inference is an environmental difference to log. Preserve the active host route.
