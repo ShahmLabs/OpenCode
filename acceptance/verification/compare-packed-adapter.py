@@ -27,6 +27,42 @@ def runner_environment(runner):
     return env
 
 
+def evaluate_tool_cases(request, fixtures):
+    results = []
+    for case in fixtures["cases"]:
+        messages = [{"role": "user", "content": case["prompt"]}]
+        payload = {
+            "model": "adapter-evaluation", "messages": messages, "tools": fixtures["tools"],
+            "temperature": 0, "seed": 3407, "max_tokens": 256, "cache_prompt": False,
+        }
+        first = request("v1/chat/completions", payload, timeout=120)
+        message = first["choices"][0]["message"]
+        calls = message.get("tool_calls") or []
+        matching_call = False
+        if len(calls) == 1:
+            function = calls[0]["function"]
+            try:
+                arguments = json.loads(function["arguments"])
+            except json.JSONDecodeError:
+                arguments = None
+            matching_call = function["name"] == case["function"] and arguments == case["arguments"]
+        result = {"id": case["id"], "messages": messages, "first": first, "matching_call": matching_call, "passed": False}
+        if matching_call:
+            messages.extend((message, {
+                "role": "tool", "tool_call_id": calls[0]["id"],
+                "content": json.dumps(case["result"]),
+            }))
+            second = request("v1/chat/completions", payload, timeout=120)
+            final = second["choices"][0]["message"]
+            try:
+                answer = json.loads(final.get("content") or "")
+            except json.JSONDecodeError:
+                answer = None
+            result.update(second=second, passed=not final.get("tool_calls") and answer == case["expected"])
+        results.append(result)
+    return results
+
+
 def run_case(args, label):
     source = Path(__file__).resolve().parent.parent / "held-out"
     with socket.socket() as listener:
@@ -116,6 +152,12 @@ def run_case(args, label):
                     "timings": reply.get("timings"), "usage": reply.get("usage"),
                 })
                 print(f"{label} {name} generated", flush=True)
+            if args.tool_fixtures:
+                fixtures = json.loads(args.tool_fixtures.read_text(encoding="utf-8"))
+                tool_results = evaluate_tool_cases(request, fixtures)
+                (args.output / f"{label}-tool-use.json").write_text(
+                    json.dumps(tool_results, indent=2), encoding="utf-8",
+                )
             return record
     finally:
         try:
@@ -131,6 +173,7 @@ def main():
     for name in ("runner", "base", "adapter", "output"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--context", type=int, choices=(4096, 65536, 131072), default=131072)
+    parser.add_argument("--tool-fixtures", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     records = run_case(args, "base") + run_case(args, "adapter")

@@ -6,6 +6,8 @@ param(
     [Parameter(ParameterSetName = 'Train')]
     [switch] $Packed,
     [Parameter(ParameterSetName = 'Train')]
+    [switch] $CompareQueryValue,
+    [Parameter(ParameterSetName = 'Train')]
     [ValidateSet(1, 2)]
     [int[]] $Microbatch,
     [Parameter(Mandatory, ParameterSetName = 'Evaluate')]
@@ -13,6 +15,8 @@ param(
     [Parameter(ParameterSetName = 'Evaluate')]
     [ValidateSet(4096, 65536, 131072)]
     [int] $Context = 131072,
+    [Parameter(ParameterSetName = 'Evaluate')]
+    [switch] $EvaluateToolUse,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
     [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
@@ -77,7 +81,8 @@ try {
     }
     $root = (Resolve-Path -LiteralPath $PilotRoot).ProviderPath
     $config = Get-Content -LiteralPath "$root/pilot/pilot-qlora.json" -Raw | ConvertFrom-Json
-    if ($Packed -or $EvaluateAdapter) {
+    $usePacked = $Packed -or $CompareQueryValue
+    if ($usePacked -or $EvaluateAdapter) {
         $checkpoint = Get-Item -LiteralPath $config.packedCheckpoint.file
         $expectedBytes = $config.packedCheckpoint.bytes
         $expectedHash = $config.packedCheckpoint.sha256
@@ -98,19 +103,30 @@ try {
     }
     $linuxCheckpoint = "$linuxRoot/checkpoint-qwen38-nf4"
     $pilotKind = 'control'
-    $runtime = 'exec env UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
+    $runtime = 'exec env HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
     $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
-    if ($EvaluateAdapter) {
-        $adapter = Get-Item -LiteralPath $EvaluateAdapter
+    if ($EvaluateAdapter -or $CompareQueryValue) {
         $runner = 'C:/Program Files/AWAC/state/native-residency/runtime/llama-server.exe'
         $benchmark = Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
         if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'The native runner is missing.' }
-    } elseif ($Packed) {
+    }
+    if ($EvaluateAdapter) {
+        $adapter = Get-Item -LiteralPath $EvaluateAdapter
+        if ($EvaluateToolUse) {
+            $toolFixtures = Get-Item -LiteralPath "$root/pilot/held-out/tool-use.json"
+        }
+    } elseif ($usePacked) {
         $pilotKind = 'packed'
         $packedPath = 'test -d "$HOME/.local/share/opencode-qlora/packed-transformers-5.18.0/transformers" && exec wslpath -a "$1"'
         $linuxCheckpoint = & wsl.exe -d kali-linux --exec bash -c $packedPath 'packed' $checkpoint.FullName.Replace('\', '/')
         if ($LASTEXITCODE -or !$linuxCheckpoint) { throw 'Check the WSL GGUF path and Transformers 5.18.0 overlay.' }
         $training = 'cd "$HOME/.local/share/opencode-qlora" && export PYTHONPATH="$PWD/packed-transformers-5.18.0" && ' + $runtime
+    }
+    if ($CompareQueryValue) {
+        $pilotKind = 'packed-qv'
+        foreach ($file in 'llama-cpp-converter/convert_lora_to_gguf.py', 'packed-base-config/config.json') {
+            if (!(Test-Path -LiteralPath "$root/$file" -PathType Leaf)) { throw "The local GGUF export requires $file." }
+        }
     }
     $requestedBatches = if ($Microbatch) { $Microbatch } else { @($null) }
     $lease = $null
@@ -124,7 +140,9 @@ try {
         if ($status.mode -ne 'training' -or !$status.ready) { throw 'Training mode is unverified.' }
         if ($EvaluateAdapter) {
             $report = Join-Path $root ('adapter-comparison-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
-            & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName $adapter.FullName $report --context $Context
+            $arguments = @($runner, $checkpoint.FullName, $adapter.FullName, $report, '--context', $Context)
+            if ($EvaluateToolUse) { $arguments += @('--tool-fixtures', $toolFixtures.FullName) }
+            & $awacPython -B $benchmark.FullName @arguments
             if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
             return
         }
@@ -133,10 +151,19 @@ try {
             $log = Join-Path $root "$run.log"
             $arguments = @('-d', 'kali-linux', '--exec', 'bash', '-c', $training, 'pilot',
                 "$linuxRoot/pilot/run-qlora-pilot.py", $linuxCheckpoint, "$linuxRoot/$run", '--steps', $Steps)
-            if ($Packed) { $arguments += '--packed' }
+            if ($usePacked) { $arguments += '--packed' }
+            if ($CompareQueryValue) { $arguments += '--query-value' }
             if ($batch) { $arguments += @('--microbatch', $batch) }
             & wsl.exe @arguments 2>&1 | Tee-Object -FilePath $log
             if ($LASTEXITCODE) { throw "Pilot failed. See $log." }
+            if ($CompareQueryValue) {
+                & wsl.exe -d kali-linux --exec bash -c $training 'exporter' "$linuxRoot/llama-cpp-converter/convert_lora_to_gguf.py" "$linuxRoot/$run/adapter" --base "$linuxRoot/packed-base-config" --outfile "$linuxRoot/$run/adapter-f16.gguf" --outtype f16 2>&1 |
+                    Tee-Object -FilePath "$root/$run/export.log"
+                if ($LASTEXITCODE) { throw "GGUF export failed. See $root/$run/export.log." }
+                $report = Join-Path $root "$run/comparison"
+                & $awacPython -B $benchmark.FullName $runner $checkpoint.FullName "$root/$run/adapter-f16.gguf" $report --context 131072
+                if ($LASTEXITCODE) { throw "Adapter comparison failed. See $report." }
+            }
         }
     } finally {
         try {

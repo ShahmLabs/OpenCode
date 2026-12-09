@@ -34,7 +34,10 @@ def main():
     parser.add_argument("--microbatch", type=int, choices=(1, 2))
     parser.add_argument("--validate-data", action="store_true")
     parser.add_argument("--packed", action="store_true")
+    parser.add_argument("--query-value", action="store_true")
     args = parser.parse_args()
+    if args.query_value and not args.packed:
+        parser.error("The query/value pilot requires the packed production base.")
     root = Path(__file__).resolve().parent
     settings = json.loads((root / "pilot-qlora.json").read_text(encoding="utf-8"))
     config = settings["training"]
@@ -47,6 +50,8 @@ def main():
     if args.packed:
         checkpoint_spec = settings["packedCheckpoint"]
         config.update(offloadEmbedding=False, offloadLayers=0)
+    if args.query_value:
+        config["targetModules"] = ["q_proj", "v_proj"]
     if not 1 <= args.steps <= config["steps"]:
         parser.error("Pilot steps must be between 1 and the configured maximum.")
     splits = read_examples(root / "pilot-sft-data.jsonl")
@@ -99,11 +104,16 @@ def main():
         finetune_attention_modules=True, finetune_mlp_modules=True,
         r=config["rank"], lora_alpha=config["loraAlpha"], lora_dropout=0, bias="none",
         use_gradient_checkpointing=config["gradientCheckpointing"], random_state=config["seed"],
+        **({"target_modules": config["targetModules"]} if args.query_value else {}),
     )
     trainable = [(name, parameter.numel()) for name, parameter in model.named_parameters()
                  if parameter.requires_grad]
     if not trainable or any(".lora_" not in name for name, _ in trainable):
         raise RuntimeError("The pilot must train LoRA parameters only.")
+    if args.query_value:
+        targets = {name.split(".lora_", 1)[0].rsplit(".", 1)[-1] for name, _ in trainable}
+        if targets != set(config["targetModules"]):
+            raise RuntimeError(f"The query/value pilot received unexpected LoRA targets: {sorted(targets)}")
 
     def tokenize(row):
         prompt = tokenizer.apply_chat_template(
