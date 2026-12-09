@@ -115,15 +115,20 @@
           "UV_TOOL_DIR": "{env:LOCALAPPDATA}/OpenCode-Local27B/uv-tools"
         },
         "command": [
-          "uvx",
+          "uv",
+          "run",
           "--offline",
+          "--no-project",
           "--python",
           "3.14",
-          "windows-mcp@0.9.1",
+          "--with",
+          "windows-mcp==0.9.1",
+          "python",
+          "-B",
+          "D:/AI/OpenCode-Windows-MCP/WindowsMcpActivity.py",
           "serve",
           "--transport",
           "stdio",
-          "--no-control",
           "--exclude-tools",
           "PowerShell,Registry,FileSystem"
         ],

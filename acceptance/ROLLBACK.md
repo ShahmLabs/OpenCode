@@ -43,6 +43,8 @@ For future experiments, capture the harness config hashes, repository commit, ac
 
 ## Windows prerequisites
 
+The desktop activity wrapper is deployed at `D:/AI/OpenCode-Windows-MCP/WindowsMcpActivity.py`. To revert it, restore the previous `windows-mcp.command` in `opencode.json`, which ran `uvx --offline --python 3.14 windows-mcp@0.9.1 serve --transport stdio --no-control --exclude-tools PowerShell,Registry,FileSystem`. Run the launcher to sync the profile, then reconnect Windows-MCP.
+
 The Windows-MCP tool exclusion is a one-line profile change in `73897f1`. To restore the previous tool catalog, revert that change and invoke the OpenCode launcher to refresh the active profile. Verify the catalog before restoring access to `FileSystem`, which exposes a separate filesystem operation path.
 
 Windows Sandbox was enabled with restart suppressed. An administrator can roll the optional feature back using `Disable-WindowsOptionalFeature -Online -FeatureName Containers-DisposableClientVM -NoRestart`, followed by a separately authorized restart if Windows requests one.

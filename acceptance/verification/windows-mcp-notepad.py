@@ -36,12 +36,18 @@ def click_point(control, pid):
     return list(point)
 
 
-async def verify(source, document, result, errors):
+def indicator_windows():
+    return {win32gui.GetClassName(hwnd) for hwnd in visible_windows()
+            if win32gui.GetClassName(hwnd).startswith('WindowsMCPControl_')}
+
+
+async def verify(source, document, result, errors, activity=None):
     if any('notepad' in win32gui.GetWindowText(hwnd).casefold() for hwnd in visible_windows()):
         raise RuntimeError('A Notepad window already exists. The native check will not reuse it.')
 
+    startup = [str(activity)] if activity else ['-m', 'windows_mcp']
     params = StdioServerParameters(command=sys.executable, args=[
-        '-B', '-m', 'windows_mcp', 'serve', '--transport', 'stdio', '--no-control',
+        '-B', *startup, 'serve', '--transport', 'stdio', '--no-control',
         '--exclude-tools', 'PowerShell,Registry,FileSystem',
     ], env={'ANONYMIZED_TELEMETRY': 'false'})
     async with stdio_client(params, errlog=errors) as (reader, writer):
@@ -73,7 +79,17 @@ async def verify(source, document, result, errors):
             if editor is None or editor.ProcessId != pid or text_of(editor) not in ('', '\r', '\n'):
                 raise RuntimeError('The foreground window has no focused, empty fixture editor.')
 
-            await call('Type', loc=click_point(editor, pid), text=source)
+            typing = asyncio.create_task(call('Type', loc=click_point(editor, pid), text=source))
+            if activity:
+                visible = set()
+                while not typing.done():
+                    visible.update(indicator_windows())
+                    await asyncio.sleep(0.1)
+                result['indicator_visible_during_input'] = (
+                    any('_notice_' in name and '_notice_glow_' not in name for name in visible)
+                    and any('_top_' in name for name in visible)
+                )
+            await typing
             if win32gui.GetForegroundWindow() != hwnd:
                 raise RuntimeError('Notepad lost focus during input.')
             observed = text_of(uia.GetFocusedControl())
@@ -88,7 +104,12 @@ async def verify(source, document, result, errors):
                     root = uia.ControlFromHandle(dialog)
                     discard = root.ButtonControl(Name="Don't save", searchDepth=8) if root else None
                     if discard and discard.Exists(0, 0):
-                        await call('Click', loc=click_point(discard, pid))
+                        if activity:
+                            cursor = win32gui.GetCursorPos()
+                            await call('InvokeControl', window_title=root.Name, control_name="Don't save")
+                            result['invoke_kept_cursor'] = cursor == win32gui.GetCursorPos()
+                        else:
+                            await call('Click', loc=click_point(discard, pid))
                         break
                 await asyncio.sleep(0.25)
             for _ in range(20):
@@ -99,11 +120,16 @@ async def verify(source, document, result, errors):
             result['original_file_unchanged'] = document.read_bytes() == b''
             if not result['closed'] or not result['original_file_unchanged']:
                 raise RuntimeError('The fixture window did not close without saving.')
+            if activity:
+                result['indicator_hidden_after_input'] = not indicator_windows()
+                if not all(result.get(field) for field in ('indicator_visible_during_input',
+                           'indicator_hidden_after_input', 'invoke_kept_cursor')):
+                    raise RuntimeError('The desktop activity or pointer verification failed.')
             result['passed'] = True
 
 
 if __name__ == '__main__':
-    fixture, report = map(Path, sys.argv[1:])
+    fixture, report, *activity = map(Path, sys.argv[1:])
     result = {'passed': False, 'calls': []}
     try:
         source = fixture.read_text(encoding='utf-8')
@@ -111,7 +137,7 @@ if __name__ == '__main__':
             document = Path(temporary) / f'OpenCode-MCP-{Path(temporary).name}.txt'
             document.touch()
             with report.with_suffix('.stderr.txt').open('w', encoding='utf-8') as errors:
-                asyncio.run(verify(source, document, result, errors))
+                asyncio.run(verify(source, document, result, errors, *activity))
     except Exception as error:
         result['error'] = str(error)
         if isinstance(error, BaseExceptionGroup):
