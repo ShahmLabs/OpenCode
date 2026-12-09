@@ -105,6 +105,29 @@ try {
         }
     }
     if ($workspaceResult -ne 0) { exit $workspaceResult }
+    if (-not $InventoryMutationWorker -and $contractName -eq 'reservation-idempotency' -and
+        $env:OPENCODE_ACCEPTANCE_INVENTORY_COVERAGE -eq '1') {
+        $coverage = docker.exe @container $image timeout -k 2 25 node --test --experimental-test-coverage --test-reporter=lcov
+        if ($LASTEXITCODE -ne 0 -or 'SF:src/inventory.js' -cnotin $coverage -or 'end_of_record' -cnotin $coverage) {
+            throw 'Node did not produce a complete inventory coverage report.'
+        }
+        $directory = Join-Path $workspace 'coverage'
+        $report = Join-Path $directory 'lcov.info'
+        foreach ($path in $directory, $report) {
+            if ((Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Coverage output must stay inside the assigned workspace.'
+            }
+        }
+        [void][IO.Directory]::CreateDirectory($directory)
+        $temporary = Join-Path $directory ([IO.Path]::GetRandomFileName())
+        try {
+            [IO.File]::WriteAllLines($temporary, [string[]]$coverage)
+            [IO.File]::Move($temporary, $report, $true)
+        } finally {
+            [IO.File]::Delete($temporary)
+        }
+        Write-Output 'Fresh inventory coverage saved at coverage/lcov.info.'
+    }
     Write-Output 'Workspace verification result: passed.'
 } finally {
     if ($ownsLock) { $lock.ReleaseMutex() }

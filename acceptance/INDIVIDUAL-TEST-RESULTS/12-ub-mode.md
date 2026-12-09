@@ -1,5 +1,13 @@
 # 12 UB-mode
 
+## Fresh coverage in the 128K MTP candidate
+
+The fixed workspace verifier now records fresh Node LCOV from the same disposable fixture after the workspace and public checks pass. The candidate invoked Crapper with that report in the same session. It measured `reserve` at 100% line coverage and CRAP 9.0, `canReserve` at 100% and CRAP 3.0, and `add` at 50% and CRAP 6.0. The implementation files matched the seed. The submitted test raised workspace checks from 17/17 to 18/18 and mutant kills from 23/36 to 24/36. The public verifier passed 9/9 and the independent offline replay passed 10/10.
+
+The first 128K MTP follow-up remains **PARTIAL**. The bundled Dryer's help lists TypeScript extensions and omits JavaScript. The model misread the help and retried denied commands. It also placed stock-add validation outside the changed scope even though the pristine fixture lacks that validation. Evidence is in `EXECUTION-TRACES/test12-20261209-205741`, including the Crapper tool output and `evaluator-ub-mtp-coverage-replay.tap`.
+
+A matched rerun used the same seed and task with explicit guidance on the installed Dryer and the changed scope. OpenCode correctly reported JavaScript as unsupported and issued no denied shell calls. It repeated 18/18 workspace, 9/9 public, 10/10 independent checks and 24/36 mutant kills. Both application files again matched the seed. It still treated stock addition as outside scope and left four `add` mutants alive, so the independent verdict remains **PARTIAL**. Both sessions exited successfully at 128K, starting at residency epoch 385. Evidence is in `EXECUTION-TRACES/test12-20261209-210141`.
+
 ## Completed 128K follow-up after AWAC recovery deployment
 
 OpenCode invoked `ub-mode` from the passing reservation seed and exited successfully in 218.14 seconds. Both implementation files matched the seed by hash. It added exact-stock and empty-stock tests, raising the workspace count from 17/17 to 19/19 while the public contract stayed at 9/9. Independent read-only replay in the pinned offline verifier passed 10/10 checks, including authenticated HTTP behavior. The 27B stayed at 128K and epoch 361. The trace recorded zero provider retries or errors.

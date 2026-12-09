@@ -205,6 +205,15 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             'Use its test result in your final answer.'
         )
     }
+    $inventoryCoverage = $Test -eq '12' -and $ReservationContract -and $QualityParserOverlay
+    if ($inventoryCoverage) {
+        $AllowedShell += 'crapper --use-existing-coverage src/inventory.js'
+        Add-Content -LiteralPath "$config/AGENTS.md" -Value @(
+            '', 'After the workspace verifier saves fresh inventory coverage, run crapper --use-existing-coverage src/inventory.js.',
+            'The bundled Dryer lists TypeScript extensions only for that parser. For this JavaScript fixture, report the duplication check as unsupported after inspecting dryer --help.',
+            'Use the observed coverage and CRAP values in your verdict. Include the stock-add validation in the changed scope. Report any surviving mutants.'
+        )
+    }
     if ($WorkspaceMutation) {
         $mutationCommand = 'pwsh -NoProfile -File "' + (Join-Path $PSScriptRoot 'Invoke-WorkspaceMutation.ps1') + '"'
         $AllowedShell += $mutationCommand
@@ -434,6 +443,11 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     }
     if ($WorkspaceVerification -or $WorkspaceMutation -or $GuardianStructuredOutput -or $ImpeccableBrowser -or ($Candidate -and $Test -eq '16')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WORKSPACE'] = $workspace
+    }
+    if ($inventoryCoverage) {
+        $start.Environment['OPENCODE_ACCEPTANCE_INVENTORY_COVERAGE'] = '1'
+    } else {
+        [void]$start.Environment.Remove('OPENCODE_ACCEPTANCE_INVENTORY_COVERAGE')
     }
     if ($Candidate -and $WorkspaceVerification -and $Test -in @('10','15')) {
         $start.Environment['OPENCODE_ACCEPTANCE_WRITABLE_TEST_COPY'] = '1'
