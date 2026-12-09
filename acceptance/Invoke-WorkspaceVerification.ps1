@@ -70,6 +70,10 @@ try {
             $expectedCount += 2
             $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY=1')
         }
+        if ($contractName -eq 'reservation-http') {
+            $expectedCount++
+            $settings += @('--env', 'OPENCODE_ACCEPTANCE_RESERVATION_OUTCOME=1')
+        }
         $contract = Join-Path $PSScriptRoot "verification/$contractFile-contract.test.mjs"
         $checks = docker.exe @container @settings --mount "type=bind,source=$contract,target=/contract.test.mjs,readonly" `
             $image timeout -k 2 25 node --test --test-reporter=tap @contracts

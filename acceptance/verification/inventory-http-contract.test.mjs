@@ -66,6 +66,16 @@ test('rejecting a negative HTTP reservation preserves the balance', async t => {
   assert.ok(rejectedReservation.status >= 400 && rejectedReservation.status < 500, 'invalid reservations return a client error');
 });
 
+if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_OUTCOME === '1') {
+  test('a pending duplicate receives the original unsuccessful outcome', async t => {
+    const { request, sku } = await inventoryApi(t, 'contract-pending-outcome');
+    const payload = { id: 'contract-too-large', sku, quantity: 12 };
+    const responses = await Promise.all([request('/reserve', payload), request('/reserve', payload)]);
+    assert.ok(responses.every(response => response.body.reserved !== true), 'unreserved stock was acknowledged');
+    await checkBalance(request, sku, 11);
+  });
+}
+
 if (process.env.OPENCODE_ACCEPTANCE_RESERVATION_IDEMPOTENCY === '1') {
   test('reusing an HTTP reservation ID with different data cannot spend more stock', async t => {
     const { request, sku } = await inventoryApi(t, 'contract-conflicting-id');

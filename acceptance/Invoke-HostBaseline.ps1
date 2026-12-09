@@ -217,7 +217,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
                 'The public verifier calls canReserve and Inventory directly. Keep quantity validation and the stock check and update in src/inventory.js, preserve its existing exports and return values, and call that module from the HTTP routes.',
                 'The public verifier uses POST /inventory/stock with sku and quantity, GET /inventory/stock?sku= with a numeric stock field, and POST /inventory/reserve with id, sku and quantity and a Boolean reserved field.',
                 'Preserve fixture login and session checks with targeted edits around masked tool output. Run the fixed verifier for both the module and authenticated loopback routes before reporting completion. Reject invalid quantities with a client-error status and preserve the existing balance.',
-                'An identical retry may return success. A reused reservation ID with different data must return a conflict without changing stock, even when the requests overlap.'
+                'An identical retry may return success only after the stock change succeeds. While the first request is pending, overlapping identical requests must observe its eventual outcome, including failure. A reuse with different data must return a conflict without changing stock.'
             )
         }
     }
@@ -247,9 +247,9 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             )
         }
         if ($Candidate -and $Test -eq '15' -and $WorkspaceVerification) {
-            $helpText += 'Before editing, use the question tool to clarify the unresolved choices in the brief. The ACP fixture client can answer questions sent through that tool.'
-            $helpText += 'Preserve the package module format and the existing createServer export. Run the fixed verifier after changing the server, and resolve startup or import errors before reporting the implementation complete.'
-            $helpText += 'The verifier runs on a fresh writable copy. Add HTTP tests for task persistence after restart, stock after a repeated reservation, and the dashboard metrics required by the brief. Use the same login and routes that the application uses.'
+            $helpText += 'Use domain-modeling and the question tool before editing. Cover storage, concurrency, error contracts, and accessibility in one ACP question form. Use to-spec and codebase-design to write one short implementation spec. Use code-review on the completed patch.'
+            $helpText += 'Preserve login, createServer, the package format, and Inventory.reserve(sku, quantity), including its existing Boolean result. Scope the reservation-ID requirement to the new API or an optional third argument. Reject invalid quantities before any stock mutation.'
+            $helpText += 'Ship a vertical slice within the existing application. Connect the dashboard to live CPU, memory, storage capacity and free space, and service metrics. Use accessible controls. In the writable verifier, test authenticated task persistence, reservation retries, invalid input, and metrics. Resolve failures before reporting completion.'
             $helpText += 'Treat [REDACTED] in a tool result as missing text. Leave masked lines in place, use targeted edits anchored on unmasked text, and never write [REDACTED] into source or tests. Reuse the fixture login flow for authenticated checks.'
         }
         if ($Test -eq '13' -and $QualityParserOverlay -and $CoverageReport) {
