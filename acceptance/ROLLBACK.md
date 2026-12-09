@@ -109,3 +109,7 @@ Use `--desktop-acquisition --preview-rollback` to verify the reverse source and 
 Pass `--mtp-128k --preview-rollback` to [the deployment helper](deploy-awac-drain-retry.py) with the AWAC candidate directory. The verified reverse projection restores the three original modules and launcher hash `68205288DD97C1752D0ED2128ABF6B8D7FDB9AB4EA988A806334D6B24BB64372`. Pass `--mtp-128k --rollback` from elevated, ready Normal to restore those files through drained Maintenance, then reload 128K and verify the RTX 27B, Intel 4B, both HEVC drain markers and OpenCode's reported limit.
 
 The MTP cache has its own directory under AWAC's protected native-residency state. The previous profile uses `cuda-cache-27b`. The pilot's first cold-cache attempt is preserved in `cuda-cache-27b-mtp-cold-attempt`.
+
+## AWAC exact GPU process identity
+
+Pass `--native-gpu-pid --preview-rollback` to [the deployment helper](deploy-awac-drain-retry.py) to verify the inverse projection. Pass `--native-gpu-pid --rollback` from elevated, ready Normal to restore the preceding MTP launcher and native runner in drained Maintenance. Roll back this patch before reversing the 128K MTP profile. Verify ready Normal, the requested 27B context and both HEVC drain markers afterward.

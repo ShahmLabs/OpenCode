@@ -225,6 +225,7 @@ def main():
     release.add_argument("--training-recovery", action="store_true")
     release.add_argument("--desktop-acquisition", action="store_true")
     release.add_argument("--mtp-128k", action="store_true")
+    release.add_argument("--native-gpu-pid", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -265,6 +266,13 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = DESKTOP_ACQUISITION_PINS, DESKTOP_ACQUISITION_LAUNCHER_PINS
         pin_count, change = 2, "desktop-acquisition"
+    elif args.native_gpu_pid:
+        module = ROOT / "state/native-residency/code/native_runner.py"
+        pins = (MTP_128K_MODULE_PINS[module.name][1],
+                "6B0A18CC79B29EB3578E508A3A566594FC6B7E67E186240A9EADD560A5B34988")
+        launcher_pins = (MTP_128K_LAUNCHER_PINS[1],
+                         "6AAEA11656A40240B9E03D2623FFF41517F9817167E264D2F9A2520772E064E1")
+        pin_count, change = 1, "native-gpu-pid"
     elif repair_projector:
         module = ROOT / "state/native-residency/code/runner_profile.py"
         pins = ("669F43E79BFE7FE028D4206AE69CBD8F43F2F054C10E5FE61A741519E33FE2A1",
