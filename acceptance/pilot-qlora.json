@@ -25,6 +25,7 @@
     "rank": 16,
     "loraAlpha": 16,
     "learningRate": 0.0002,
+    "lrScheduler": "constant",
     "optimizer": "adamw_8bit",
     "gradientCheckpointing": "unsloth",
     "offloadEmbedding": false,

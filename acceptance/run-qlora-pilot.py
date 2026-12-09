@@ -31,12 +31,18 @@ def main():
     parser.add_argument("checkpoint", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--steps", type=int, default=20)
+    parser.add_argument("--microbatch", type=int, choices=(1, 2))
     parser.add_argument("--validate-data", action="store_true")
     parser.add_argument("--packed", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     settings = json.loads((root / "pilot-qlora.json").read_text(encoding="utf-8"))
     config = settings["training"]
+    if args.microbatch is not None:
+        effective_batch = config["microbatchSize"] * config["gradientAccumulationSteps"]
+        if effective_batch % args.microbatch:
+            parser.error("Microbatch must divide the configured effective batch size.")
+        config.update(microbatchSize=args.microbatch, gradientAccumulationSteps=effective_batch // args.microbatch)
     checkpoint_spec = settings["checkpoint"]
     if args.packed:
         checkpoint_spec = settings["packedCheckpoint"]
@@ -64,7 +70,7 @@ def main():
     from datasets import Dataset
     import resource
     import torch
-    from transformers import DataCollatorForSeq2Seq
+    from transformers import DataCollatorForSeq2Seq, TrainerCallback
     from trl import SFTConfig, SFTTrainer
 
     free, total = torch.cuda.mem_get_info()
@@ -114,15 +120,35 @@ def main():
     train, validation = (
         Dataset.from_list([tokenize(row) for row in rows]) for rows in splits.values()
     )
+    step_metrics = []
+
+    class StepTiming(TrainerCallback):
+        def on_step_begin(self, args, state, control, **kwargs):
+            self.started = time.monotonic()
+            self.tokens_before = state.num_input_tokens_seen
+
+        def on_step_end(self, args, state, control, **kwargs):
+            torch.cuda.synchronize()
+            elapsed = time.monotonic() - self.started
+            tokens = state.num_input_tokens_seen - self.tokens_before
+            step_metrics.append({
+                "step": state.global_step,
+                "input_tokens": tokens,
+                "seconds": elapsed,
+                "input_tokens_per_second": tokens / elapsed,
+            })
+
     trainer = SFTTrainer(
         model=model, processing_class=tokenizer, train_dataset=train, eval_dataset=validation,
+        callbacks=[StepTiming()],
         data_collator=DataCollatorForSeq2Seq(tokenizer, label_pad_token_id=-100),
         args=SFTConfig(
             output_dir=str(args.output), dataset_kwargs={"skip_prepare_dataset": True},
             max_length=config["sequenceLength"], max_steps=args.steps,
             per_device_train_batch_size=config["microbatchSize"], per_device_eval_batch_size=1,
             gradient_accumulation_steps=config["gradientAccumulationSteps"],
-            learning_rate=config["learningRate"], optim=config["optimizer"],
+            learning_rate=config["learningRate"], lr_scheduler_type=config["lrScheduler"],
+            optim=config["optimizer"],
             seed=config["seed"], logging_steps=1, report_to="none", bf16=True,
             save_strategy="no", prediction_loss_only=True, push_to_hub=False,
             dataloader_num_workers=0, include_num_input_tokens_seen="non_padding",
@@ -139,6 +165,9 @@ def main():
     result = trainer.train()
     training_seconds = time.monotonic() - training_started
     training_peak = torch.cuda.max_memory_reserved()
+    if not any(torch.count_nonzero(parameter).item() for name, parameter in model.named_parameters()
+               if parameter.requires_grad and ".lora_B." in name):
+        raise RuntimeError("The optimizer left every LoRA B matrix at zero.")
     after = trainer.evaluate()["eval_loss"]
     if not all(math.isfinite(value) for value in (before, result.training_loss, after)):
         raise RuntimeError("Pilot returned a nonfinite training or evaluation loss.")
@@ -149,6 +178,7 @@ def main():
         "held_out_examples": len(validation), "before_loss": before, "after_loss": after,
         "training_seconds": training_seconds, "training_input_tokens": trainer.state.num_input_tokens_seen,
         "training_input_tokens_per_second": trainer.state.num_input_tokens_seen / training_seconds,
+        "optimizer_steps": step_metrics,
         "training_loss": result.training_loss, "elapsed_seconds": time.monotonic() - started,
         "peak_process_rss_bytes": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024,
         "setup_peak_cuda_reserved_bytes": setup_peak, "training_peak_cuda_reserved_bytes": training_peak,
