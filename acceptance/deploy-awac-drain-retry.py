@@ -226,6 +226,7 @@ def main():
     release.add_argument("--desktop-acquisition", action="store_true")
     release.add_argument("--mtp-128k", action="store_true")
     release.add_argument("--native-gpu-pid", action="store_true")
+    release.add_argument("--unapplied-acquisition", action="store_true")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -266,6 +267,13 @@ def main():
         module = ROOT / "state/production_host_acceptance.py"
         pins, launcher_pins = DESKTOP_ACQUISITION_PINS, DESKTOP_ACQUISITION_LAUNCHER_PINS
         pin_count, change = 2, "desktop-acquisition"
+    elif args.unapplied_acquisition:
+        module = ROOT / "state/production_host_acceptance.py"
+        pins = (DESKTOP_ACQUISITION_PINS[1],
+                "E4A50EA935F92A3B9BC6B60639435B372E052830172EB266D4FC01AB14160C39")
+        launcher_pins = ("6AAEA11656A40240B9E03D2623FFF41517F9817167E264D2F9A2520772E064E1",
+                         "EDA24458CD662C557430BD8C11B5006054083EB9DB67838568FA55441D3548DE")
+        pin_count, change = 2, "unapplied-acquisition"
     elif args.native_gpu_pid:
         module = ROOT / "state/native-residency/code/native_runner.py"
         pins = (MTP_128K_MODULE_PINS[module.name][1],

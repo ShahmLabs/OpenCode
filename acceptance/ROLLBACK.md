@@ -113,3 +113,7 @@ The MTP cache has its own directory under AWAC's protected native-residency stat
 ## AWAC exact GPU process identity
 
 Pass `--native-gpu-pid --preview-rollback` to [the deployment helper](deploy-awac-drain-retry.py) to verify the inverse projection. Pass `--native-gpu-pid --rollback` from elevated, ready Normal to restore the preceding MTP launcher and native runner in drained Maintenance. Roll back this patch before reversing the 128K MTP profile. Verify ready Normal, the requested 27B context and both HEVC drain markers afterward.
+
+## Interrupted AWAC acquisition rollback
+
+Run the deployment helper with `--unapplied-acquisition --preview-rollback` to verify the inverse host-module and launcher hashes. Use `--unapplied-acquisition --rollback` in the existing elevated session to restore the prior pinned controller during drained Maintenance. The backup suffix is `.before-unapplied-acquisition`. Verify ready Normal, both model routes, the 128K OpenCode catalog and the retained HEVC drain markers after returning to service.

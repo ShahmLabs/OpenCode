@@ -19,6 +19,7 @@ MODEL = "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs"
 SMALL = "qwen3.5:4b-q4_K_M"
 DIGEST = "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b"
 MTP_LAUNCHER_PIN = "6aaea11656a40240b9e03d2623fff41517f9817167e264d2f9a2520772e064e1"
+ACQUISITION_RECOVERY_LAUNCHER_PIN = "eda24458cd662c557430bd8c11b5006054083eb9db67838568fa55441d3548de"
 HEVC_STATE = Path("D:/Docker/Automation/Media-HEVC-Worker")
 LOCAL = build_opener(ProxyHandler({}))
 CASES = run_path(str(Path(__file__).with_name("compare-packed-adapter.py")))
@@ -32,9 +33,13 @@ def request(path, body=None, timeout=30):
         return json.load(response)
 
 
-def inventory():
+def launcher_digest():
     launcher = Path(os.environ["ProgramFiles"]) / "AWAC/Start-AWACController.ps1"
-    if sha256(launcher.read_bytes()).hexdigest() != MTP_LAUNCHER_PIN:
+    return sha256(launcher.read_bytes()).hexdigest()
+
+
+def inventory():
+    if launcher_digest() not in (MTP_LAUNCHER_PIN, ACQUISITION_RECOVERY_LAUNCHER_PIN):
         raise RuntimeError("The reviewed 128K MTP baseline is not installed.")
     if not all((HEVC_STATE / name).is_file() for name in
                ("coordinator-stop.request", "maintenance-drain.request.json")):
@@ -101,7 +106,7 @@ def main():
     args = parser.parse_args()
     before = inventory()
     args.output.mkdir(parents=True, exist_ok=False)
-    results = {"launcher_sha256": MTP_LAUNCHER_PIN, "inventory_before": before}
+    results = {"launcher_sha256": launcher_digest(), "inventory_before": before}
     system = Path(os.environ["SystemRoot"]) / "System32"
     gpu_output = args.output / "dedicated-vram.csv"
     ram_output = args.output / "windows-memory.csv"

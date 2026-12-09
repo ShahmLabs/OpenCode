@@ -1,7 +1,7 @@
 """Regression checks for the reviewed AWAC recovery module."""
 
 import ast
-from contextlib import closing
+from contextlib import closing, contextmanager
 import json
 from pathlib import Path
 import sqlite3
@@ -97,6 +97,54 @@ class TrainingRecoveryTest(unittest.TestCase):
         self.execute('whisper', 'INSERT INTO tickets VALUES (1)')
         with self.assertRaises(RetryLater):
             settled(self.state, trainers=(self.owner,))
+
+    def test_rejected_acquisition_rolls_back_only_untouched_workloads(self):
+        host = ast.parse((SOURCE / 'production_host_acceptance.py').read_bytes())
+        candidates = [node for node in host.body if isinstance(node, ast.FunctionDef)
+                      and node.name == 'abort_unapplied_acquisition']
+        self.assertEqual(len(candidates), 1, 'No rollback before Training')
+        scope = {}
+        exec(compile(ast.Module(body=candidates, type_ignores=[]), '<AWAC rollback>', 'exec'), scope)
+        abort = scope['abort_unapplied_acquisition']
+        initial = {'mode': 'maintenance', 'target': 'training', 'snapshots': {'kuma': False, 'hevc': False}}
+        self.execute('controller', 'DELETE FROM ownership')
+        self.execute('controller', "INSERT INTO lease_intent VALUES (1, 'acquire')")
+        self.execute('controller', 'UPDATE coordination SET data=? WHERE id=1', (json.dumps(initial),))
+        with closing(sqlite3.connect(self.state / 'controller.db')) as db:
+            @contextmanager
+            def transaction():
+                with db:
+                    yield
+
+            def status():
+                return json.loads(db.execute('SELECT data FROM coordination WHERE id=1').fetchone()[0])
+
+            current = {'maintenance_paused': True, 'hevc_closed': True}
+            adapters = {'kuma': SimpleNamespace(paused=lambda: current['maintenance_paused']),
+                        'hevc': SimpleNamespace(snapshot=lambda: current['hevc_closed'])}
+            coordinator = SimpleNamespace(
+                c=SimpleNamespace(transaction=transaction, status=status, required=lambda mode: ('kuma',),
+                                  training={'hevc'}, adapters=adapters,
+                                  save=lambda s: db.execute('UPDATE coordination SET data=? WHERE id=1', (json.dumps(s),))),
+                _intent=lambda: db.execute('SELECT action FROM lease_intent WHERE id=1').fetchone()[0],
+                _lease=lambda: db.execute('SELECT * FROM ownership').fetchone(),
+            )
+            coordinator.c.db = db
+            self.assertFalse(abort(coordinator))
+            self.assertEqual(status(), initial)
+            current.update(hevc_closed=False, maintenance_paused=False)
+            self.assertFalse(abort(coordinator))
+            self.assertEqual(status(), initial)
+            current['maintenance_paused'] = True
+            with db:
+                db.execute('INSERT INTO ownership VALUES (?, ?, ?)', self.lease)
+            self.assertFalse(abort(coordinator))
+            self.assertEqual(status(), initial)
+            with db:
+                db.execute('DELETE FROM ownership')
+            self.assertTrue(abort(coordinator))
+            self.assertEqual(status(), {**initial, 'target': None, 'snapshots': {'kuma': False}})
+            self.assertEqual(db.execute('SELECT * FROM lease_intent').fetchall(), [])
 
     def test_training_readback_requires_both_gateways_to_remain_drained(self):
         # Evaluate the actual callback without importing the Windows controller.
