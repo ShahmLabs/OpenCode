@@ -620,3 +620,14 @@ The pinned 128K baseline returned to Normal at epoch 414 with the same 27B check
 | Exact recall | 3/3 | 3/3 |
 
 The runner log confirmed reuse of 120,285 tokens on the repeat. Short coding ran at 109.49 TPS and passed 3/3 independent checks. Both images were correct. The lowest free dedicated RTX allocation was 1,823 MiB, minimum available Windows RAM was 4,633 MiB, and peak Windows commit was 62,446 MiB. The latest four Kuma inference-monitor heartbeats recorded status 1, and Docker reported healthy Ollama and Kuma containers. The replay covers session continuity and resource headroom for this load sequence. A fresh Windows boot and longer endurance remain separate checks. Evidence is under `D:/AI/OpenCode-FineTuning/production-baseline-20261210-005235`.
+
+#### Reuse after changing a request reference
+
+Four sequential requests used a shared synthetic archive and the same task. Each request had 51,286 input tokens, and all four returned the three exact facts and the correct current reference. The variable reference appeared before the archive in the first pair and after it in the second pair. Independent comparison used the expected facts and each current reference.
+
+| Reference position | Cold prefill | Prefill after changing the reference | New tokens on follow-up |
+| --- | ---: | ---: | ---: |
+| Before the shared archive | 51.04 s | 51.39 s | 51,286 |
+| After the shared archive | 51.67 s | 0.388 s | 132 |
+
+The late change reused 51,154 tokens. The cold timings were comparable, so this is a follow-up latency improvement. The production 128K launcher, both model identities, both HEVC drain markers and the residency epoch stayed fixed. Batch callers can keep stable reference material ahead of per-request metadata. Evidence is in `D:/AI/OpenCode-FineTuning/prefix-reuse-20261210-010236`. The driver is [measure-prefix-reuse.py](verification/measure-prefix-reuse.py).
