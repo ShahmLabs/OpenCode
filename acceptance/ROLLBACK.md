@@ -117,3 +117,7 @@ Pass `--native-gpu-pid --preview-rollback` to [the deployment helper](deploy-awa
 ## Interrupted AWAC acquisition rollback
 
 Run the deployment helper with `--unapplied-acquisition --preview-rollback` to verify the inverse host-module and launcher hashes. Use `--unapplied-acquisition --rollback` in the existing elevated session to restore the prior pinned controller during drained Maintenance. The backup suffix is `.before-unapplied-acquisition`. Verify ready Normal, both model routes, the 128K OpenCode catalog and the retained HEVC drain markers after returning to service.
+
+## Automatic OpenCode profile synchronization
+
+Revert the watchdog synchronization commit and restart the existing `OpenCode Watchdog (Boot)` task to restore launcher-only context synchronization. The OpenCode service can stay running. Check AWAC, Ollama and OpenCode context agreement after restarting the watchdog.

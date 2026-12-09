@@ -1,7 +1,7 @@
 import { readFile, rename, writeFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 
-const [source, destination] = process.argv.slice(2);
+const [source, destination, mode] = process.argv.slice(2);
 const config = JSON.parse(await readFile(source, 'utf8'));
 const modelId = config.model.slice('ollama/'.length);
 const ollama = config.providers.ollama;
@@ -28,6 +28,7 @@ try {
 }
 
 if (context === undefined) {
+  if (mode === '--resident-only') process.exit(0);
   const lastConfig = previous ? JSON.parse(previous) : {};
   const lastContext = lastConfig.providers?.ollama?.models?.[modelId]?.limit?.context;
   context = [65536, 131072].includes(lastContext) ? lastContext : 65536;
@@ -45,6 +46,7 @@ if (next !== previous) {
   try {
     await writeFile(temporary, next);
     await rename(temporary, destination);
+    if (mode === '--resident-only') console.log(context);
   } finally {
     await rm(temporary, { force: true });
   }
