@@ -791,3 +791,17 @@ All runs used the pinned CUDA 27B at residency epoch 453. The [runner](Invoke-Cl
 The [production verifier](verification/verify-awac-combined-serving.py) exercised the original CUDA 27B and Intel 4B in sequence, with both models resident. It passed the 4B checks before and after, both CPU-projector image checks, and both near-limit recall requests. A separate offline Node verifier passed all three checks on the generated job-queue implementation. Before and after inventories matched at epoch 453, and live OpenCode showed 131,072 tokens for context and input.
 
 The first recall prompt used 120,289 tokens, with 164.00 seconds of prefill and 57.73 tokens/s decode. The same prompt repeated with 0.136 seconds of prefill at 58.20 tokens/s decode. The short coding request decoded at 110.01 tokens/s. Across 181 one-second RAM samples, the minimum available physical RAM was 4,564 MiB and peak commit was 62,546 MiB. Minimum free dedicated VRAM was 2,121 MiB, which kept 1,097 MiB of headroom above the 1 GiB floor. AWAC reported zero active HEVC jobs, both drain requests remained present, and the latest four Kuma Ollama readiness heartbeats showed up, including the first heartbeat after the replay. The recorded controller log did not change during this workload. Results, samples, independent coding tests and heartbeat evidence are in `D:/AI/OpenCode-FineTuning/combined-serving-20261210-053439`.
+
+## Always-on workflow text comparison
+
+The notification repair ran in two fresh private OpenCode sessions with the same parsed configuration, fixture, prompt, Ponytail skill and pinned 128K model at epoch 453. The candidate used a shorter instruction file with the same 16 skill IDs. Both runs excluded persistent memory. The only intended input change was the workflow instruction text.
+
+| Measure | Current instructions | Concise instructions |
+|---|---:|---:|
+| First uncached input | 7,131 tokens | 7,002 tokens |
+| Independent functional checks | 6/6 | 6/6 |
+| Paths changed outside the two allowed modules | 8 | 1 |
+| Tool failures | 0 | 100 |
+| Session outcome | Finished in 154.69 s | Timed out at the 180 s limit |
+
+The candidate saved 129 tokens on the first request while making 101 worktree calls. The control made none. Both outputs passed the behavioral verifier and both violated the edit scope. This matched pair shows a workflow regression with the concise version. The production instruction file remains the measured control. Reproduce with `Invoke-HostSuite.ps1 -Tests 27 -PromptFile ./acceptance/held-out/notification-dispatch-prompt.md -MatchRunnerContext` and add `-WorkflowInstructions ./acceptance/concise-workflow.input` for the candidate. Evidence is in `EXECUTION-TRACES/test27-20261210-024258` and `test27-20261210-024540`.

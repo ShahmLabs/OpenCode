@@ -10,6 +10,7 @@ param(
     [string[]] $ReplayHeldOutTrace,
     [string] $ScoreAdapterComparison,
     [string] $AcpPromptFile,
+    [string] $WorkflowInstructions,
     [switch] $Candidate,
     [switch] $WorkspaceToolFilter,
     [ValidatePattern('^test(10|12|15|17)-\d{8}-\d{6}$')]
@@ -203,10 +204,12 @@ try {
         }
         if ($CandidateSeed) { $argsForRun.CandidateSeed = $CandidateSeed }
         if ($AcpPromptFile) { $argsForRun.AcpPromptFile = $AcpPromptFile }
+        if ($WorkflowInstructions) { $argsForRun.WorkflowInstructions = $WorkflowInstructions }
         $options = [ordered]@{}
         foreach ($key in ($argsForRun.Keys | Sort-Object)) {
             $options[$key] = $argsForRun[$key]
         }
+        if ($WorkflowInstructions) { $options.workflowInstructionsSha256 = (Get-FileHash -LiteralPath $WorkflowInstructions).Hash }
         $fingerprint = [ordered]@{
             prompt = $promptDigest; fixture = $fixtureDigest; profile = $profileDigest
             executableSize = $cli.Length; executableModified = $cli.LastWriteTimeUtc.Ticks

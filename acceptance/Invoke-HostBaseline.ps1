@@ -10,6 +10,8 @@ param(
 
     [string] $AcpPromptFile,
 
+    [string] $WorkflowInstructions,
+
     [string[]] $AllowedShell = @(),
 
     [switch] $AllowFixtureEdits,
@@ -168,7 +170,8 @@ try {
     $config = "$run/config/opencode"
     $cache = "$run/cache/opencode"
     New-Item -ItemType Directory -Path $config, $cache | Out-Null
-    $instructions = Get-Content -Raw -LiteralPath "$base/config/opencode/AGENTS.md"
+    $instructionsPath = if ($WorkflowInstructions) { $WorkflowInstructions } else { "$base/config/opencode/AGENTS.md" }
+    $instructions = Get-Content -Raw -LiteralPath $instructionsPath
     $instructions -replace '(?ms)^## Obsidian memory[^\S\r\n]*\r?\n.*?(?=^## |\z)', '' |
         Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
     New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
@@ -649,6 +652,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         editRecoveryGuidance = $EditRecoveryGuidance.IsPresent
         commandGuidance = $CommandGuidance.IsPresent
         workspaceVerification = $WorkspaceVerification.IsPresent
+        instructionSha256 = (Get-FileHash -LiteralPath "$config/AGENTS.md").Hash
         reservationContract = $ReservationContract.IsPresent
         timeWindowsContract = $TimeWindowsContract.IsPresent
         shippingContract = $ShippingContract.IsPresent
