@@ -1,8 +1,10 @@
-"""Compare pinned public tokenizer metadata without fetching model tensors."""
+"""Compare pinned tokenizer metadata without loading model tensors."""
 
+import argparse
 import hashlib
 import io
 import json
+from pathlib import Path
 import struct
 from urllib.request import Request, urlopen
 
@@ -132,11 +134,27 @@ def compare(metadata, source):
 
 
 if __name__ == '__main__':
-    gguf_header, source_bytes = fetch_metadata()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--local-gguf', type=Path)
+    parser.add_argument('--local-tokenizer', type=Path)
+    args = parser.parse_args()
+    if bool(args.local_gguf) != bool(args.local_tokenizer):
+        parser.error('--local-gguf and --local-tokenizer must be used together')
+    if args.local_gguf:
+        if args.local_gguf.stat().st_size != ARCHIVE_BYTES:
+            parser.error('the local GGUF size does not match the pinned artifact')
+        with args.local_gguf.open('rb') as stream:
+            gguf_header = stream.read(HEADER_BYTES)
+        with args.local_tokenizer.open('rb') as stream:
+            source_bytes = stream.read(MAX_SOURCE_BYTES + 1)
+        if len(gguf_header) != HEADER_BYTES or len(source_bytes) > MAX_SOURCE_BYTES:
+            parser.error('the local metadata files do not match the expected size bounds')
+    else:
+        gguf_header, source_bytes = fetch_metadata()
     report = compare(read_gguf_header(gguf_header), json.loads(source_bytes))
     report.update({
-        'source': SOURCE,
-        'archive': ARCHIVE,
+        'source': str(args.local_tokenizer) if args.local_tokenizer else SOURCE,
+        'archive': str(args.local_gguf) if args.local_gguf else ARCHIVE,
         'sourceBytes': len(source_bytes),
         'archiveBytesRead': len(gguf_header),
         'sourceSha256': hashlib.sha256(source_bytes).hexdigest(),
