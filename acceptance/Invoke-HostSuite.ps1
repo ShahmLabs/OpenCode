@@ -19,6 +19,7 @@ param(
     [switch] $EditRecoveryGuidance,
     [switch] $CommandGuidance,
     [switch] $WorkspaceVerification,
+    [switch] $InventoryBoundarySmoke,
     [switch] $ReservationContract,
     [switch] $TimeWindowsContract,
     [switch] $ShippingContract,
@@ -33,6 +34,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or $Resume)) {
     throw 'Use ACP prompt files for a fresh test 28 suite run.'
+}
+if ($InventoryBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or !$WorkspaceVerification)) {
+    throw 'Inventory boundary smoke tests require test 28 and workspace verification.'
 }
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
@@ -102,7 +106,10 @@ if ($ReplayHeldOutTrace) {
         $files = @("$case.mjs")
         if ($case -eq 'time-windows') { $files += 'time-windows.test.mjs' }
         if ($case -eq 'notification-dispatch') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
-        if ($case -eq 'inventory-feed') { $files = $inventoryFeedFiles }
+        if ($case -eq 'inventory-feed') {
+            $files = $inventoryFeedFiles
+            if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
+        }
         $expected = @{}
         foreach ($file in $files) {
             $expected[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash
@@ -204,12 +211,16 @@ try {
         }
         if ($CandidateSeed) { $argsForRun.CandidateSeed = $CandidateSeed }
         if ($AcpPromptFile) { $argsForRun.AcpPromptFile = $AcpPromptFile }
+        if ($InventoryBoundarySmoke) {
+            $argsForRun.InventoryBoundarySmoke = $true
+        }
         if ($WorkflowInstructions) { $argsForRun.WorkflowInstructions = $WorkflowInstructions }
         $options = [ordered]@{}
         foreach ($key in ($argsForRun.Keys | Sort-Object)) {
             $options[$key] = $argsForRun[$key]
         }
         if ($WorkflowInstructions) { $options.workflowInstructionsSha256 = (Get-FileHash -LiteralPath $WorkflowInstructions).Hash }
+        if ($InventoryBoundarySmoke) { $options.inventoryBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_inventory_feed_boundaries.py").Hash }
         $fingerprint = [ordered]@{
             prompt = $promptDigest; fixture = $fixtureDigest; profile = $profileDigest
             executableSize = $cli.Length; executableModified = $cli.LastWriteTimeUtc.Ticks
@@ -282,7 +293,10 @@ try {
             $files = @("$heldOut.mjs")
             if ($test -eq '25') { $files += 'time-windows.test.mjs' }
             if ($test -eq '27') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
-            if ($test -eq '28') { $files = $inventoryFeedFiles }
+            if ($test -eq '28') {
+                $files = $inventoryFeedFiles
+                if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
+            }
             foreach ($file in $files) {
                 [pscustomobject]@{ file = $file; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash }
             }
@@ -348,6 +362,7 @@ try {
             editRecoveryGuidance = $run.editRecoveryGuidance
             commandGuidance = $run.commandGuidance
             workspaceVerification = $run.workspaceVerification
+            inventoryBoundarySmoke = [bool]$run.inventoryBoundarySmoke
             reservationContract = $run.reservationContract
             timeWindowsContract = $run.timeWindowsContract
             shippingContract = $run.shippingContract

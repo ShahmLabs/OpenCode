@@ -46,7 +46,11 @@ try {
         '--mount',"type=bind,source=$workspace,target=/lab,readonly",'--workdir','/lab')
     if ($contractName -eq 'python-inventory-feed' -and -not $InventoryMutationWorker) {
         $pythonImage = 'python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89'
-        docker.exe @container $pythonImage timeout -k 2 25 python -B -m unittest -v test_inventory_feed 2>&1
+        $tests = @('test_inventory_feed')
+        if (Test-Path -LiteralPath 'test_inventory_feed_boundaries.py' -PathType Leaf) {
+            $tests += 'test_inventory_feed_boundaries'
+        }
+        docker.exe @container $pythonImage timeout -k 2 25 python -B -m unittest -v @tests 2>&1
         exit $LASTEXITCODE
     }
     $testCommand = @('node', '--test', '--test-reporter=tap') + $testFiles
