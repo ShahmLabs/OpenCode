@@ -6,7 +6,7 @@ param(
     [int] $TimeoutSeconds = 240,
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Resume,
-    [ValidatePattern('^test(21|22|25|27)-\d{8}-\d{6}$')]
+    [ValidatePattern('^test(21|22|25|27|28)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
     [string] $ScoreAdapterComparison,
     [switch] $Candidate,
@@ -32,9 +32,16 @@ $ErrorActionPreference = 'Stop'
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
-$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows'; '27' = 'notification-dispatch' }
+$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows'; '27' = 'notification-dispatch'; '28' = 'inventory-feed' }
+$inventoryFeedFiles = @('inventory_feed.py', 'inventory_store.py', 'test_inventory_feed.py')
 
 function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output, [switch] $SingleModule) {
+    if ($Case -eq 'inventory-feed') {
+        $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-inventory-feed.py").Path
+        $image = 'python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89'
+        docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --mount "type=bind,source=$Workspace,target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.py,readonly" --workdir /lab $image timeout -k 5 25 python -B /check.py 1> "$Output.txt" 2> "$Output.stderr.txt"
+        return $LASTEXITCODE
+    }
     $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.test.mjs").Path
     $target = if ($SingleModule) { "/lab/$Case.mjs" } else { '/lab' }
     docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$Workspace,target=$target,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$Output.txt" 2> "$Output.stderr.txt"
@@ -88,6 +95,7 @@ if ($ReplayHeldOutTrace) {
         $files = @("$case.mjs")
         if ($case -eq 'time-windows') { $files += 'time-windows.test.mjs' }
         if ($case -eq 'notification-dispatch') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
+        if ($case -eq 'inventory-feed') { $files = $inventoryFeedFiles }
         $expected = @{}
         foreach ($file in $files) {
             $expected[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash
@@ -138,7 +146,7 @@ try {
         }
     }
     foreach ($test in $Tests) {
-        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25','27')) {
+        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25','27','28')) {
             throw "Test $test has no reviewed queue configuration."
         }
         $deadline = [DateTime]::UtcNow.AddSeconds($WaitForRunnerSeconds)
@@ -257,6 +265,7 @@ try {
             $files = @("$heldOut.mjs")
             if ($test -eq '25') { $files += 'time-windows.test.mjs' }
             if ($test -eq '27') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
+            if ($test -eq '28') { $files = $inventoryFeedFiles }
             foreach ($file in $files) {
                 [pscustomobject]@{ file = $file; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash }
             }

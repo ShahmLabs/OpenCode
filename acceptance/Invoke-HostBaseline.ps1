@@ -113,12 +113,13 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Another host baseline is running.' }
     New-Item -ItemType Directory -Path $run, $trace | Out-Null
-    if ($Test -in @('21','22','25','27')) {
+    if ($Test -in @('21','22','25','27','28')) {
         $files = switch ($Test) {
             '21' { 'rollup.mjs' }
             '22' { 'job-queue.mjs' }
             '25' { 'time-windows.mjs'; 'time-windows.test.mjs' }
             '27' { 'notification-dispatch.mjs'; 'delivery-ledger.mjs'; 'notification-demo.test.mjs' }
+            '28' { 'inventory_feed.py'; 'inventory_store.py'; 'test_inventory_feed.py' }
         }
         $workspace = (New-Item -ItemType Directory -Path "$run/workspace").FullName
         Copy-Item -LiteralPath @($files | ForEach-Object { "$PSScriptRoot/held-out/$_" }) -Destination $workspace
@@ -466,6 +467,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         } else {
             'reservation'
         }
+    } elseif ($Test -eq '28' -and $WorkspaceVerification) {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'python-inventory-feed'
     } elseif ($TimeWindowsContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {

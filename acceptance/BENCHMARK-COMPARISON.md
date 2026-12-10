@@ -723,3 +723,16 @@ The evaluator can enable the existing workspace tool filter independently with W
 Each run changed only the two allowed modules. The offline verifier replayed both saved patches after checking their recorded hashes. Removing the five tool schemas reduced the initial input by 570 tokens (7.5%). Generation, tool errors and task time reflect one matched pair. Two earlier original-catalog runs on the same fixture ranged from 65.36 to 107.47 seconds, so the wall-time difference alone is insufficient to estimate a general speedup. Keep the filter scoped to evaluation and tasks where the caller handles session and worktree administration. No production configuration or model residency changed.
 
 Reproduce with Invoke-HostSuite.ps1 -Tests 27 -PromptFile ./acceptance/held-out/notification-dispatch-prompt.md -WorkspaceVerification -MatchRunnerContext, adding -WorkspaceToolFilter for the filtered arm. Traces are EXECUTION-TRACES/test27-20261209-235924 and EXECUTION-TRACES/test27-20261210-000011.
+
+## Held-out Python inventory feed
+
+Two fresh OpenCode sessions repaired the same unseen Python CSV importer and transactional inventory store. Both changed exactly the two requested modules and passed the two public smoke tests. The private evaluator covered seven test groups, including strict CSV parsing, atomic rejection, underflow order, explicit zero balances and independent ownership of inventory snapshots. The pristine fixture failed. The private tests stayed outside the agent workspace and ran in the cached Python image with networking disabled and read-only mounts. The offline replay verified each saved workspace against its artifact hashes and reproduced both scores.
+
+| Run | Public tests | Independent tests | Wall time | Generated tokens | Tool calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Epoch 435 | 2/2 | 5/7 | 40.70 s | 2,114 | 8 |
+| Epoch 438 | 2/2 | 7/7 | 61.04 s | 3,641 | 7 |
+
+The first patch accepted full-width digits as ASCII and raised StopIteration for an empty input. The second satisfied both requirements without a hint or a prompt change. This is evidence of inconsistent edge-case handling across runs. The two trials used the same 128K model and different residency epochs. Keep this fixture out of training. The missing-header and Unicode-validation lessons can be tested on separately authored task families.
+
+Run Invoke-HostSuite.ps1 -Tests 28 -PromptFile ./acceptance/held-out/inventory-feed-prompt.md -WorkspaceVerification -MatchRunnerContext. Replay with -ReplayHeldOutTrace. Evidence is in EXECUTION-TRACES/test28-20261210-000421 and EXECUTION-TRACES/test28-20261210-000932.
