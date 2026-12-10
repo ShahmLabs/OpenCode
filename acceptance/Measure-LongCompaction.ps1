@@ -9,10 +9,56 @@ param(
     [ValidateRange(0, 5500)] [int] $FirstTurnRecords = 0,
     [ValidateRange(0, 60)] [int] $InterTurnSeconds = 40,
     [switch] $Automatic,
-    [string] $OpenCodeExecutable = (Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe')
+    [string] $OpenCodeExecutable = (Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe'),
+    [switch] $RequireExactRecall,
+    [string] $VerifyTrace
 )
 
 $ErrorActionPreference = 'Stop'
+$facts = @('RIVER-7342', 'src/reservation.js', 'amber tulip', 'NO NETWORK', 'READ ONLY')
+
+function Test-ExactRecall($Checkpoint, [string] $Reply) {
+    $completed = $Checkpoint.status -ceq 'completed'
+    $summaryFields = @($facts | Where-Object { $Checkpoint.summary -cmatch [regex]::Escape($_) }).Count
+    $lines = $Reply.Trim() -split '\r?\n'
+    $exactReply = ($lines -join "`n") -ceq ($facts -join "`n")
+    [pscustomobject]@{
+        Passed = $completed -and $summaryFields -eq $facts.Count -and $exactReply
+        Completed = $completed
+        ExactSummaryFields = $summaryFields
+        ExactReply = $exactReply
+    }
+}
+
+if ($VerifyTrace) {
+    $trialRoot = (Resolve-Path -LiteralPath $VerifyTrace).ProviderPath
+    $savedResults = @(Get-Content -LiteralPath (Join-Path $trialRoot 'results.json') -Raw | ConvertFrom-Json)
+    if (!$savedResults.Count) { throw 'The trace has no compaction results.' }
+    $verified = foreach ($saved in $savedResults) {
+        if ($saved.mode -cnotin @('control','brief','capped','policy','background')) {
+            throw 'The trace contains an unknown compaction mode.'
+        }
+        $messages = @(Get-Content -LiteralPath (Join-Path $trialRoot "$($saved.mode)/messages.json") -Raw | ConvertFrom-Json)
+        $follow = $messages | Where-Object type -eq 'assistant' |
+            Sort-Object { $_.time.created } -Descending | Select-Object -First 1
+        $checkpoint = $messages | Where-Object { $_.type -eq 'compaction' -and $_.time.created -lt $follow.time.created } |
+            Sort-Object { $_.time.created } -Descending | Select-Object -First 1
+        $reply = ($follow.content | Where-Object type -eq 'text' | ForEach-Object text) -join "`n"
+        $assessment = Test-ExactRecall $checkpoint $reply
+        [pscustomobject]@{
+            Mode = $saved.mode
+            Context = $saved.context
+            Passed = $assessment.Passed -and $saved.epoch -gt 0 -and $saved.epoch -eq $saved.epochAfter
+            Completed = $assessment.Completed
+            ExactSummaryFields = $assessment.ExactSummaryFields
+            ExactReply = $assessment.ExactReply
+        }
+    }
+    ConvertTo-Json -InputObject @($verified)
+    if ($verified | Where-Object { !$_.Passed }) { throw 'The trace did not pass exact compaction recall.' }
+    return
+}
+
 if ($RunnerContext -lt $Context) {
     throw 'The configured OpenCode window must fit the resident runner.'
 }
@@ -86,7 +132,6 @@ function Get-Messages {
 $epoch = Get-RunnerEpoch
 $words = 'larch reed garden violet amber stone pine gold silk glass shade roof drum dune leaf rain river spring field maple paper birch grass book rust cedar iron frost bronze'.Split(' ')
 $random = [Random]::new(28740)
-$facts = @('RIVER-7342', 'src/reservation.js', 'amber tulip', 'NO NETWORK', 'READ ONLY')
 $history = [Text.StringBuilder]::new()
 $firstTurn = $null
 $acknowledge = 'The fixture records are irrelevant to the task. Reply only ACK this turn and retain the five active task fields.'
@@ -234,6 +279,7 @@ export default {
             summaryWords = if ($checkpoint.summary) { ($checkpoint.summary -split '\s+').Count }
             summaryMatch = if ($checkpoint.summary) { @($facts | Where-Object { $checkpoint.summary -match [regex]::Escape($_) }).Count }
             followMatch = if ($reply) { @($facts | Where-Object { $reply -match [regex]::Escape($_) }).Count }
+            exactRecall = Test-ExactRecall $checkpoint $reply
             followFirstTokenMs = if ($follow.time.firstToken) { $follow.time.firstToken - $sent }
             followMs = $timer.ElapsedMilliseconds; followTokens = $follow.tokens; epochAfter = $epochAfter
             epochCheckError = $epochCheckError
@@ -248,4 +294,7 @@ export default {
         if ($stderr.IsCompletedSuccessfully) { $stderr.Result | Set-Content "$trial/server.stderr.log" }
         $server.Dispose()
     }
+}
+if ($RequireExactRecall -and ($results | Where-Object { !$_.exactRecall.Passed })) {
+    throw "Exact compaction recall failed. Evidence saved in $trace."
 }
