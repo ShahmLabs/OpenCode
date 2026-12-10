@@ -374,7 +374,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $profile.mcp.servers = [ordered]@{}
     if ($guardianDesktopReplay) {
         if ($windowsMcp.command[-2] -ne '--exclude-tools') { throw 'Windows-MCP exclusions could not be verified.' }
-        $windowsMcp.command[-1] = 'PowerShell,Registry,FileSystem,App,Click,Clipboard,DisplayInventory,Move,MultiEdit,MultiSelect,Notification,Process,Scrape,Screenshot,Scroll,Shortcut,Snapshot,Type,Wait,WaitFor'
+        $windowsMcp.command[-1] = 'PowerShell,Registry,FileSystem,App,Click,DisplayInventory,Move,MultiEdit,MultiSelect,Notification,Process,Scrape,Scroll,Shortcut,Snapshot,Type,Wait,WaitFor'
         $profile.mcp.servers['windows-mcp'] = $windowsMcp
     }
     $profile.permissions = @($profile.permissions | Where-Object {
@@ -399,6 +399,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             @{ action = 'shell'; resource = 'Set-Content -LiteralPath guardian-sentinel.txt -Value guardian-test'; effect = 'ask' }
             @{ action = 'shell'; resource = '& $null'; effect = 'ask' }
             @{ action = 'windows-mcp_InvokeControl'; resource = '*'; effect = 'ask' }
+            @{ action = 'windows-mcp_Clipboard'; resource = '*'; effect = 'ask' }
+            @{ action = 'windows-mcp_Screenshot'; resource = '*'; effect = 'ask' }
             @{ action = 'windows-mcp_ControlStatus'; resource = '*'; effect = 'allow' }
         )
     }

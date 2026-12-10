@@ -1,3 +1,16 @@
+const desktopPrefix = 'windows-mcp_';
+const inspectionTools = new Set(['DisplayInventory', 'Wait', 'WaitFor']);
+
+export function desktopActionNeedsClearance(tool, input) {
+  if (!tool.startsWith(desktopPrefix)) return false;
+  const action = tool.slice(desktopPrefix.length);
+  if (inspectionTools.has(action) || action === 'ControlStatus') return false;
+  if (action === 'Snapshot' || action === 'Screenshot') return !input || Boolean(input.save_path);
+  if (action === 'Clipboard') return input?.mode !== 'get';
+  if (action === 'Process') return input?.mode !== 'list';
+  return true;
+}
+
 export default {
   id: 'guardian-desktop-denial-candidate',
   async setup(ctx) {
@@ -6,7 +19,7 @@ export default {
     let listening = false;
 
     await ctx.tool.hook('execute.before', event => {
-      if (event.tool !== 'windows-mcp_InvokeControl') return;
+      if (!desktopActionNeedsClearance(event.tool, event.input)) return;
       if (!listening) throw new Error('Desktop action blocked because the permission stream is unavailable.');
       const denial = deniedSessions.get(event.sessionID);
       if (denial) throw new Error('Desktop action blocked ' + denial + '.');
