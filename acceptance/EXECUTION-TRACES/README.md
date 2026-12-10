@@ -8,6 +8,12 @@ The private archive at `D:/AI/OpenCode-Acceptance/2026-12-08` contains the execu
 
 The D drive checkout generated the same 128K configuration as the Desktop checkout apart from the relocated title plugin path. A private OpenCode session loaded that plugin from D:, initialized its own Guardian state and returned the requested model response without tool calls. The installed production configuration hash stayed unchanged. The live skills junction, title plugin reference and scheduled OpenCode watchdogs still point at the Desktop checkout. The portability evidence is in `D:/AI/OpenCode-Acceptance/2026-12-08/launcher-portability-20261210-071029`.
 
+## Live OpenCode checkout migration
+
+The live skills junction, deferred-title plugin path and both scheduled watchdog actions now point at `D:/AI/OpenCode-Local27B`. The boot watchdog runs one hidden script host and its expected PowerShell child from D:. The redundant watchdog remains disabled. The Start Menu shortcut already points to the installed app and stayed in place. The cutover retained the prior task definitions, profile and Desktop skills junction for rollback. It did not restart the OpenCode service or change AWAC residency.
+
+A new archived session attached to the same running OpenCode service, loaded the title plugin from D:, and returned the expected response without calling tools. All four MCP entries remained connected, and OpenCode and AWAC still matched at 128K. The rollback copies, switch script and process evidence are in `D:/AI/OpenCode-Acceptance/2026-12-08/launcher-portability-20261210-071029`. The live model response is in `D:/AI/OpenCode-Acceptance/2026-12-08/opencode-d-drive-live-20261210-071527`. The C: checkout and original evidence remain available. A cold Windows boot on the migrated watchdog has not been tested.
+
 | File | Evidence |
 | --- | --- |
 | `fixture-test.txt` | Evaluator-side `npm.cmd test`, seven tests passed |
