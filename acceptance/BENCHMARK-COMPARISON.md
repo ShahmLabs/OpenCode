@@ -861,3 +861,9 @@ A 22-second sample with production serving at 128K counted separate host physica
 The Docker guest had 5,668–5,724 MiB available. Its reported cache was about 3,790 MiB, with roughly 3,189 MiB of active file pages and only about 397 MiB of inactive file pages. Around 1,806 MiB of swap was occupied. Both lifetime paging counters and the cumulative memory-pressure stall counters stayed flat across the three observations. This brief window shows existing swapped pages without evidence of active guest paging. It says nothing about pressure during a future peak. Docker had 34 running containers and the RTX had 2,125 MiB free at the accompanying sample. The readings do not support lowering the WSL or container limits or forcing cache reclaim during this observation. The memory and runner settings were unchanged.
 
 Receipts are in D:/AI/OpenCode-Acceptance/2026-12-08/host-guest-memory-20261210.jsonl.
+
+## 64K fallback compaction on OpenCode 2.5.0
+
+The private benchmark now accepts an explicit OpenCode executable and records it in the result. The replay used the executable serving the shared OpenCode session, a private 65,536-token profile, and the existing 64K compaction plugin. The pinned production runner stayed at 131,072 tokens and residency epoch 453. The private profile required no new model load or live fallback transition.
+
+At 58,293 input tokens, automatic compaction completed in 8.90 seconds. It reused 58,321 tokens and generated a 450-token summary. The summary retained all five fixture fields. The follow-up returned all five exact fields on five lines, with first token at 9.49 seconds from prompt submission. This verifies the 64K profile and compaction plugin on OpenCode 2.5.0 using the resident 128K runner. The prior physical 64K results remain the evidence for actual fallback residency. Receipt: D:/AI/OpenCode-Acceptance/2026-12-08/EXECUTION-TRACES/compaction-long-64k-20261210-063915.

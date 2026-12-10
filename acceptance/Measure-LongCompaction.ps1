@@ -8,7 +8,8 @@ param(
     [ValidateRange(128, 4096)] [int] $SummaryCap = 480,
     [ValidateRange(0, 5500)] [int] $FirstTurnRecords = 0,
     [ValidateRange(0, 60)] [int] $InterTurnSeconds = 40,
-    [switch] $Automatic
+    [switch] $Automatic,
+    [string] $OpenCodeExecutable = (Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe')
 )
 
 $ErrorActionPreference = 'Stop'
@@ -26,7 +27,7 @@ if ($FirstTurnRecords -and (!$Automatic -or $FirstTurnRecords -le 110 -or $First
 }
 $model = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs'
 $digest = 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b'
-$launcher = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe'
+$launcher = (Get-Item -LiteralPath $OpenCodeExecutable).FullName
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $contextLabel = "$($Context / 1024)K"
 $trace = Join-Path $traces ("compaction-long-$($contextLabel.ToLowerInvariant())-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
@@ -36,6 +37,7 @@ $profile = [ordered]@{
     compaction = @{ auto = $false; background = $false; keep = @{ tokens = 0 } }
     experimental = @{ location_idle_timeout = '15 minutes' }
     providers = @{ ollama = @{
+        package = '@opencode/ai/providers/openai-compatible'
         settings = @{ baseURL = 'http://127.0.0.1:11434/v1' }
         models = @{
             'qwen3.5:4b-q4_K_M' = @{ disabled = $true }
@@ -147,8 +149,11 @@ export default {
     foreach ($argument in 'serve', '--hostname', '127.0.0.1', '--port', '0') { $start.ArgumentList.Add($argument) }
     foreach ($name in 'CONFIG', 'DATA', 'CACHE', 'STATE') { $start.Environment["XDG_${name}_HOME"] = "$trial/$($name.ToLowerInvariant())" }
     $start.Environment['OPENCODE_DB'] = "$trial/session.db"
+    $start.Environment['DO_NOT_TRACK'] = '1'
     $password = [Guid]::NewGuid().ToString('N')
     $start.Environment['OPENCODE_PASSWORD'] = $password
+    $start.Environment['OPENCODE_SERVER_USERNAME'] = 'opencode'
+    $start.Environment['OPENCODE_SERVER_PASSWORD'] = $password
     $headers = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("opencode:$password")) }
     $server = [Diagnostics.Process]::Start($start)
     try {
@@ -219,7 +224,7 @@ export default {
         $epochCheckError = $null
         try { $epochAfter = Get-RunnerEpoch } catch { $epochCheckError = $_.Exception.Message }
         $row = [ordered]@{
-            mode = $mode; epoch = $epoch; context = $Context; runnerContext = $RunnerContext
+            mode = $mode; epoch = $epoch; context = $Context; runnerContext = $RunnerContext; executable = $launcher
             automatic = $Automatic.IsPresent; initialTokens = $initial.tokens
             firstTurnTokens = if ($firstReply) { $firstReply.tokens }; interTurnSeconds = if ($firstReply) { $InterTurnSeconds }
             summaryCap = if ($mode -eq 'capped') { $SummaryCap }
