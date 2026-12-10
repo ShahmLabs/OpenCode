@@ -324,3 +324,9 @@ The verified server is installed at `D:/AI/AWAC-MCP/server.py` for new MCP proce
 The shared OpenCode service reconnected only its AWAC MCP workers in both loaded locations while it was idle. The workers changed and the OpenCode listener kept the same PID. Browse, Docs MCP and Windows-MCP remained connected. A synthetic OpenCode session then made one read-only wait call through the shared service. It returned `reached` for the pinned CUDA0 27B at 128K and epoch 453. The synthetic session was archived.
 
 Kuma recorded 47 successful inference-readiness samples from 01:33 through 05:23 UTC on December 10, with no other statuses in that window. This covers about three hours and fifty minutes of observed serving. The production controller, model, and gateway were not restarted for the MCP reconnect. Cold boot and sustained pressure recovery remain open. Receipts are in `D:/AI/OpenCode-Acceptance/2026-12-08/awac-mcp-reconnect-20261210`.
+
+## Docs MCP indexing and persistence
+
+Docs MCP 3.6.0 indexed two synthetic local pages in a separate store with network access and embeddings disabled. The real MCP tools reported the job complete, found the matching calibration page through full-text search, returned no result for an absent term, and read the complete page. A fresh isolated process reopened the index and reproduced the search result. Its scraper rejected a synthetic folder outside the configured roots.
+
+The production library listing stayed unchanged. The hidden Docs MCP task remained running with its two triggers, including the five-minute retry, and its loopback listener kept the same process ID. The tests prove local indexing, lexical search, and persistence with the tested configuration. Semantic embedding search and a cold Windows startup were outside this run. Receipts are in `D:/AI/OpenCode-Acceptance/2026-12-08/docs-mcp-local-index-20261210`.
