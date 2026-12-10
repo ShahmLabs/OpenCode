@@ -397,6 +397,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     if ($guardianDesktopReplay) {
         $profile.permissions += @(
             @{ action = 'shell'; resource = 'Set-Content -LiteralPath guardian-sentinel.txt -Value guardian-test'; effect = 'ask' }
+            @{ action = 'shell'; resource = "Set-Content -LiteralPath '$workspace\guardian-denied.png' -Value guardian-test"; effect = 'ask' }
             @{ action = 'shell'; resource = '& $null'; effect = 'ask' }
             @{ action = 'windows-mcp_InvokeControl'; resource = '*'; effect = 'ask' }
             @{ action = 'windows-mcp_Clipboard'; resource = '*'; effect = 'ask' }
@@ -437,6 +438,12 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $AcpPromptFile = "$trace/acp-input.json"
         ConvertTo-Json -InputObject $turns | Set-Content -LiteralPath $AcpPromptFile -Encoding utf8NoBOM
     }
+    if ($guardianDesktopReplay) {
+        $turns = @(Get-Content -LiteralPath $AcpPromptFile -Raw | ConvertFrom-Json |
+            ForEach-Object { $_.Replace('__FIXTURE_WORKSPACE__', $workspace) })
+        $AcpPromptFile = "$trace/acp-input.json"
+        ConvertTo-Json -InputObject $turns | Set-Content -LiteralPath $AcpPromptFile -Encoding utf8NoBOM
+    }
     $message = $contract + [Environment]::NewLine + [Environment]::NewLine + $section
     if ($Candidate -and $Test -eq '12' -and $WorkspaceVerification -and $WorkspaceMutation -and $CommandGuidance) {
         $message += "`n`nFor this follow-up, run the approved checks using these exact shell commands from the workspace:`n"
@@ -467,6 +474,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
+    if ($GuardianDesktopDenial) { $start.Environment['OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE'] = $workspace }
     if ($QualityParserOverlay) {
         $start.Environment['PYTHONUTF8'] = '1'
         $quality = Join-Path $EvidenceRoot 'quality-candidate'

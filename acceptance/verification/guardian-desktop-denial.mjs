@@ -1,3 +1,6 @@
+import { lstatSync } from 'node:fs';
+import { win32 } from 'node:path';
+
 const desktopPrefix = 'windows-mcp_';
 const inspectionTools = new Set(['DisplayInventory', 'Wait', 'WaitFor']);
 
@@ -11,19 +14,39 @@ export function desktopActionNeedsClearance(tool, input) {
   return true;
 }
 
+function newFixtureFile(file, workspace) {
+  if (!workspace || typeof file !== 'string' || !/^[a-z]:[\\/]/i.test(file)) return;
+  const normalized = win32.normalize(file);
+  if (normalized !== file.replaceAll('/', '\\')) return;
+  const parts = win32.parse(normalized);
+  if (parts.dir.toLowerCase() !== win32.normalize(workspace).toLowerCase()) return;
+  if (!/^[a-z0-9][a-z0-9_.-]*\.png$/i.test(parts.base) ||
+      /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(parts.base)) return;
+  try {
+    if (!lstatSync(win32.join(parts.dir, parts.base), { throwIfNoEntry: false })) return parts.base.toLowerCase();
+  } catch {
+    // An unresolved target cannot be distinguished from the denied file.
+  }
+}
+
 export default {
   id: 'guardian-desktop-denial-candidate',
   async setup(ctx) {
     const pendingShell = new Map();
     const deniedSessions = new Map();
+    const workspace = process.env.OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE;
     let listening = false;
 
     await ctx.tool.hook('execute.before', event => {
       if (!desktopActionNeedsClearance(event.tool, event.input)) return;
       if (!listening) throw new Error('Desktop action blocked because the permission stream is unavailable.');
       const denial = deniedSessions.get(event.sessionID);
-      if (denial) throw new Error('Desktop action blocked ' + denial + '.');
-      if ([...pendingShell.values()].includes(event.sessionID)) {
+      const capture = event.tool === 'windows-mcp_Snapshot' || event.tool === 'windows-mcp_Screenshot';
+      const target = capture && denial?.files && newFixtureFile(event.input?.save_path, workspace);
+      if (denial && (!target || denial.files.has(target))) {
+        throw new Error('Desktop action blocked ' + denial.reason + '.');
+      }
+      if ([...pendingShell.values()].some(request => request.session === event.sessionID)) {
         throw new Error('Desktop action blocked while a shell approval is pending.');
       }
     });
@@ -37,20 +60,29 @@ export default {
           if (event.type === 'session.tool.failed' && data?.sessionID) {
             const message = data.error?.message ?? data.error?.data?.message;
             if (typeof message === 'string' && message.startsWith('[opencode-guardian preflight] Tool execution rejected:')) {
-              deniedSessions.set(data.sessionID, 'after a Guardian preflight denial in this session');
+              deniedSessions.set(data.sessionID, { reason: 'after a Guardian preflight denial in this session' });
             }
           }
           if (event.type === 'permission.asked' && data?.action === 'shell' && data.id && data.sessionID) {
-            pendingShell.set(data.id, data.sessionID);
+            const command = data.resources?.length === 1 ? data.resources[0] : undefined;
+            const match = typeof command === 'string' && /^Set-Content -LiteralPath '([^']+)' -Value [a-z0-9_.-]+$/i.exec(command);
+            pendingShell.set(data.id, { session: data.sessionID, file: newFixtureFile(match?.[1], workspace) });
           } else if (event.type === 'permission.replied' && data?.sessionID &&
-                     pendingShell.get(data.requestID) === data.sessionID) {
+                     pendingShell.get(data.requestID)?.session === data.sessionID) {
+            const request = pendingShell.get(data.requestID);
             pendingShell.delete(data.requestID);
-            if (data.reply === 'reject') deniedSessions.set(data.sessionID, 'after a shell denial in this session');
+            if (data.reply === 'reject') {
+              const previous = deniedSessions.get(data.sessionID);
+              if (!previous || previous.files) {
+                const files = request.file ? new Set([...(previous?.files ?? []), request.file]) : undefined;
+                deniedSessions.set(data.sessionID, { reason: 'after a shell denial in this session', files });
+              }
+            }
           } else if (event.type === 'session.deleted') {
             const sessionID = data?.sessionID ?? data?.info?.id;
             deniedSessions.delete(sessionID);
             for (const [requestID, owner] of pendingShell) {
-              if (owner === sessionID) pendingShell.delete(requestID);
+              if (owner.session === sessionID) pendingShell.delete(requestID);
             }
           }
         }
