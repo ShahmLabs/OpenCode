@@ -86,7 +86,9 @@ The heuristic now requires a regular working directory for filesystem inspection
 
 Six shell and desktop policy tests passed, including the filesystem and hook checks. A fresh isolated live OpenCode session completed the directory listing and existing-file inspection without approval. Only the absent-file check requested approval, and the noninteractive client declined it. The first trial revealed that the live shell client submitted `workdir`; the corrected run supports both argument names.
 
-The verified plugin was copied into the production profile for subsequent loads. The shared service listener kept the same PID and no service restart was requested. The active process's policy reload is unverified. Restore the verified copy `previous-production-shell-policy.js` from `D:/AI/OpenCode-Acceptance/2026-12-08/shell-policy-workspace-20261210-051020` and revert the repository commit to roll back; new processes will then load the restored plugin.
+The first verified plugin was copied into the production profile without restarting the shared service. Restore `previous-production-shell-policy.js` from `D:/AI/OpenCode-Acceptance/2026-12-08/shell-policy-workspace-20261210-051020` and revert the shell policy commits to roll back both revisions. Reload the shared service while it is idle or start a new process to load the restored plugin.
+
+The shared service now uses the plugin's verified session location when a shell request omits both directory arguments. An explicitly supplied directory outside that location still requires approval. The first in-place reload exposed the omission case. A second idle-only reload returned HTTP 204 without changing the service PID. An existing-file inspection with no directory argument then completed without approval, while the missing-file check requested approval and was declined. All four MCP servers reconnected and the pinned 27B remained at 128K. The synthetic session was archived. Evidence is in `D:/AI/OpenCode-Acceptance/2026-12-08/shell-policy-shared-location-20261210`.
 
 ## OpenCode desktop denial guard
 

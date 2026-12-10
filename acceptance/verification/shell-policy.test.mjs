@@ -43,7 +43,7 @@ test('new local inspection commands require a regular workspace path', async t =
   assert.equal(shellDecision('Get-ChildItem -Name; git clean -fd', ['Get-ChildItem -Name', 'git clean -fd']), 'deny');
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);
-  await policy.setup({ tool: { hook }, permission: { hook } });
+  await policy.setup({ location: { directory: workspace }, tool: { hook }, permission: { hook } });
   const command = 'Get-Item -LiteralPath src/parser.js';
   const invocation = { sessionID: 'workspace-test', id: 'inspect', tool: 'shell', input: { command, workdir: workspace } };
   const event = { sessionID: invocation.sessionID, action: 'shell', effect: 'ask', resources: [command],
@@ -54,6 +54,14 @@ test('new local inspection commands require a regular workspace path', async t =
   hooks.get('execute.after')(invocation);
   hooks.get('execute.before')({ ...invocation, input: { ...invocation.input, cwd: separate } });
   event.effect = 'ask';
+  hooks.get('evaluate')(event);
+  assert.equal(event.effect, 'ask');
+  hooks.get('execute.before')({ ...invocation, input: { command } });
+  hooks.get('evaluate')(event);
+  assert.equal(event.effect, 'allow');
+  hooks.get('execute.before')({ ...invocation, input: { command: 'Get-ChildItem -Name', workdir: separate } });
+  event.effect = 'ask';
+  event.resources = ['Get-ChildItem -Name'];
   hooks.get('evaluate')(event);
   assert.equal(event.effect, 'ask');
 });

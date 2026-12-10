@@ -1,5 +1,5 @@
 import { lstatSync } from 'node:fs';
-import { isAbsolute, join, parse } from 'node:path';
+import { isAbsolute, join, parse, relative, sep } from 'node:path';
 
 const safeReadOnly = /^(?:pwd|Get-Location|git branch --show-current|git rev-parse (?:--show-toplevel|--is-inside-work-tree|--short(?:=[4-9]|=1[0-6])? HEAD)|git --no-optional-locks -c core\.fsmonitor=false status(?: --short)?(?: --branch)?)$/i;
 const diskOrHostChange = /(?:^|[;|&\r\n])\s*(?:diskpart|Clear-Disk|Initialize-Disk|Format-Volume|Stop-Computer|Restart-Computer|shutdown)(?:\.exe)?(?=\s|$)/i;
@@ -59,7 +59,13 @@ export default {
     await ctx.tool.hook('execute.before', event => {
       if (event.tool !== 'shell' || !event.id || typeof event.input?.command !== 'string') return;
       const { command, cwd, workdir } = event.input;
-      const directory = cwd !== undefined && workdir !== undefined && cwd !== workdir ? undefined : cwd ?? workdir;
+      const location = ctx.location?.directory;
+      const requested = cwd !== undefined && workdir !== undefined && cwd !== workdir
+        ? undefined : cwd ?? workdir ?? location;
+      const offset = typeof location === 'string' && typeof requested === 'string'
+        ? relative(location, requested) : undefined;
+      const directory = offset !== undefined && offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset)
+        ? requested : undefined;
       commands.set(key(event.sessionID, event.id), { command, directory });
       if (commands.size > 128) commands.delete(commands.keys().next().value);
     });
