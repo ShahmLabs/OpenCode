@@ -30,7 +30,7 @@ function newFixtureFile(file, workspace) {
 }
 
 export default {
-  id: 'guardian-desktop-denial-candidate',
+  id: 'local-desktop-denial-policy',
   async setup(ctx) {
     const pendingShell = new Map();
     const deniedSessions = new Map();

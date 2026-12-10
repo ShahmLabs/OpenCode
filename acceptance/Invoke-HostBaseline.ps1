@@ -172,9 +172,9 @@ try {
     $instructions -replace '(?ms)^## Obsidian memory[^\S\r\n]*\r?\n.*?(?=^## |\z)', '' |
         Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
     New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
-    Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js' -Destination "$config/plugins" -Recurse
+    Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js','desktop-denial-policy.js' -Destination "$config/plugins" -Recurse
     if ($GuardianDesktopDenial) {
-        Copy-Item -LiteralPath "$PSScriptRoot/verification/guardian-desktop-denial.mjs" -Destination "$config/plugins/guardian-desktop-denial.js"
+        Copy-Item -LiteralPath "$PSScriptRoot/../DesktopDenialPolicy.mjs" -Destination "$config/plugins/desktop-denial-policy.js"
     }
     if ($Candidate -or $WorkspaceToolFilter) {
         Copy-Item -LiteralPath "$PSScriptRoot/verification/candidate-workspace-tools.ts" -Destination "$config/plugins"

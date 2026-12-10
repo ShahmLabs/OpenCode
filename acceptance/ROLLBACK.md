@@ -80,6 +80,10 @@ Revert the read-only heuristic change and run `OpenCode.cmd --version` to copy t
 
 Revert the shell policy commit and remove its installed `shell-policy.js` from `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
 
+## OpenCode desktop denial guard
+
+To revert the guard, remove its copy step from `OpenCode.cmd`, then remove only `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins\desktop-denial-policy.js` and run `OpenCode.cmd reload`. Confirm that Windows-MCP reconnects and its named approval rule is still present. The installed guard before rollback has SHA-256 `CC34BE7378837F803F4F58951633E51139B0BB09CB26684E858E01EBD3D2E737`.
+
 ## AWAC Docker inventory retry
 
 Use `--docker-inventory-retry --preview-rollback` with [deploy-awac-drain-retry.py](deploy-awac-drain-retry.py) and the AWAC candidate directory to verify the reverse projection. `--docker-inventory-retry --rollback` restores the reviewed boot gate and launcher during drained Maintenance. The backup suffix is `.before-docker-inventory-retry`. Reverse this change before earlier launcher changes. After rollback, verify Normal and reload the existing 27B at its selected context.

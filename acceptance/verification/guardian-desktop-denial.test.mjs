@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { desktopActionNeedsClearance } from './guardian-desktop-denial.mjs';
+import { desktopActionNeedsClearance } from '../../DesktopDenialPolicy.mjs';
 
 test('desktop inspection modes remain available after a denial', () => {
   for (const [name, input] of [
