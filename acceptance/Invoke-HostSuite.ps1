@@ -9,6 +9,7 @@ param(
     [ValidatePattern('^test(21|22|25|27|28)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
     [string] $ScoreAdapterComparison,
+    [string] $AcpPromptFile,
     [switch] $Candidate,
     [switch] $WorkspaceToolFilter,
     [ValidatePattern('^test(10|12|15|17)-\d{8}-\d{6}$')]
@@ -29,6 +30,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or $Resume)) {
+    throw 'Use ACP prompt files for a fresh test 28 suite run.'
+}
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
@@ -190,6 +194,7 @@ try {
             EccProjectMemory = $EccProjectMemory
         }
         if ($CandidateSeed) { $argsForRun.CandidateSeed = $CandidateSeed }
+        if ($AcpPromptFile) { $argsForRun.AcpPromptFile = $AcpPromptFile }
         $options = [ordered]@{}
         foreach ($key in ($argsForRun.Keys | Sort-Object)) {
             $options[$key] = $argsForRun[$key]

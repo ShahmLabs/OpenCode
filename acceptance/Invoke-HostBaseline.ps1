@@ -59,8 +59,8 @@ $ErrorActionPreference = 'Stop'
 if ($EditRecoveryGuidance -and -not $Candidate) {
     throw 'Edit recovery guidance is only available to candidate sessions.'
 }
-if ([bool]$AcpPromptFile -ne ($Test -eq '26')) {
-    throw 'The supplied ACP turns are required for test 26 and unavailable for other tests.'
+if (($Test -eq '26' -and !$AcpPromptFile) -or ($AcpPromptFile -and $Test -notin @('26', '28'))) {
+    throw 'ACP prompt files are required for test 26 and supported for test 28.'
 }
 if ($ReservationContract -and ($Test -notin @('11','12','17') -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The reservation contract is scoped to test 11, 12 and 17 candidates with workspace verification.'
@@ -395,6 +395,18 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $env:PATH = "$base/gates/Scripts;$base/tools;$env:PATH"
 
     $exe = "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
+    if ($AcpPromptFile -and $Test -eq '28') {
+        $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 28894 -State Listen
+        $exe = (Get-Process -Id $listener.OwningProcess).Path
+        if ($exe -notlike "$env:APPDATA\ai.opencode.desktop\cli\*\opencode-cli.exe" -and
+            $exe -notlike "$base\node_modules\@opencode\*\opencode.exe") {
+            throw 'The OpenCode listener is using an unexpected executable.'
+        }
+        $turns = @(Get-Content -LiteralPath $AcpPromptFile -Raw | ConvertFrom-Json)
+        if ($WorkspaceVerification) { $turns[0] += "`nRun the offline verifier with this exact allowed command: $verifyCommand" }
+        $AcpPromptFile = "$trace/acp-input.json"
+        ConvertTo-Json -InputObject $turns | Set-Content -LiteralPath $AcpPromptFile -Encoding utf8NoBOM
+    }
     $message = $contract + [Environment]::NewLine + [Environment]::NewLine + $section
     if ($Candidate -and $Test -eq '12' -and $WorkspaceVerification -and $WorkspaceMutation -and $CommandGuidance) {
         $message += "`n`nFor this follow-up, run the approved checks using these exact shell commands from the workspace:`n"
@@ -405,7 +417,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $begin = [DateTime]::UtcNow
     $title = $section.Split("`n", 2)[0].Trim().Substring(3)
     Write-Output "Capturing test $Test under $trace"
-    $useAcp = $Test -in @('02', '15', '17', '26')
+    $useAcp = $AcpPromptFile -or $Test -in @('02', '15', '17', '26')
     $arguments = @('run', '--standalone', '--format', 'json', '--thinking', '--print-logs', '--model', $profile.model, '--title', $title, '--', $message)
     if ($useAcp) {
         $arguments = @("$PSScriptRoot/Invoke-AcpFixture.mjs", $exe, $workspace, $profile.model, $message)
@@ -588,6 +600,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         timedOut = $timedOut
         acp = $useAcp
         acpPromptReplay = [bool]$AcpPromptFile
+        executable = $exe
         sanitizedSessionExport = $sessionExport
         residencyEpochAtStart = $activeModel.residency_epoch
         residencyEpochAfterReplay = $replayEpoch
