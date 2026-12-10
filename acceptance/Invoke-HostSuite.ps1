@@ -360,7 +360,23 @@ try {
             profileContext = $run.profileContext
             runtimeContext = $run.context
             modelDigest = $run.digest
-            actions = @($calls | ForEach-Object { @{ tool = $_.part.tool; status = $_.part.state.status; skill = $_.part.state.input.id; command = $_.part.state.input.command } })
+            actions = @($calls | ForEach-Object {
+                $tool = $_.part.tool
+                $state = $_.part.state
+                $action = @{ tool = $tool; status = $state.status; skill = $state.input.id; command = $state.input.command }
+                if ($tool -eq 'execute') {
+                    $execution = $state.metadata.metadata
+                    $action.wrapperStatus = $state.status
+                    $action.nestedCalls = @($execution.toolCalls | Where-Object tool | ForEach-Object {
+                        @{ tool = $_.tool; status = $_.status }
+                    })
+                    $nestedFailure = $action.nestedCalls | Where-Object { $_.status -in 'error', 'failed', 'denied' } | Select-Object -First 1
+                    if ($state.status -eq 'completed' -and ($execution.error -eq $true -or $nestedFailure)) {
+                        $action.status = 'error'
+                    }
+                }
+                $action
+            })
             acpToolUpdates = @($acpUpdates | Where-Object sessionUpdate -in @('tool_call', 'tool_call_update'))
             outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
             inputTokens = if ($run.acp) { $acpUsage.inputTokens } else { ($steps.part.tokens.input | Measure-Object -Sum).Sum }
