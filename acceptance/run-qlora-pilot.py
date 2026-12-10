@@ -26,16 +26,37 @@ def read_examples(path):
     return splits
 
 
+def tokenize_example(row, tokenizer, sequence_length):
+    prompt = tokenizer.apply_chat_template(
+        [{"role": "user", "content": row["prompt"]}], tokenize=False,
+        add_generation_prompt=True, enable_thinking=False,
+    )
+    prefix = tokenizer(prompt, add_special_tokens=False).input_ids
+    answer = tokenizer(row["answer"].strip(), add_special_tokens=False).input_ids
+    family = row["family"]
+    if not prefix or not answer or tokenizer.eos_token_id is None:
+        raise ValueError(f"Pilot family {family} has an empty prompt or no supervised completion.")
+    completion = answer + [tokenizer.eos_token_id]
+    total = len(prefix) + len(completion)
+    if total > sequence_length:
+        raise ValueError(f"Pilot family {family} requires {total} tokens, above the {sequence_length}-token limit.")
+    return {"input_ids": prefix + completion, "labels": [-100] * len(prefix) + completion}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoint", type=Path)
-    parser.add_argument("output", type=Path)
+    parser.add_argument("output", type=Path, nargs="?")
     parser.add_argument("--steps", type=int, default=20)
     parser.add_argument("--microbatch", type=int, choices=(1, 2))
     parser.add_argument("--validate-data", action="store_true")
+    parser.add_argument("--validate-tokenizer", action="store_true",
+                        help="Check the pilot length and labels using a cached tokenizer directory, without loading weights.")
     parser.add_argument("--packed", action="store_true")
     parser.add_argument("--query-value", action="store_true")
     args = parser.parse_args()
+    if args.output is None and not (args.validate_data or args.validate_tokenizer):
+        parser.error("Training requires an output directory.")
     if args.query_value and not args.packed:
         parser.error("The query/value pilot requires the packed production base.")
     root = Path(__file__).resolve().parent
@@ -56,7 +77,27 @@ def main():
         parser.error("Pilot steps must be between 1 and the configured maximum.")
     splits = read_examples(root / "pilot-sft-data.jsonl")
     print({name: len(rows) for name, rows in splits.items()}, flush=True)
-    if args.validate_data:
+    if args.validate_data and not args.validate_tokenizer:
+        return
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.environ["TRANSFORMERS_OFFLINE"] = "1"
+    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    if args.validate_tokenizer:
+        from transformers import AutoTokenizer
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            args.checkpoint.resolve(strict=True), local_files_only=True, trust_remote_code=False,
+        )
+        limits = {}
+        for name, rows in splits.items():
+            encoded = [tokenize_example(row, tokenizer, config["sequenceLength"]) for row in rows]
+            limits[name] = {
+                "rows": len(encoded),
+                "maxTokens": max(len(row["input_ids"]) for row in encoded),
+                "minSupervisedTokens": min(sum(label != -100 for label in row["labels"]) for row in encoded),
+            }
+        print(json.dumps({"sequenceLength": config["sequenceLength"], "splits": limits}), flush=True)
         return
     print(json.dumps({"training_config": config, "requested_steps": args.steps}), flush=True)
 
@@ -66,10 +107,6 @@ def main():
     if weights.stat().st_size != expected_bytes:
         raise ValueError("Checkpoint size differs from the pinned artifact.")
     args.output.mkdir(parents=True, exist_ok=False)
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    os.environ["TRANSFORMERS_OFFLINE"] = "1"
-    os.environ["HF_HUB_DISABLE_TELEMETRY"] = "1"
-    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
     from unsloth import FastModel
     from datasets import Dataset
@@ -115,20 +152,9 @@ def main():
         if targets != set(config["targetModules"]):
             raise RuntimeError(f"The query/value pilot received unexpected LoRA targets: {sorted(targets)}")
 
-    def tokenize(row):
-        prompt = tokenizer.apply_chat_template(
-            [{"role": "user", "content": row["prompt"]}], tokenize=False,
-            add_generation_prompt=True, enable_thinking=False,
-        )
-        prefix = tokenizer(prompt, add_special_tokens=False).input_ids
-        answer = tokenizer(row["answer"].strip(), add_special_tokens=False).input_ids
-        completion = answer + [tokenizer.eos_token_id]
-        if not prefix or not answer or len(prefix) + len(completion) > config["sequenceLength"]:
-            raise ValueError("A pilot example exceeds the configured context or has no training tokens.")
-        return {"input_ids": prefix + completion, "labels": [-100] * len(prefix) + completion}
-
     train, validation = (
-        Dataset.from_list([tokenize(row) for row in rows]) for rows in splits.values()
+        Dataset.from_list([tokenize_example(row, tokenizer, config["sequenceLength"]) for row in rows])
+        for rows in splits.values()
     )
     step_metrics = []
 
