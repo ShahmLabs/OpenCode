@@ -8,6 +8,7 @@ param(
     [switch] $Resume,
     [ValidatePattern('^test(21|22|25|27|28|29)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
+    [switch] $UseArchivedWorkspace,
     [string] $ScoreAdapterComparison,
     [string] $AcpPromptFile,
     [string] $WorkflowInstructions,
@@ -33,6 +34,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($UseArchivedWorkspace -and !$ReplayHeldOutTrace) {
+    throw 'Archived workspaces are only supported for held-out replay.'
+}
 if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -notin @('28','29') -or $Resume)) {
     throw 'Use ACP prompt files for a fresh test 28 or 29 suite run.'
 }
@@ -115,13 +119,48 @@ if ($ScoreAdapterComparison) {
 
 if ($ReplayHeldOutTrace) {
     $failed = $false
+    if ($UseArchivedWorkspace) {
+        foreach ($path in $EvidenceRoot, "$EvidenceRoot/WORKSPACES", $traces) {
+            $folder = Get-Item -LiteralPath $path -Force
+            if (!$folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Expected a regular archive directory at $path."
+            }
+        }
+        $archiveRoot = (Get-Item -LiteralPath $EvidenceRoot).FullName
+        $receipt = Get-Item -LiteralPath "$archiveRoot/archive-sha256.csv" -Force
+        if ($receipt.PSIsContainer -or ($receipt.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Expected a regular archive manifest.'
+        }
+        $archiveManifest = @(Import-Csv -LiteralPath $receipt.FullName)
+
+        function Confirm-ArchivedFile([IO.FileInfo] $File) {
+            $relative = [IO.Path]::GetRelativePath($archiveRoot, $File.FullName)
+            $rows = @($archiveManifest | Where-Object path -ceq $relative)
+            if (($File.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $rows.Count -ne 1 -or
+                $File.Length -ne $rows[0].bytes -or (Get-FileHash -LiteralPath $File.FullName).Hash -ne $rows[0].sha256) {
+                throw "Archive verification failed for $relative."
+            }
+        }
+    }
     foreach ($name in $ReplayHeldOutTrace) {
         $case = $heldOutCases[$name.Substring(4, 2)]
         $directory = Join-Path $traces $name
+        if ($UseArchivedWorkspace) {
+            $traceFolder = Get-Item -LiteralPath $directory -Force
+            if (!$traceFolder.PSIsContainer -or ($traceFolder.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "Expected a regular archived trace directory for $name."
+            }
+            Confirm-ArchivedFile (Get-Item -LiteralPath "$directory/run.json" -Force)
+            Confirm-ArchivedFile (Get-Item -LiteralPath "$directory/artifact-changes.csv" -Force)
+        }
         $run = Get-Content -Raw -LiteralPath "$directory/run.json" | ConvertFrom-Json
-        $workspaceItem = Get-Item -LiteralPath "$env:LOCALAPPDATA/OpenCode-Acceptance-Runs/$name/workspace"
+        $workspacePath = if ($UseArchivedWorkspace) { "$archiveRoot/WORKSPACES/$name" } else {
+            "$env:LOCALAPPDATA/OpenCode-Acceptance-Runs/$name/workspace"
+        }
+        $workspaceItem = Get-Item -LiteralPath $workspacePath -Force
         $workspace = $workspaceItem.FullName
-        if ($workspace -ne $run.workspace -or ($workspaceItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        if (!$workspaceItem.PSIsContainer -or ($workspaceItem.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            (!$UseArchivedWorkspace -and $workspace -ne $run.workspace)) {
             throw "Trace $name does not point to its assigned saved workspace."
         }
 
@@ -151,6 +190,7 @@ if ($ReplayHeldOutTrace) {
         if ($actual.Count -ne $expected.Count -or ($actual | Where-Object {
             $expected[[IO.Path]::GetRelativePath($workspace, $_.FullName)] -ne (Get-FileHash -LiteralPath $_.FullName).Hash
         })) { throw "Saved artifacts for $name differ from their captured manifest." }
+        if ($UseArchivedWorkspace) { $actual | ForEach-Object { Confirm-ArchivedFile $_ } }
 
         $output = Join-Path $directory ('evaluator-held-out-replay-' + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmssfff'))
         $status = Invoke-HeldOutVerification $case $workspace $output

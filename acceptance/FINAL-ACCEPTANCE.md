@@ -300,3 +300,11 @@ The ACP capture had reported the final turn's usage as the session total and rea
 | Interrupted inventory replay | 4/5 | 22,676 | 166,021 | 14,832 |
 
 On these individual runs, the requirements review and executable feedback generated more tokens than the clean control without raising the independent score. The corrected totals are recorded with the original trace hashes in `D:/AI/OpenCode-FineTuning/acp-session-token-totals-20261210.json`. The original trace files were preserved.
+
+## Independent replay from the D drive archive
+
+The held-out scorer can now use an archived workspace directly with `-UseArchivedWorkspace`. It reads the workspace under the supplied evidence root and checks the archive's byte counts and SHA-256 hashes for the scoring metadata and saved files. The existing captured edit scope and read-only offline verifier still apply. The original local replay route remains available.
+
+With the original workspace location unavailable to the replay process, the D: inventory archive passed **7/7** independent checks. The D: broadcast archive reproduced its **5/7** result, including the same malformed-row and Unicode failures. An incorrect manifest hash was rejected before scoring, and the default local inventory replay still passed.
+
+Replay with `Invoke-HostSuite.ps1 -EvidenceRoot D:/AI/OpenCode-Acceptance/2026-12-08 -ReplayHeldOutTrace test28-20261210-033508 -UseArchivedWorkspace`. This applies to archived traces with a corresponding manifest-verified workspace. It does not resume a live OpenCode session.
