@@ -736,3 +736,24 @@ Two fresh OpenCode sessions repaired the same unseen Python CSV importer and tra
 The first patch accepted full-width digits as ASCII and raised StopIteration for an empty input. The second satisfied both requirements without a hint or a prompt change. This is evidence of inconsistent edge-case handling across runs. The two trials used the same 128K model and different residency epochs. Keep this fixture out of training. The missing-header and Unicode-validation lessons can be tested on separately authored task families.
 
 Run Invoke-HostSuite.ps1 -Tests 28 -PromptFile ./acceptance/held-out/inventory-feed-prompt.md -WorkspaceVerification -MatchRunnerContext. Replay with -ReplayHeldOutTrace. Evidence is in EXECUTION-TRACES/test28-20261210-000421 and EXECUTION-TRACES/test28-20261210-000932.
+
+## Ten-minute 128K endurance and Windows RAM attribution
+
+The existing combined-serving workload passed both 120,289-token recall requests, both image checks, and the Intel 4B probes. Independent replay passed all three short coding checks. Cold prefill was 163.75 seconds at 57.27 decode tokens/s. The identical repeat used 0.131 seconds of prefill and decoded at 57.94 tokens/s. One-second workload sampling recorded 2,240 MiB minimum free dedicated VRAM and 5,969 MiB minimum available host RAM.
+
+A separate trace took 41 attribution samples at about 15-second intervals over ten minutes. It joined host memory counters and process private working sets with native runner inventory, VRAM and the HEVC drain markers. Every fourth sample also read Docker's cgroup accounting. The two native runner process IDs and all successful inventories stayed on epoch 438. One inventory request timed out and recovered by the next sample. The final controller was ready in Normal, HEVC had zero active tickets and OpenCode matched 131,072 input and context tokens. The four latest Kuma inference heartbeats were up.
+
+| Measure across the ten-minute trace | Result |
+| --- | ---: |
+| Minimum available Windows RAM | 2,465 MiB |
+| Minimum Windows commit headroom | 6,617 MiB |
+| Minimum free dedicated NVIDIA VRAM | 1,954 MiB |
+| Available Windows RAM at end | 4,482 MiB |
+
+At the lowest available-RAM sample, the WSL private working set was 5,440 MiB, up 16 MiB from the first sample. The two model-runner private working sets totaled 4,201 MiB, down 1,095 MiB. Memory Compression rose from 2,807 to 3,837 MiB while ordinary-priority standby fell from 3,477 to 2,192 MiB. Those counters describe how Windows responded to pressure. They cannot fully assign the drop to individual applications. Browser and Discord launches and an OpenCode service replacement overlapped the decline. The 27B stayed resident. The trace did not reproduce five minutes below AWAC's 1,536 MiB RAM or 1,024 MiB VRAM pressure floors.
+
+The existing Docker cache-relief task became eligible and was run once. The task's measurements showed Docker memory fall from 6,322 to 5,803 MiB with zero additional swap, while Windows available RAM moved from 3,509 to 3,539 MiB. This confirms that the policy can reclaim Docker file cache and that the immediate Windows gain can be much smaller. The task retained its existing idle checks, thresholds and cooldown. No production limits or schedules were changed.
+
+The live OpenCode service changed independently from 2.4.5 to 2.5.0 during the trace. The new process exposed the deferred-title plugin and still matched the AWAC limits. A later process snapshot found two AWAC and two Windows-MCP connection trees under that server, totaling about 389 MiB of private working set. OpenCode supports MCP connection pooling for compatible workspace-independent servers. Compare process count and real tool responses before pooling either integration. [OpenCode 2.5.0 release](https://github.com/anomalyco/opencode/releases/tag/v2.5.0) [MCP shared connections](https://opencode.ai/docs/mcp-servers/#shared-connections)
+
+Evidence is under D:/AI/OpenCode-FineTuning/endurance-20261210-032007, including the workload results and resource traces, attribution.jsonl, the offline coding score and cache-relief.json.
