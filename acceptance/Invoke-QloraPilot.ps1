@@ -80,10 +80,30 @@ function Invoke-Awac([string] $Action, [string] $Token) {
     $response | ConvertFrom-Json
 }
 
+function Wait-AwacUpdateInterlock {
+    $updateInterlock = 'D:/Docker/Maintenance/WUD-Custom-Updates/managed-update.lock'
+    $updateWait = [Diagnostics.Stopwatch]::StartNew()
+    while (Test-Path -LiteralPath $updateInterlock -PathType Leaf) {
+        try {
+            $probe = [IO.File]::Open($updateInterlock, 'Open', 'ReadWrite', 'None')
+            $probe.Dispose()
+            return
+        } catch {
+            $failure = $_.Exception.GetBaseException()
+            if (($failure.HResult -band 0xffff) -ne 32) { throw }
+            if ($updateWait.Elapsed.TotalSeconds -ge 120) {
+                throw 'The AWAC update interlock is still held after two minutes.'
+            }
+            Start-Sleep -Seconds 2
+        }
+    }
+}
+
 function Restore-Awac([Security.SecureString] $Lease) {
     $status = Invoke-Awac 'status'
     if ($status.mode -eq 'training') {
         if (!$Lease) { throw 'AWAC holds a lease that this launcher cannot release.' }
+        Wait-AwacUpdateInterlock
         $token = [PSCredential]::new('AWAC', $Lease).GetNetworkCredential().Password
         Invoke-Awac 'release' $token | Out-Null
         $status = Invoke-Awac 'status'
@@ -91,7 +111,10 @@ function Restore-Awac([Security.SecureString] $Lease) {
     if ($status.mode -notin @('maintenance', 'normal') -or $status.target -or !$status.ready) {
         throw 'AWAC has yet to confirm a safe state for restoring Normal.'
     }
-    if ($status.mode -ne 'normal') { Invoke-Awac 'normal' | Out-Null }
+    if ($status.mode -ne 'normal') {
+        Wait-AwacUpdateInterlock
+        Invoke-Awac 'normal' | Out-Null
+    }
     $status = Invoke-Awac 'status'
     if ($status.mode -ne 'normal' -or !$status.ready) {
         throw 'AWAC has yet to confirm Normal mode.'
@@ -188,22 +211,7 @@ try {
         }
     }
     $requestedBatches = if ($Microbatch) { $Microbatch } else { @($null) }
-    $updateInterlock = 'D:/Docker/Maintenance/WUD-Custom-Updates/managed-update.lock'
-    $updateWait = [Diagnostics.Stopwatch]::StartNew()
-    while (Test-Path -LiteralPath $updateInterlock -PathType Leaf) {
-        try {
-            $probe = [IO.File]::Open($updateInterlock, 'Open', 'ReadWrite', 'None')
-            $probe.Dispose()
-            break
-        } catch {
-            $failure = $_.Exception.GetBaseException()
-            if (($failure.HResult -band 0xffff) -ne 32) { throw }
-            if ($updateWait.Elapsed.TotalSeconds -ge 120) {
-                throw 'The AWAC update interlock is still held after two minutes.'
-            }
-            Start-Sleep -Seconds 2
-        }
-    }
+    Wait-AwacUpdateInterlock
     $lease = $null
     try {
         Invoke-Awac 'maintenance' | Out-Null
