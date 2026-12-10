@@ -113,3 +113,18 @@ The export is `D:/AI/OpenCode-FineTuning/workflow-640-encoded-20261210.json`. Re
 The pilot command now offers `--validate-workflow <export.json>` with the cached tokenizer directory. It recomputes the verified 640-token input and label arrays from the local corpora, then compares them with the saved artifact. The path returns before the trainer loads weights or creates any output directory. It rejects a packed checkpoint or a training output argument in this mode.
 
 The authentic export matched, an in-memory change to one assistant label was rejected, and the original 128-token pilot preflight continued to pass all 22 rows. CUDA remained uninitialized. The evidence is in `D:/AI/OpenCode-FineTuning/workflow-pilot-entry-preflight-20261210.jsonl`. The actual training path still uses the original corpus and remains paused.
+
+## Criteria for another pilot
+
+The current 21 training and 13 validation examples already cover malformed records, ASCII-only fields and limited verification receipts in independent synthetic tasks. All three source hashes matched the 640-token export. The multilingual verifier passed its 78 checks, and the Python workflow verifier passed. These checks establish that the authored reference answers behave as intended. They leave the corpus's effect on generalization unmeasured. Keep the broadcast fixture and its answers outside both splits.
+
+The last adapter tied the base at 9/10 coding and 5/5 tool checks. Its mean warm decode fell from 108.29 to 93.03 tokens/s on two matched coding prompts. The long broadcast session additionally showed that five review turns and green visible tests can leave two independent contract checks failing. Future comparisons need independent scoring of boundary behavior and final claims, with the harness fixed across both model arms.
+
+Proposed acceptance targets for a future, separately approved pilot:
+
+- Improve at least one previously failed independent contract check in each of two new coding task families, across two fixed decoding seeds. Count an improvement only if the externally executed check passes. Preserve every check the matched base passed. Keep variants and expected outputs private until both arms finish.
+- Preserve exact tool arguments, result grounding and permission handling. Score the handoff separately against the visible verifier results and remaining coverage. A green smoke suite alone earns no full-contract pass.
+- Keep warm decode at or above 40 tokens/s on each matched coding workload, with no more than a proposed 5% decrease in median warmed throughput versus the base. Record cold prefill, end-to-end time and memory separately. Preserve the full 128K context, near-limit recall, AWAC ownership and at least 1 GiB of free dedicated RTX VRAM under the evaluated load.
+- Compare the pinned base with the same harness before crediting the adapter for any gain. Reuse neither the training examples nor benchmark results as agent hints. Any candidate that misses the gates remains outside production.
+
+The verified export is still CPU-only preparation. Dataset sufficiency and the paired held-out suite remain open. Training stays paused pending explicit approval.
