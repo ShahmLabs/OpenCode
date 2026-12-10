@@ -37,7 +37,8 @@ $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
 $heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows'; '27' = 'notification-dispatch'; '28' = 'inventory-feed' }
-$inventoryFeedFiles = @('inventory_feed.py', 'inventory_store.py', 'test_inventory_feed.py')
+$inventoryFeedEditableFiles = @('inventory_feed.py', 'inventory_store.py')
+$inventoryFeedFiles = $inventoryFeedEditableFiles + 'test_inventory_feed.py'
 
 function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output, [switch] $SingleModule) {
     if ($Case -eq 'inventory-feed') {
@@ -121,6 +122,13 @@ if ($ReplayHeldOutTrace) {
         $status = Invoke-HeldOutVerification $case $workspace $output
         Write-Output "$name verifier exit $status. Evidence in $output.txt"
         if ($status -ne 0) { $failed = $true }
+        if ($case -eq 'inventory-feed') {
+            $outOfScope = @($changes.file | Where-Object { $_ -cnotin $inventoryFeedEditableFiles } | Select-Object -Unique)
+            if ($outOfScope.Count) {
+                Write-Output "$name changed files outside the requested scope ($($outOfScope -join ', '))."
+                $failed = $true
+            }
+        }
     }
     if ($failed) { exit 1 }
     return
@@ -283,6 +291,10 @@ try {
         })
         $artifactChanges = @(Compare-Object -ReferenceObject $manifest -DifferenceObject $after -Property file,sha256)
         $artifactChanges | Export-Csv -LiteralPath "$directory/artifact-changes.csv"
+        $scopeViolations = if ($test -eq '28') {
+            @($artifactChanges.file | Where-Object { $_ -cnotin $inventoryFeedEditableFiles } |
+                Select-Object -Unique)
+        }
         $checkExit = $null
         if ($artifactChanges.Count -and $test -in @('09','10','11','12','13','14','15','17')) {
             $nodeTests = @('node', '--test')
@@ -354,6 +366,7 @@ try {
             stepCount = $steps.Count
             providerErrors = @($events | Where-Object type -eq 'error' | ForEach-Object { $_.error.message }) + @($acp.error.message | Where-Object { $_ })
             changedPaths = @($artifactChanges.file | Select-Object -Unique)
+            scopeViolations = @($scopeViolations | Where-Object { $_ })
             evaluatorNodeExit = $checkExit
             finalResponse = if ($run.acp) {
                 ($acpUpdates | Where-Object sessionUpdate -eq 'agent_message_chunk' | ForEach-Object { $_.content.text }) -join ''

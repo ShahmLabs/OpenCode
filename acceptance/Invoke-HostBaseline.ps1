@@ -368,9 +368,14 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $_.action -ne 'subagent' -and ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*'
     })
     $deniedActions = @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'shell', 'subagent')
-    if (-not $AllowFixtureEdits) { $deniedActions += 'edit' }
+    if (!$AllowFixtureEdits -or $Test -eq '28') { $deniedActions += 'edit' }
     foreach ($action in $deniedActions) {
         $profile.permissions += @{ action = $action; resource = '*'; effect = 'deny' }
+    }
+    if ($AllowFixtureEdits -and $Test -eq '28') {
+        foreach ($file in 'inventory_feed.py', 'inventory_store.py') {
+            $profile.permissions += @{ action = 'edit'; resource = $file; effect = 'allow' }
+        }
     }
     $profile.permissions += @{ action = 'skill'; resource = 'offensive-*'; effect = 'deny' }
     foreach ($command in $AllowedShell) {
