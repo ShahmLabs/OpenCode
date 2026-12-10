@@ -2,6 +2,10 @@
 
 Private trace root on the evaluation host is `%LOCALAPPDATA%/OpenCode-Acceptance/2026-12-08/EXECUTION-TRACES`.
 
+## Verified D drive archive
+
+The private archive at `D:/AI/OpenCode-Acceptance/2026-12-08` contains the execution traces, pristine workspace and evaluator materials, and the checkpoint snapshots. Its `archive-sha256.csv` records byte counts and SHA-256 hashes for all 3,494 copied files. The destination permits access to the owner, SYSTEM and administrators. The durable Git checkout is `D:/AI/OpenCode-Local27B` and does not require the original checkout to read its history. The Desktop checkout, its launcher dependencies, and the active trace paths remain in use. The offline caches are outside this archive.
+
 | File | Evidence |
 | --- | --- |
 | `fixture-test.txt` | Evaluator-side `npm.cmd test`, seven tests passed |
