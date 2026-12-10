@@ -22,6 +22,7 @@ param(
     [switch] $WorkspaceVerification,
     [switch] $InventoryBoundarySmoke,
     [switch] $BroadcastBoundarySmoke,
+    [switch] $UsageBoundarySmoke,
     [switch] $ReservationContract,
     [switch] $TimeWindowsContract,
     [switch] $ShippingContract,
@@ -45,6 +46,9 @@ if ($InventoryBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or 
 }
 if ($BroadcastBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '29' -or !$WorkspaceVerification)) {
     throw 'Broadcast boundary smoke tests require test 29 and workspace verification.'
+}
+if ($UsageBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '30' -or !$WorkspaceVerification)) {
+    throw 'Usage boundary smoke tests require test 30 and workspace verification.'
 }
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
@@ -202,7 +206,10 @@ if ($ReplayHeldOutTrace) {
         $files = @("$case.mjs")
         if ($case -eq 'time-windows') { $files += 'time-windows.test.mjs' }
         if ($case -eq 'notification-dispatch') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
-        if ($case -eq 'usage-journal') { $files = $usageFiles }
+        if ($case -eq 'usage-journal') {
+            $files = $usageFiles
+            if ($run.usageBoundarySmoke) { $files += 'usage-boundaries.test.mjs' }
+        }
         if ($case -eq 'inventory-feed') {
             $files = $inventoryFeedFiles
             if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
@@ -327,6 +334,7 @@ try {
         if ($BroadcastBoundarySmoke) {
             $argsForRun.BroadcastBoundarySmoke = $true
         }
+        if ($UsageBoundarySmoke) { $argsForRun.UsageBoundarySmoke = $true }
         if ($WorkflowInstructions) { $argsForRun.WorkflowInstructions = $WorkflowInstructions }
         $options = [ordered]@{}
         foreach ($key in ($argsForRun.Keys | Sort-Object)) {
@@ -336,6 +344,7 @@ try {
         if ($AcpPromptFile) { $options.acpPromptSha256 = $acpPromptDigest }
         if ($InventoryBoundarySmoke) { $options.inventoryBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_inventory_feed_boundaries.py").Hash }
         if ($BroadcastBoundarySmoke) { $options.broadcastBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_broadcast_boundaries.py").Hash }
+        if ($UsageBoundarySmoke) { $options.usageBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/usage-boundaries.test.mjs").Hash }
         $fingerprint = [ordered]@{
             prompt = $promptDigest; fixture = $fixtureDigest; profile = $profileDigest
             executableSha256 = $cliDigest
@@ -412,7 +421,10 @@ try {
             $files = @("$heldOut.mjs")
             if ($test -eq '25') { $files += 'time-windows.test.mjs' }
             if ($test -eq '27') { $files += 'delivery-ledger.mjs', 'notification-demo.test.mjs' }
-            if ($test -eq '30') { $files = $usageFiles }
+            if ($test -eq '30') {
+                $files = $usageFiles
+                if ($run.usageBoundarySmoke) { $files += 'usage-boundaries.test.mjs' }
+            }
             if ($test -eq '28') {
                 $files = $inventoryFeedFiles
                 if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
@@ -497,6 +509,7 @@ try {
             workspaceVerification = $run.workspaceVerification
             inventoryBoundarySmoke = [bool]$run.inventoryBoundarySmoke
             broadcastBoundarySmoke = [bool]$run.broadcastBoundarySmoke
+            usageBoundarySmoke = [bool]$run.usageBoundarySmoke
             reservationContract = $run.reservationContract
             timeWindowsContract = $run.timeWindowsContract
             shippingContract = $run.shippingContract

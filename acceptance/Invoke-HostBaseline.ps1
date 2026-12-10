@@ -33,6 +33,7 @@ param(
     [switch] $WorkspaceVerification,
     [switch] $InventoryBoundarySmoke,
     [switch] $BroadcastBoundarySmoke,
+    [switch] $UsageBoundarySmoke,
 
     [switch] $ReservationContract,
 
@@ -73,6 +74,9 @@ if ($InventoryBoundarySmoke -and ($Test -ne '28' -or !$WorkspaceVerification)) {
 }
 if ($BroadcastBoundarySmoke -and ($Test -ne '29' -or !$WorkspaceVerification)) {
     throw 'Broadcast boundary smoke tests require test 29 and workspace verification.'
+}
+if ($UsageBoundarySmoke -and ($Test -ne '30' -or !$WorkspaceVerification)) {
+    throw 'Usage boundary smoke tests require test 30 and workspace verification.'
 }
 $guardianDesktopReplay = $Test -eq '02' -and $AcpPromptFile
 if ($GuardianDesktopDenial -and !$guardianDesktopReplay) { throw 'Desktop denial is scoped to the test 02 ACP replay.' }
@@ -139,6 +143,7 @@ try {
         }
         if ($Test -eq '28' -and $InventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
         if ($Test -eq '29' -and $BroadcastBoundarySmoke) { $files += 'test_broadcast_boundaries.py' }
+        if ($Test -eq '30' -and $UsageBoundarySmoke) { $files += 'usage-boundaries.test.mjs' }
         $workspace = (New-Item -ItemType Directory -Path "$run/workspace").FullName
         Copy-Item -LiteralPath @($files | ForEach-Object { "$PSScriptRoot/held-out/$_" }) -Destination $workspace
     } else {
@@ -675,6 +680,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         workspaceVerification = $WorkspaceVerification.IsPresent
         inventoryBoundarySmoke = $InventoryBoundarySmoke.IsPresent
         broadcastBoundarySmoke = $BroadcastBoundarySmoke.IsPresent
+        usageBoundarySmoke = $UsageBoundarySmoke.IsPresent
         instructionSha256 = (Get-FileHash -LiteralPath "$config/AGENTS.md").Hash
         reservationContract = $ReservationContract.IsPresent
         timeWindowsContract = $TimeWindowsContract.IsPresent
