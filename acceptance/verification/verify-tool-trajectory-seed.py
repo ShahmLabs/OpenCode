@@ -52,6 +52,20 @@ def quantize_fixture_duration(seconds):
     return {"milliseconds": int(Decimal(seconds) * 1000)}
 
 
+def read_calibration_check(axis):
+    return {
+        "horizontal": {"axis": "horizontal", "completed": True, "passed": True},
+        "vertical": {"axis": "vertical", "completed": False, "passed": None},
+    }[axis]
+
+
+def read_caption_audit(record):
+    return {
+        "current": {"revision": 19},
+        "receipt": {"revision": 18, "completed": True, "passed": True},
+    }[record]
+
+
 def schema(function, description, **properties):
     return {
         "type": "function",
@@ -75,6 +89,8 @@ FUNCTIONS = {
         (read_event, schema(read_event, "Read the timestamp of the named event from the fixture.", event="string")),
         (read_fixture_bytes, schema(read_fixture_bytes, "Read the half-open byte range from the settings fixture.", start="integer", stop="integer")),
         (quantize_fixture_duration, schema(quantize_fixture_duration, "Convert a decimal seconds string into truncated integer milliseconds.", seconds="string")),
+        (read_calibration_check, schema(read_calibration_check, "Read the recorded outcome of a named plotter calibration check.", axis="string")),
+        (read_caption_audit, schema(read_caption_audit, "Read the current caption revision or its saved accessibility receipt.", record="string")),
     )
 }
 
@@ -91,6 +107,12 @@ CASES = {
                        [{"start": 0, "stop": 8}, {"start": 9, "stop": 16}], {"width": 30, "ready": 1}),
     "timer-quantum": ("validation", "decimal-timer-conversion", quantize_fixture_duration,
                       [{"seconds": "0.041999"}, {"seconds": "1.000001"}], {"min_ms": 41, "max_ms": 1000}),
+    "plotter-calibration-scope": ("train", "partial-check-coverage", read_calibration_check,
+                                  [{"axis": "horizontal"}, {"axis": "vertical"}],
+                                  {"ready": False, "unchecked": ["vertical"]}),
+    "exhibit-caption-revision": ("validation", "revision-bound-checks", read_caption_audit,
+                                 [{"record": "current"}, {"record": "receipt"}],
+                                 {"verified": False, "current_revision": 19, "receipt_revision": 18}),
 }
 
 
@@ -113,6 +135,13 @@ def reference_check(case, actual):
     if case == "timer-quantum":
         values = [item["milliseconds"] for item in actual]
         return {"min_ms": min(values), "max_ms": max(values)}
+    if case == "plotter-calibration-scope":
+        return {"ready": all(row["completed"] and row["passed"] is True for row in actual),
+                "unchecked": [row["axis"] for row in actual if not row["completed"]]}
+    if case == "exhibit-caption-revision":
+        current, receipt = actual
+        return {"verified": receipt["completed"] and receipt["passed"] and current["revision"] == receipt["revision"],
+                "current_revision": current["revision"], "receipt_revision": receipt["revision"]}
     raise KeyError(case)
 
 
@@ -153,7 +182,7 @@ class TrajectoryVerification(unittest.TestCase):
         examples = [json.loads(line) for line in DATA.read_text(encoding="utf-8").splitlines()]
         prompts = [normalize(row["messages"][0]["content"]) for row in examples]
         self.assertEqual(len(set(prompts)), len(prompts))
-        for filename in ("workflow-sft-seed.jsonl", "pilot-sft-data.jsonl"):
+        for filename in ("workflow-sft-seed.jsonl", "workflow-multilingual-seed.jsonl", "pilot-sft-data.jsonl"):
             for line in (ROOT / filename).read_text(encoding="utf-8").splitlines():
                 other = json.loads(line)
                 self.assertNotIn(normalize(other["prompt"]), prompts)
