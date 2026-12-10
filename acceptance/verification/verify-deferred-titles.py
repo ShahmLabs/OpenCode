@@ -1,5 +1,6 @@
 """Check first-response and title order on the installed OpenCode server."""
 
+import argparse
 import json
 import os
 import secrets
@@ -24,6 +25,7 @@ export default {id:"title-order-observer", async setup(ctx) {
   await ctx.session.hook("title", e => record("title-hook", e.sessionID));
   await ctx.session.hook("context", e => record("context-hook", e.sessionID));
   await ctx.session.hook("model.request", e => record(e.kind, e.sessionID));
+  await ctx.session.hook("http.request", e => record("provider-" + e.kind, e.sessionID));
   const controller = new AbortController();
   void (async () => {
     for await (const e of ctx.event.subscribe({
@@ -40,13 +42,14 @@ def read_events(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def run_arm(root, config, production, candidate):
+def run_arm(root, config, production, candidate, executable):
     root.mkdir()
     workspace = root / "workspace"
     workspace.mkdir()
+    provider = {"package": "@opencode/ai/providers/openai-compatible", **production["providers"]["ollama"]}
     (config / "opencode.json").write_text(json.dumps({
         "model": production["model"],
-        "providers": {"ollama": production["providers"]["ollama"]},
+        "providers": {"ollama": provider},
         "plugins": [CANDIDATE.parent.as_uri() + "/"] if candidate else [],
         "permissions": [{"action":"*", "resource":"*", "effect":"deny"}],
     }), encoding="utf-8")
@@ -72,7 +75,7 @@ def run_arm(root, config, production, candidate):
             return json.loads(raw) if raw else None
 
     with (root / "server.log").open("wb") as log:
-        server = subprocess.Popen([str(CLI), "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+        server = subprocess.Popen([str(executable), "serve", "--hostname", "127.0.0.1", "--port", str(port)],
                                   cwd=workspace, env=env, stdout=log, stderr=log,
                                   creationflags=subprocess.CREATE_NO_WINDOW)
         try:
@@ -129,20 +132,26 @@ def run_arm(root, config, production, candidate):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--opencode-executable", type=Path, default=CLI)
+    executable = parser.parse_args().opencode_executable.resolve(strict=True)
     production = json.loads((LOCAL / "config/opencode/opencode.json").read_text(encoding="utf-8-sig"))
     with tempfile.TemporaryDirectory(prefix="opencode-deferred-title-") as directory:
         root = Path(directory)
         config = root / "config/opencode"
         (config / "plugins").mkdir(parents=True)
         (config / "plugins/00-observer.js").write_text(OBSERVER, encoding="utf-8")
-        control = run_arm(root / "control", config, production, False)[0]
-        automatic, manual, renamed = run_arm(root / "candidate", config, production, True)
+        control = run_arm(root / "control", config, production, False, executable)[0]
+        automatic, manual, renamed = run_arm(root / "candidate", config, production, True, executable)
         for row in (control, automatic, manual, renamed):
             assert row["answer"] == "ORBIT-74" and row["title"], row
         for row in (manual, renamed):
             assert row["title"] == row["manual"], row
-        assert not any(event["kind"] == "title" for event in manual["events"]), manual
+        for row in (manual, renamed):
+            assert not any(event["kind"] == "provider-title" for event in row["events"]), row
         baseline = {event["kind"]: event["at"] for event in control["events"]}
-        assert baseline["title"] < baseline["session.text.ended"], control
+        assert baseline["provider-title"] < baseline["session.text.ended"], control
         expected = {event["kind"]: event["at"] for event in automatic["events"]}
-        assert expected["title"] >= expected["session.text.ended"], automatic
+        assert expected["provider-title"] >= expected["session.execution.succeeded"] >= expected["session.text.ended"], automatic
+        race = {event["kind"]: event["at"] for event in renamed["events"]}
+        assert race["session.renamed"] < race["session.text.ended"], renamed

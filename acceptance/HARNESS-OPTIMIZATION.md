@@ -135,3 +135,10 @@ A private context hook measured four system text parts totaling 68,121 character
 A second private OpenCode server added one disposable skill description to the catalog. Two same-workspace requests sent the same 83-entry catalog. Editing that description on disk left the next request's catalog hash and old description unchanged. After an idle location reload, a new request contained the replacement description and a new catalog hash. The direct tool array remained identical throughout. This verifies the refresh boundary for a skill description on OpenCode 2.5.0. The results do not establish refresh behavior for instruction bodies or tool results.
 
 No production file or cache setting changed. Evidence is in private-open-code-context-catalog-segments.json and private-skill-catalog-reload.json under D:/AI/OpenCode-Acceptance/2026-12-08/shared-prefix-reuse-20261210. [OpenCode skills](https://opencode.ai/docs/skills) [Instruction ordering](https://opencode.ai/docs/instructions)
+
+### Deferred title ordering on OpenCode 2.5.0
+
+A private server using the current OpenCode executable replicated the deferred-title behavior against the pinned production model. Without the hook, the native title request started 1,052 ms before the final response text event. With the hook, the native request started 14 ms after the final text and 1 ms after execution succeeded. All four test responses matched the expected answer exactly.
+
+A title supplied before prompting and a title set during the response both remained unchanged and produced zero native title requests. The in-flight rename still emitted the internal model-request event. Observing the separate HTTP hook verified that this event did not send a provider request. The experiment therefore required no production plugin change. Reproduce with verify-deferred-titles.py --opencode-executable pointing to OpenCode 2.5.0. Receipt: D:/AI/OpenCode-Acceptance/2026-12-08/deferred-title-provider-proof-250-20261210.jsonl.
+The bundled OpenCode 2.4.5 passed the same native-provider assertions. Its receipt is deferred-title-provider-proof-245-20261210.jsonl in the same evidence directory.
