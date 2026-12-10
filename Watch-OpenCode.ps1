@@ -20,7 +20,13 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
     $context = $resident.context_length
     if ($context -notin 65536, 131072) { return }
     if (Test-Path -LiteralPath $ActiveProfile -PathType Leaf) {
-        $active = Get-Content -Raw -LiteralPath $ActiveProfile -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $activeText = Get-Content -Raw -LiteralPath $ActiveProfile -ErrorAction Stop
+        try {
+            $active = $activeText | ConvertFrom-Json -ErrorAction Stop
+        } catch [System.ArgumentException] {
+            # The installed profile is generated. Rebuild it after a fresh residency check.
+            $active = $null
+        }
         $limit = $active.providers.ollama.models.$model.limit
         if ($limit.context -eq $context -and $limit.input -eq $context) { return }
     }

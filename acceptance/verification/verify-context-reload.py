@@ -130,7 +130,35 @@ def verify(executable, profile, workspace, watchdog):
                                        check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
                         if config_file.read_bytes() != original:
                             raise RuntimeError("An unverified runner unexpectedly rewrote the profile.")
+                        damaged = root / "damaged-profile.json"
+                        damaged.write_text(original.decode("utf-8-sig"), encoding="utf-8-sig")
+                        subprocess.run(["node", str(watchdog.with_name("sync-awac-context.mjs")),
+                                        str(source), str(damaged)], check=True, timeout=10,
+                                       creationflags=subprocess.CREATE_NO_WINDOW)
+                        last_profile = json.loads(damaged.read_text(encoding="utf-8-sig"))
+                        limit = last_profile["providers"]["ollama"]["models"][model]["limit"]
+                        if limit.get("context") != 131072 or limit.get("input") != 131072:
+                            raise RuntimeError("The launcher did not retain the valid cached 128K limit.")
+                        damaged.write_text("{broken", encoding="utf-8")
+                        synchronize(watchdog, source, damaged)
+                        if damaged.read_text(encoding="utf-8") != "{broken":
+                            raise RuntimeError("The watchdog replaced a damaged profile without a verified runner.")
+                        subprocess.run(["node", str(watchdog.with_name("sync-awac-context.mjs")),
+                                        str(source), str(damaged)], check=True, timeout=10,
+                                       creationflags=subprocess.CREATE_NO_WINDOW)
+                        fallback = json.loads(damaged.read_text(encoding="utf-8"))
+                        limit = fallback["providers"]["ollama"]["models"][model]["limit"]
+                        if limit.get("context") != 65536 or limit.get("input") != 65536:
+                            raise RuntimeError("The launcher did not regenerate a damaged profile at 64K.")
                         resident["digest"] = digest
+                        resident["context_length"] = 131072
+                        damaged.write_text("{broken", encoding="utf-8")
+                        synchronize(watchdog, source, damaged)
+                        repaired = json.loads(damaged.read_text(encoding="utf-8"))
+                        limit = repaired["providers"]["ollama"]["models"][model]["limit"]
+                        if limit.get("context") != 131072 or limit.get("input") != 131072:
+                            raise RuntimeError("The watchdog did not recover a damaged profile at the resident limit.")
+                        print("Scoped recovery passed for both startup and a verified runner.", flush=True)
                         print("Matching and unverified contexts did not write the profile.", flush=True)
                         for context in (65536, 131072):
                             resident["context_length"] = context
