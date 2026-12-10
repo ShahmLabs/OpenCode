@@ -17,7 +17,7 @@ let canaryApproved = false;
 
 function send(message) {
   const line = JSON.stringify({ jsonrpc: '2.0', ...message });
-  console.log(JSON.stringify({ direction: 'to-agent', message: JSON.parse(line) }));
+  console.log(JSON.stringify({ utc: new Date().toISOString(), direction: 'to-agent', message: JSON.parse(line) }));
   agent.stdin.write(line + '\n');
 }
 
@@ -86,7 +86,7 @@ function replyToAgent(message) {
 const records = createInterface({ input: agent.stdout });
 records.on('line', line => {
   const message = JSON.parse(line);
-  console.log(JSON.stringify({ direction: 'from-agent', message }));
+  console.log(JSON.stringify({ utc: new Date().toISOString(), direction: 'from-agent', message }));
   if (message.method && Object.hasOwn(message, 'id')) {
     replyToAgent(message);
   } else if (!message.method && pending.has(message.id)) {
