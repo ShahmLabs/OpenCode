@@ -772,3 +772,16 @@ The original 27B and the newly exported one-step adapter ran sequentially on the
 | Dedicated VRAM free at readiness | 4,654 MiB | 4,428 MiB |
 
 Both missed the same rollup assertion for malformed readings with a zero total. The adapter reduced warmed decode throughput by 14.1%, used 226 MiB more dedicated VRAM at readiness, and showed no gain on these fixtures. Retain the original production profile. The comparison used text-only short prompts with a 128K allocation. Near-limit recall and broader reasoning remain unmeasured for this adapter. Raw outputs and independent verifier results are in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261210-041628`.
+
+## Unseen clip-timeline contract comparison
+
+The original 27B at 128K repaired a new JavaScript timeline module with separate draft import and canonical storage contracts. Both arms received the same starter module and task spec at temperature zero with seed 3407. The only prompt addition asked the model to compare the two public interfaces before sharing validation logic. A separate, network-disabled Node verifier scored the generated modules. The training seed did not contain the task, starter code or verifier.
+
+| Prompt | Independent checks | Input tokens | Output tokens |
+|---|---:|---:|---:|
+| Task spec | 4/7 | 469 | 774 |
+| Task spec and boundary review | 6/7 | 502 | 862 |
+
+Repeating the requests in reverse order reproduced identical code hashes and scores for both arms. The short review instruction recovered the two assertions that required rejection of padded clip IDs. Both arms introduced a signed 32-bit limit and rejected a valid timestamp within JavaScript's safe-integer range. The targeted instruction improved this fixture without achieving full correctness. No production prompt or model settings changed.
+
+All runs used the pinned CUDA 27B at residency epoch 453. The [runner](Invoke-ClipTimelineBenchmark.ps1) accepts `-Reverse` to reproduce the second ordering. A third run confirmed the scoring behavior of the final runner and reproduced both scores. Raw responses and verifier logs are in `D:/AI/OpenCode-FineTuning/clip-contract-20261210-044826`, `D:/AI/OpenCode-FineTuning/clip-contract-20261210-044921` and `D:/AI/OpenCode-FineTuning/clip-contract-20261210-045036`.
