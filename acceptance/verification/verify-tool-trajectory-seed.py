@@ -233,7 +233,7 @@ def verify_template(checkpoint):
         print(f"{row['id']}: {len(encoded.ids)} total, {assistant_tokens} assistant tokens")
 
 
-def verify_loss_masks(checkpoint, sequence_limit):
+def verify_loss_masks(checkpoint, sequence_limit, export_workflow=None):
     from transformers import AutoTokenizer, DataCollatorForSeq2Seq
 
     tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True, trust_remote_code=False)
@@ -244,10 +244,20 @@ def verify_loss_masks(checkpoint, sequence_limit):
     limit = pilot_limit if sequence_limit is None else sequence_limit
     collate = DataCollatorForSeq2Seq(tokenizer, label_pad_token_id=-100, return_tensors="np")
     all_fit = True
+    workflow = {"train": [], "validation": []}
+    corpus_hashes = {}
     for corpus in ("pilot-sft-data.jsonl", "workflow-sft-seed.jsonl", "workflow-multilingual-seed.jsonl", "workflow-tool-seed.jsonl"):
         checks = []
         examples = []
-        for line in (ROOT / corpus).read_text(encoding="utf-8").splitlines():
+        source = ROOT / corpus
+        source_text = source.read_text(encoding="utf-8")
+        exporting = export_workflow is not None and corpus != "pilot-sft-data.jsonl"
+        if exporting:
+            source_bytes = source.read_bytes()
+            if source_bytes.decode("utf-8").splitlines() != source_text.splitlines():
+                raise ValueError(f"Corpus changed during verification: {corpus}")
+            corpus_hashes[corpus] = sha256(source_bytes).hexdigest()
+        for line in source_text.splitlines():
             row = json.loads(line)
             identifier = row.get("id", f"{row['split']}-{len(checks) + 1}")
             messages = row.get("messages") or [
@@ -290,6 +300,9 @@ def verify_loss_masks(checkpoint, sequence_limit):
             examples.append({"input_ids": ids, "labels": labels})
             checks.append({"id": identifier, "split": row["split"], "tokens": len(ids),
                            "labeled": len(ids) - labels.count(-100), "assistant_turns": count})
+            if exporting:
+                workflow[row["split"]].append({"id": row["id"], "family": row["family"], "corpus": corpus,
+                                               "input_ids": ids, "labels": labels})
 
         padded_by_split = {}
         for split in ("train", "validation"):
@@ -313,6 +326,20 @@ def verify_loss_masks(checkpoint, sequence_limit):
         print(json.dumps({"corpus": corpus, "rows": len(checks), "sequence_limit": limit,
                           "longest": max(row["tokens"] for row in checks), "over_limit": over_limit,
                           "padding_tokens_by_split": padded_by_split, "examples": checks}))
+    if export_workflow is not None and all_fit:
+        train, validation = workflow.values()
+        families = [{row["family"] for row in split} for split in workflow.values()]
+        if not train or not validation or families[0] & families[1]:
+            raise ValueError("Workflow export requires nonempty splits with disjoint task families.")
+        if len({row["id"] for row in train + validation}) != len(train) + len(validation):
+            raise ValueError("Workflow row IDs must be unique.")
+        tokenizer_hashes = {name: sha256((checkpoint / name).read_bytes()).hexdigest()
+                            for name in ("tokenizer.json", "tokenizer_config.json", "chat_template.jinja")}
+        data = {"sequence_limit": limit, "eos_token_id": tokenizer.eos_token_id, "corpus_sha256": corpus_hashes,
+                "tokenizer_sha256": tokenizer_hashes, "splits": workflow}
+        payload = json.dumps(data, separators=(",", ":")) + "\n"
+        with export_workflow.open("x", encoding="utf-8", newline="\n") as destination:
+            destination.write(payload)
     return all_fit
 
 
@@ -321,17 +348,23 @@ if __name__ == "__main__":
     parser.add_argument("--checkpoint-tokenizer", type=Path)
     parser.add_argument("--loss-masks", action="store_true")
     parser.add_argument("--sequence-limit", type=int, help="Require every rendered row to fit without truncation")
+    parser.add_argument("--export-workflow", type=Path, help="Write verified workflow token IDs and labels to a new JSON file")
     args, remaining = parser.parse_known_args()
     if args.loss_masks and not args.checkpoint_tokenizer:
         parser.error("--loss-masks needs the cached --checkpoint-tokenizer directory")
     if args.sequence_limit is not None and (not args.loss_masks or args.sequence_limit < 1):
         parser.error("--sequence-limit requires --loss-masks and a positive token limit")
+    if args.export_workflow is not None:
+        if args.sequence_limit is None:
+            parser.error("--export-workflow requires an explicit --sequence-limit")
+        if args.export_workflow.exists():
+            parser.error("--export-workflow requires a new output file")
     result = unittest.main(argv=[sys.argv[0], *remaining], exit=False).result
     if not result.wasSuccessful():
         sys.exit(1)
     if args.checkpoint_tokenizer:
         verify_template(args.checkpoint_tokenizer)
     if args.loss_masks:
-        all_fit = verify_loss_masks(args.checkpoint_tokenizer, args.sequence_limit)
+        all_fit = verify_loss_masks(args.checkpoint_tokenizer, args.sequence_limit, args.export_workflow)
         if args.sequence_limit is not None and not all_fit:
             sys.exit(1)

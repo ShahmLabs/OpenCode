@@ -99,3 +99,11 @@ The cached tokenizer applies NFC normalization. The decomposed accent sample enc
 The CPU preflight now checks that decoding the complete rendered token sequence reproduces the exact rendered text. This extends the earlier assistant-label check to user, system and tool text. A negative test substituted decomposed text into a synthetic prompt in memory. The previous preflight accepted it, and the updated preflight rejected it. All 56 unchanged rows still passed at 640 tokens. No corpus content, production Unicode handling or training configuration changed.
 
 The live gateway exposes input counts, so the comparison does not provide a live token-ID or decoded-byte trace. Evidence is in `D:/AI/OpenCode-FineTuning/deployed-gguf-unicode-20261210.json` and `D:/AI/OpenCode-FineTuning/loss-mask-text-preservation-20261210-045228.jsonl`.
+
+## Exported workflow training input
+
+The offline verifier now exports the workflow examples as token IDs and assistant-only labels, with separate train and validation arrays. The export records hashes for the three source corpora, tokenizer and chat template, plus each row's ID and task family. It excludes the original 22 pilot rows, checks for split overlap, and refuses to overwrite an existing export.
+
+At 512 tokens the export failed without creating a file. At 640 tokens it wrote 21 training and 13 validation rows. CPU-only read-back loaded both arrays through the trainer's `Dataset.from_list` API and verified every token and label, source hash, split assignment, and assistant terminator. The longest training and validation rows were 549 and 477 tokens. CUDA remained uninitialized.
+
+The export is `D:/AI/OpenCode-FineTuning/workflow-640-encoded-20261210.json`. Reproduce it by adding `--export-workflow <new-json-path>` to the 640-token preflight. The existing pilot entry point still reads its original corpus. Wiring the export into an authorized pilot and measuring GPU memory remain separate steps. Training remains paused.
