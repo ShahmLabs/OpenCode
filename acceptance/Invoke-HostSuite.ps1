@@ -51,13 +51,14 @@ function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string
 if ($ScoreAdapterComparison) {
     if ($ReplayHeldOutTrace) { throw 'Use one held-out scoring mode at a time.' }
     $comparison = (Resolve-Path -LiteralPath $ScoreAdapterComparison).ProviderPath
-    $records = Get-Content -LiteralPath "$comparison/comparison.json" -Raw | ConvertFrom-Json
+    $suffix = if (!(Test-Path -LiteralPath "$comparison/comparison.json" -PathType Leaf)) { '-mtp' } else { '' }
+    $records = Get-Content -LiteralPath "$comparison/comparison$suffix.json" -Raw | ConvertFrom-Json
     $scores = foreach ($variant in 'base', 'adapter') {
         foreach ($case in 'rollup', 'job-queue', 'time-windows') {
             if (@($records | Where-Object { $_.model -eq $variant -and $_.task -eq $case }).Count -ne 1) {
                 throw "Expected one comparison record for $variant $case."
             }
-            $tag = "$variant-$case"
+            $tag = "$variant$suffix-$case"
             $module = Get-Item -LiteralPath "$comparison/$tag.mjs"
             if ($module.PSIsContainer -or ($module.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
                 throw "Expected a regular generated module for $tag."

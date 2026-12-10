@@ -309,7 +309,7 @@ def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None, 
                 (args.output / f"{label}-tool-use.json").write_text(
                     json.dumps(tool_results, indent=2), encoding="utf-8",
                 )
-            if production_context:
+            if production_context and not args.short_mtp_comparison:
                 long_result = evaluate_long_context(request)
                 (args.output / f"{label}-long-context.json").write_text(
                     json.dumps(long_result, indent=2), encoding="utf-8",
@@ -336,6 +336,7 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
     modes.add_argument("--mtp-only", action="store_true", help="Run just the native MTP arms after completed controls.")
+    parser.add_argument("--short-mtp-comparison", action="store_true", help="Keep the 128K MTP profile and omit the separate near-limit request.")
     parser.add_argument("--draft-kv", choices=("q8_0", "q4_0"), help="Test the base MTP draft cache only.")
     parser.add_argument("--draft-microbatch", type=int, help="Set the draft context's physical batch size (1–128).")
     parser.add_argument("--projector", type=Path, help="Compare GPU and CPU placement of the pinned 128K projector.")
@@ -344,6 +345,8 @@ def main():
     parser.add_argument("--validate-projector-cache", type=Path, help="Run vision and held-out tasks after a fresh start with a saved MTP cache.")
     parser.add_argument("--compare-prompt-cache", type=Path, help="Compare 256 and 768 MiB using a private copy of the seeded CUDA cache.")
     args = parser.parse_args()
+    if args.short_mtp_comparison and (not args.mtp_only or args.context != 131072 or args.draft_kv or args.projector):
+        parser.error("--short-mtp-comparison requires two text-only 128K MTP arms with the default F16 draft cache")
     if args.compare_prompt_cache:
         if (args.adapter or not args.projector or not args.mtp_only or args.context != 131072 or args.draft_kv
                 or args.projector_without_mtp or args.projector_cache_seed or args.validate_projector_cache):

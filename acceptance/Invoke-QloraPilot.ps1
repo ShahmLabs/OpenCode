@@ -23,6 +23,8 @@ param(
     [Parameter(ParameterSetName = 'Evaluate')]
     [switch] $MtpOnly,
     [Parameter(ParameterSetName = 'Evaluate')]
+    [switch] $ShortMtpComparison,
+    [Parameter(ParameterSetName = 'Evaluate')]
     [ValidateSet('q8_0', 'q4_0')]
     [string] $DraftKv,
     [Parameter(ParameterSetName = 'Evaluate')]
@@ -45,6 +47,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($MtpOnly -and $CompareMtp) { throw 'Choose -CompareMtp or -MtpOnly.' }
+if ($ShortMtpComparison -and (!$MtpOnly -or $Context -ne 131072 -or $DraftKv -or $CompareProjector)) {
+    throw '-ShortMtpComparison requires -MtpOnly at 128K with the default draft cache and text-only fixtures.'
+}
 if ($DraftKv -and !$MtpOnly) { throw '-DraftKv requires -MtpOnly and evaluates the base alone.' }
 if ($DraftMicrobatch -and !$DraftKv) { throw '-DraftMicrobatch requires -DraftKv.' }
 if ($CompareProjector -and (!$MtpOnly -or $DraftKv -or $Context -ne 131072)) {
@@ -185,7 +190,7 @@ try {
     $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
     if ($EvaluateAdapter -or $CompareQueryValue -or $ComparePromptCache) {
         $runner = 'C:/Program Files/AWAC/state/native-residency/runtime/llama-server.exe'
-        $benchmark = if ($ComparePromptCache) {
+        $benchmark = if ($ComparePromptCache -or $ShortMtpComparison) {
             Get-Item -LiteralPath "$PSScriptRoot/verification/compare-packed-adapter.py"
         } else {
             Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
@@ -235,6 +240,7 @@ try {
             if ($EvaluateToolUse -or $CompareMtp -or $MtpOnly) { $arguments += @('--tool-fixtures', $toolFixtures.FullName) }
             if ($CompareMtp) { $arguments += '--compare-mtp' }
             if ($MtpOnly) { $arguments += '--mtp-only' }
+            if ($ShortMtpComparison) { $arguments += '--short-mtp-comparison' }
             if ($DraftKv) { $arguments += @('--draft-kv', $DraftKv) }
             if ($DraftMicrobatch) { $arguments += @('--draft-microbatch', $DraftMicrobatch) }
             if ($CompareProjector) { $arguments += @('--projector', $projector.FullName) }
