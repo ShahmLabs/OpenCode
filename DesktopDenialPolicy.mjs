@@ -80,6 +80,9 @@ export default {
             const message = data.error?.message ?? data.error?.data?.message;
             if (typeof message === 'string' && message.startsWith('[opencode-guardian preflight] Tool execution rejected:')) {
               recordDenial(data.sessionID, { reason: 'after a Guardian preflight denial in this session' });
+            } else if (!workspace && data.executed === false && data.error?.type === 'permission.rejected' &&
+                       message === 'Permission denied: shell') {
+              recordDenial(data.sessionID, { reason: 'after a shell denial in this session' });
             }
           }
           if (event.type === 'permission.asked' && data?.action === 'shell' && data.id && data.sessionID) {

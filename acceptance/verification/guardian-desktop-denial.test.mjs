@@ -67,8 +67,18 @@ test('session denial survives a policy reload and remains isolated to that sessi
   await resumed.emit('session.tool.failed', {
     sessionID: 'ses_preflight', error: { message: '[opencode-guardian preflight] Tool execution rejected: fixture' },
   });
+  await resumed.emit('session.tool.failed', {
+    sessionID: 'ses_native', executed: false, error: { type: 'permission.rejected', message: 'Permission denied: shell' },
+  });
+  assert.throws(() => resumed.check('ses_native'), /shell denial/);
+  await resumed.emit('session.tool.failed', {
+    sessionID: 'ses_failed', executed: true, error: { type: 'execution', message: 'Permission denied: shell' },
+  });
+  assert.doesNotThrow(() => resumed.check('ses_failed'));
   const reloaded = await instance();
   assert.throws(() => reloaded.check('ses_preflight'), /denial/);
+  assert.throws(() => reloaded.check('ses_native'), /denial/);
+  assert.doesNotThrow(() => reloaded.check('ses_native', 'windows-mcp_ControlStatus'));
   await reloaded.emit('session.deleted', { sessionID: 'ses_denied' });
   const afterDeletion = await instance();
   assert.doesNotThrow(() => afterDeletion.check('ses_denied'));
