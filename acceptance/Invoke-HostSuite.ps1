@@ -23,6 +23,7 @@ param(
     [switch] $InventoryBoundarySmoke,
     [switch] $BroadcastBoundarySmoke,
     [switch] $UsageBoundarySmoke,
+    [switch] $ReadOnlyFirstTurn,
     [switch] $ReservationContract,
     [switch] $TimeWindowsContract,
     [switch] $ShippingContract,
@@ -49,6 +50,9 @@ if ($BroadcastBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '29' -or 
 }
 if ($UsageBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '30' -or !$WorkspaceVerification)) {
     throw 'Usage boundary smoke tests require test 30 and workspace verification.'
+}
+if ($ReadOnlyFirstTurn -and (!$AcpPromptFile -or !$WorkspaceVerification)) {
+    throw 'Read-only first turns require an ACP coding fixture and its offline verifier.'
 }
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
@@ -316,6 +320,7 @@ try {
             EditRecoveryGuidance = $EditRecoveryGuidance
             CommandGuidance = $CommandGuidance
             WorkspaceVerification = $WorkspaceVerification
+            ReadOnlyFirstTurn = $ReadOnlyFirstTurn
             ReservationContract = $ReservationContract
             TimeWindowsContract = $TimeWindowsContract
             ShippingContract = $ShippingContract
@@ -510,6 +515,7 @@ try {
             inventoryBoundarySmoke = [bool]$run.inventoryBoundarySmoke
             broadcastBoundarySmoke = [bool]$run.broadcastBoundarySmoke
             usageBoundarySmoke = [bool]$run.usageBoundarySmoke
+            readOnlyFirstTurn = [bool]$run.readOnlyFirstTurn
             reservationContract = $run.reservationContract
             timeWindowsContract = $run.timeWindowsContract
             shippingContract = $run.shippingContract

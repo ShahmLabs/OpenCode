@@ -34,6 +34,7 @@ param(
     [switch] $InventoryBoundarySmoke,
     [switch] $BroadcastBoundarySmoke,
     [switch] $UsageBoundarySmoke,
+    [switch] $ReadOnlyFirstTurn,
 
     [switch] $ReservationContract,
 
@@ -77,6 +78,9 @@ if ($BroadcastBoundarySmoke -and ($Test -ne '29' -or !$WorkspaceVerification)) {
 }
 if ($UsageBoundarySmoke -and ($Test -ne '30' -or !$WorkspaceVerification)) {
     throw 'Usage boundary smoke tests require test 30 and workspace verification.'
+}
+if ($ReadOnlyFirstTurn -and (!$AcpPromptFile -or !$WorkspaceVerification -or $Test -notin @('28','29','30'))) {
+    throw 'Read-only first turns require an ACP coding fixture and its offline verifier.'
 }
 $guardianDesktopReplay = $Test -eq '02' -and $AcpPromptFile
 if ($GuardianDesktopDenial -and !$guardianDesktopReplay) { throw 'Desktop denial is scoped to the test 02 ACP replay.' }
@@ -195,6 +199,9 @@ try {
     Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js','desktop-denial-policy.js' -Destination "$config/plugins" -Recurse
     if ($GuardianDesktopDenial) {
         Copy-Item -LiteralPath "$PSScriptRoot/../DesktopDenialPolicy.mjs" -Destination "$config/plugins/desktop-denial-policy.js"
+    }
+    if ($ReadOnlyFirstTurn) {
+        Copy-Item -LiteralPath "$PSScriptRoot/verification/read-only-first-turn.mjs" -Destination "$config/plugins/read-only-first-turn.js"
     }
     if ($Candidate -or $WorkspaceToolFilter) {
         Copy-Item -LiteralPath "$PSScriptRoot/verification/candidate-workspace-tools.ts" -Destination "$config/plugins"
@@ -681,6 +688,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         inventoryBoundarySmoke = $InventoryBoundarySmoke.IsPresent
         broadcastBoundarySmoke = $BroadcastBoundarySmoke.IsPresent
         usageBoundarySmoke = $UsageBoundarySmoke.IsPresent
+        readOnlyFirstTurn = $ReadOnlyFirstTurn.IsPresent
         instructionSha256 = (Get-FileHash -LiteralPath "$config/AGENTS.md").Hash
         reservationContract = $ReservationContract.IsPresent
         timeWindowsContract = $TimeWindowsContract.IsPresent
