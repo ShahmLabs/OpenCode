@@ -1,3 +1,4 @@
+from collections import UserDict
 from datetime import datetime, timedelta, timezone
 import sys
 import unittest
@@ -83,6 +84,29 @@ class ScheduleContract(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     import_slots(iter([sample, bad]), schedule)
                 self.assertEqual(schedule.snapshot(), [])
+
+
+    def test_feed_requires_dict_rows(self):
+        schedule = Schedule()
+        row = UserDict(show="Morning", start="2039-06-04T06:00:00Z", end="2039-06-04T06:10:00Z")
+        with self.assertRaises(ValueError):
+            import_slots(iter([row]), schedule)
+        self.assertEqual(schedule.snapshot(), [])
+
+    def test_utc_conversion_outside_datetime_range_is_invalid(self):
+        for start in ("0001-01-01T00:00:00+00:01", "9999-12-31T23:59:59-00:01"):
+            with self.subTest(start=start):
+                schedule = Schedule()
+                row = {"show": "Edge", "start": start, "end": "2039-06-04T06:10:00Z"}
+                with self.assertRaises(ValueError):
+                    import_slots(iter([row]), schedule)
+                self.assertEqual(schedule.snapshot(), [])
+
+    def test_store_rejects_noniterable_record_without_committing(self):
+        schedule = Schedule()
+        with self.assertRaises(ValueError):
+            schedule.apply(iter([("Morning", stamp(6), stamp(7)), None]))
+        self.assertEqual(schedule.snapshot(), [])
 
 
 if __name__ == "__main__":
