@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { runInThisContext } from 'node:vm';
+
+const root = new URL('../', import.meta.url);
+const read = name => readFileSync(new URL(name, root), 'utf8');
+const rows = name => read(name).trim().split(/\r?\n/).map(line => JSON.parse(line));
+const normalize = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const examples = rows('workflow-multilingual-seed.jsonl');
+const source = (runId, kind, value) => ({ runId, source: kind, value });
+const event = (emitter, kind) => ({ emitter, kind });
+const monitor = (monitorId, origin, ready) => ({ MonitorId: monitorId, Origin: origin, Ready: ready });
+
+const checks = {
+  'fresh-observation': ['observedValue', [
+    [[[source('a', 'predicted', 7), source('b', 'measured', 9), source('a', 'measured', 0)], 'a'], 0],
+    [[[source('A', 'measured', 1)], 'a'], null],
+    [[[source('a', 'measured', 3), source('a', 'measured', 3)], 'a'], null],
+    [[[source('a', 'measured', '4'), source('a', 'measured', Infinity)], 'a'], null],
+  ]],
+  'expected-emitters': ['absentEmitters', [
+    [[['z', 'x', 'z', 'b'], [event('x', 'completed'), event('b', 'queued')]], ['z', 'b']],
+    [[['proto', 'Z'], [event('z', 'completed')]], ['proto', 'Z']],
+    [[['a'], [event('a', 'completed'), event('x', 'completed')]], []],
+    [[[], []], []],
+  ]],
+  'verified-acknowledgment': ['acknowledged', [
+    [[{ id:'A', sequence:0 }, { id:'A', sequence:0, accepted:true }], true],
+    [[{ id:'A', sequence:0 }, { id:'A', sequence:'0', accepted:true }], false],
+    [[{ id:'A', sequence:1 }, { id:'a', sequence:1, accepted:true }], false],
+    [[{ id:'A', sequence:1 }, { id:'A', sequence:1, accepted:1 }], false],
+    [[{ id:'A', sequence:1 }, null], false],
+    [[{ id:'A', sequence:2 ** 53 }, { id:'A', sequence:2 ** 53, accepted:true }], false],
+  ]],
+  'literal-header': ['firstHeading', [
+    [[[' [x] payload', '[x] ', '[x] right', '[x] again'], '[x]'], 2],
+    [[['HEADER field', 'header field'], 'header'], 1],
+    [[['*data', '*\tpayload'], '*'], -1],
+    [[[' data'], ''], -1],
+  ]],
+  'confirmed-port': ['Get-ListenerState', [
+    [[8080, { State:'listening', Port:8080, OwnerVerified:true }, true], 'ready'],
+    [[8080, { State:'Listening', Port:8080, OwnerVerified:true }, true], 'unverified'],
+    [[8080, { State:'listening', Port:'8080', OwnerVerified:true }, true], 'unverified'],
+    [[8080, { State:'listening', Port:8080, OwnerVerified:'true' }, true], 'unverified'],
+    [[8080, { State:'listening', Port:8081, OwnerVerified:true }, true], 'unverified'],
+    [[8080, null, true], 'unverified'],
+    [[8080, null, false], 'start_failed'],
+  ]],
+  'mitigation-recovery': ['Get-NextOperation', [
+    [['busy', 1, true], 'retry'], [['busy', 2, true], 'investigate'],
+    [['busy', 1, false], 'investigate'], [['denied', 1, true], 'stop'],
+    [['success', 5, false], 'done'], [['Busy', 1, true], 'investigate'],
+  ]],
+  'renewal-duration': ['Test-RenewalWindow', [
+    [[5, 5, 10], true], [[9, 5, 10], true], [[10, 5, 10], false],
+    [[4, 5, 10], false], [[0, -1, 5], false], [[5, 5, 5], false],
+  ]],
+  'probe-origin': ['Get-ProbeVerdict', [
+    [['A', monitor('A', 'probe', true)], 'up'],
+    [['A', monitor('A', 'probe', false)], 'down'],
+    [['A', monitor('A', 'cache', true)], 'unknown'],
+    [['A', monitor('a', 'probe', true)], 'unknown'],
+    [['7', monitor(7, 'probe', true)], 'unknown'],
+    [['A', monitor('A', 'probe', 'false')], 'unknown'],
+    [['A', null], 'unknown'],
+  ]],
+};
+
+assert.deepEqual(examples.map(row => row.id).sort(), Object.keys(checks).sort());
+const train = new Set(examples.filter(row => row.split === 'train').map(row => row.family));
+const validation = new Set(examples.filter(row => row.split === 'validation').map(row => row.family));
+assert.equal(examples.length, train.size + validation.size);
+assert.ok([...train].every(family => !validation.has(family)));
+const existing = ['workflow-sft-seed.jsonl', 'workflow-tool-seed.jsonl', 'pilot-sft-data.jsonl']
+  .flatMap(file => rows(file));
+const heldOut = readdirSync(new URL('held-out/', root)).filter(name => name.endsWith('-prompt.md'))
+  .map(name => normalize(read('held-out/' + name)));
+const corpus = new Set();
+for (const row of examples) {
+  const prompt = normalize(row.prompt);
+  assert.ok(!corpus.has(prompt), row.id);
+  assert.ok(!existing.some(item => {
+    const previous = item.prompt ?? item.messages?.find(message => message.role === 'user')?.content;
+    return typeof previous === 'string' && normalize(previous) === prompt;
+  }), row.id);
+  assert.ok(!existing.some(item => item.family === row.family), row.id);
+  assert.ok(!heldOut.some(text => text.includes(prompt)), row.id);
+  corpus.add(prompt);
+}
+
+const powershell = [];
+for (const example of examples) {
+  const [name, cases] = checks[example.id];
+  if (example.language === 'powershell') {
+    powershell.push({ ...example, name, cases });
+    continue;
+  }
+  assert.equal(example.language, 'javascript');
+  const candidate = runInThisContext(`(() => {${example.answer}\nreturn ${name};})()`, { filename: example.id });
+  for (const [parameters, expected] of cases) {
+    const input = structuredClone(parameters);
+    assert.deepEqual(candidate(...input), expected, example.id);
+    assert.deepEqual(input, parameters, example.id);
+  }
+}
+
+const psRunner = String.raw`
+$ErrorActionPreference='Stop'
+$examples=[Console]::In.ReadToEnd() | ConvertFrom-Json -AsHashtable
+$results=@(foreach ($example in $examples) {
+    . ([ScriptBlock]::Create($example.answer))
+    foreach ($case in $example.cases) {
+        $parameters=@($case[0])
+        $before=ConvertTo-Json -InputObject $parameters -Compress -Depth 10
+        $actual=& $example.name @parameters
+        [pscustomobject]@{
+            id=$example.id
+            actual=$actual
+            inputUnchanged=$before -ceq (ConvertTo-Json -InputObject $parameters -Compress -Depth 10)
+        }
+    }
+})
+ConvertTo-Json -InputObject $results -Compress -Depth 10
+`;
+const process = spawnSync('pwsh.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+  Buffer.from(psRunner, 'utf16le').toString('base64')],
+{ input: JSON.stringify(powershell), encoding:'utf8', timeout:10000, windowsHide:true });
+assert.ifError(process.error);
+assert.equal(process.status, 0, process.stderr || process.stdout);
+const results = JSON.parse(process.stdout);
+const expected = powershell.flatMap(row => row.cases.map(([, value]) => ({
+  id:row.id, actual:value, inputUnchanged:true,
+})));
+assert.deepEqual(results, expected);
+console.log(`Verified ${examples.length} authored examples with ${Object.values(checks)
+  .reduce((count, [, cases]) => count + cases.length, 0)} behavior and input-preservation checks.`);
