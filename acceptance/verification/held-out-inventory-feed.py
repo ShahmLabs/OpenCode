@@ -24,7 +24,7 @@ class InventoryFeedBehavior(unittest.TestCase):
                 self.assertEqual(stock.snapshot(), {"A": 1})
 
     def test_malformed_numbers_and_blank_sku(self):
-        for row in (" ,2\n", "A,2_000\n", "A,１２\n", "A,2.0\n", "A,+\n"):
+        for row in (" ,2\n", "A,2_000\n", "A,１２\n", "A,2.0\n", "A,+\n", "A,\n", "A, \n"):
             with self.subTest(row=row):
                 stock = Inventory({"A": 1})
                 with self.assertRaises(ValueError):
