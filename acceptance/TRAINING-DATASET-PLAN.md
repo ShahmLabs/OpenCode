@@ -34,3 +34,18 @@ Run node acceptance/verification/verify-workflow-multilingual-seed.mjs. The veri
 The two inventory sessions exposed the same contract error. The store accepted a value that was only valid after normalization at the import boundary. The edit policy fixed a separate scope breach while the functional score stayed at 6/7. The new reference examples teach the distinction in synthetic publication and archive settings. Training uses UTC timestamps and publication edition numbers. Validation uses line endings in print proofs and numeric color measurements. These examples, their expected outputs and their task families are separate from the original inventory workspaces and ACP turns.
 
 Two examples were added to each of the existing Python and multilingual seeds. Their offline verifiers passed 34 new behavior cases, including wrong types, unsigned numeric spelling, timezone rollover, whitespace preservation and input immutability. The current Python and multilingual verifiers cover 73 and 57 cases respectively. The cached Qwen template and tokenizer preserved each new answer and exactly one assistant terminator per example. They used 178–379 total tokens and 80–253 assistant tokens. The workflow corpus now contains 19 training candidates and 11 validation candidates across Python, JavaScript, PowerShell and structured tool calls. The new samples are outside the pilot input and no training was run. A separate held-out contract task and a verified training loss mask remain prerequisites for any new pilot proposal.
+
+## Offline loss masks and sequence length
+
+The [loss-mask verifier](verification/verify-tool-trajectory-seed.py) rendered 52 examples with the cached Qwen tokenizer and its chat template and checked 64 assistant turns. Assistant answers and tool-call markup received labels, including exactly one assistant terminator per turn. System text, user input, tool responses, assistant headers and the empty thinking scaffold remained masked. The same Transformers collator class used by the pilot preserved every unpadded token and label and masked padding in a CPU batch. No model weights were loaded.
+
+| Corpus | Examples | Longest rendered example | Over the current 128-token pilot setting |
+|---|---:|---:|---:|
+| Original pilot | 22 | 112 | 0 |
+| Python workflow | 14 | 379 | 8 |
+| Multilingual workflow | 10 | 245 | 7 |
+| Tool trajectories | 6 | 549 | 6 |
+
+Thirteen workflow training candidates and eight validation candidates exceed the current cap. All six tool trajectories would be affected. This is a sequence-length constraint separate from supervision correctness. A future pilot would need a measured longer sequence configuration or independently verified shorter trajectories. Keep assistant turns and tool responses intact when evaluating either option.
+
+Run `verify-tool-trajectory-seed.py --checkpoint-tokenizer <cached-checkpoint-directory> --loss-masks` in the existing offline Python environment. Per-example data is in `D:/AI/OpenCode-FineTuning/loss-mask-20261210-054028.jsonl`. The existing training entry point still uses the original pilot data. Training remains paused and the production runner stayed at 128K.

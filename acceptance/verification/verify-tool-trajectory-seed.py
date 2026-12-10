@@ -204,12 +204,80 @@ def verify_template(checkpoint):
         print(f"{row['id']}: {len(encoded.ids)} total, {assistant_tokens} assistant tokens")
 
 
+def verify_loss_masks(checkpoint):
+    from transformers import AutoTokenizer, DataCollatorForSeq2Seq
+
+    tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True, trust_remote_code=False)
+    if tokenizer.eos_token != "<|im_end|>":
+        raise ValueError("The tokenizer must use the Qwen message terminator.")
+    scaffold = "<think>\n\n</think>\n\n"
+    sequence_limit = json.loads((ROOT / "pilot-qlora.json").read_text(encoding="utf-8"))["training"]["sequenceLength"]
+    collate = DataCollatorForSeq2Seq(tokenizer, label_pad_token_id=-100, return_tensors="np")
+    for corpus in ("pilot-sft-data.jsonl", "workflow-sft-seed.jsonl", "workflow-multilingual-seed.jsonl", "workflow-tool-seed.jsonl"):
+        checks = []
+        examples = []
+        for line in (ROOT / corpus).read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            identifier = row.get("id", f"{row['split']}-{len(checks) + 1}")
+            messages = row.get("messages") or [
+                {"role": "user", "content": row["prompt"]}, {"role": "assistant", "content": row["answer"]},
+            ]
+            count = sum(item["role"] == "assistant" for item in messages)
+            rendered = tokenizer.apply_chat_template(messages, tools=row.get("tools"), tokenize=False,
+                                                     add_generation_prompt=False, enable_thinking=False)
+            markers = list(re.finditer(r"<\|im_start\|>(system|user|assistant)\n", rendered))
+            if len(markers) != rendered.count("<|im_start|>"):
+                raise ValueError(f"Unexpected role boundary in {identifier}.")
+            spans = []
+            for index, marker in enumerate(markers):
+                boundary = markers[index + 1].start() if index + 1 < len(markers) else len(rendered)
+                end = rendered.index(tokenizer.eos_token, marker.end(), boundary)
+                if rendered[end + len(tokenizer.eos_token):boundary].strip():
+                    raise ValueError(f"Content outside its message frame in {identifier}.")
+                if marker[1] == "assistant":
+                    if not rendered.startswith(scaffold, marker.end()):
+                        raise ValueError(f"Unexpected thinking content in {identifier}.")
+                    spans.append((marker.end() + len(scaffold), end + len(tokenizer.eos_token)))
+            encoded = tokenizer(rendered, add_special_tokens=False, return_offsets_mapping=True)
+            ids = encoded.input_ids
+            labels = [-100] * len(ids)
+            for start, end in spans:
+                positions = [idx for idx, (lo, hi) in enumerate(encoded.offset_mapping) if lo < end and hi > start]
+                if any(not start <= encoded.offset_mapping[idx][0] < encoded.offset_mapping[idx][1] <= end for idx in positions):
+                    raise ValueError(f"A token crosses the assistant label boundary in {identifier}.")
+                chosen = [ids[idx] for idx in positions]
+                if chosen.count(tokenizer.eos_token_id) != 1 or chosen[-1] != tokenizer.eos_token_id or len(chosen) < 2:
+                    raise ValueError(f"Missing assistant body or terminator in {identifier}.")
+                if tokenizer.decode(chosen, skip_special_tokens=False, clean_up_tokenization_spaces=False) != rendered[start:end]:
+                    raise ValueError(f"The supervised tokens differ from the assistant frame in {identifier}.")
+                for idx in positions:
+                    labels[idx] = ids[idx]
+            if len(spans) != count or not 0 < labels.count(-100) < len(labels):
+                raise ValueError(f"Missing assistant supervision or input masking in {identifier}.")
+            examples.append({"input_ids": ids, "labels": labels})
+            checks.append({"id": identifier, "split": row["split"], "tokens": len(ids),
+                           "labeled": len(ids) - labels.count(-100), "assistant_turns": count})
+
+        batch = collate(examples)
+        for row, ids, labels, attention in zip(examples, batch["input_ids"], batch["labels"], batch["attention_mask"]):
+            if (ids[attention == 1].tolist() != row["input_ids"] or
+                    labels[attention == 1].tolist() != row["labels"] or (labels[attention == 0] != -100).any()):
+                raise ValueError(f"Padding changed the supervised tokens for {corpus}.")
+        print(json.dumps({"corpus": corpus, "rows": len(checks), "sequence_limit": sequence_limit,
+                          "over_limit": sum(row["tokens"] > sequence_limit for row in checks), "examples": checks}))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--checkpoint-tokenizer", type=Path)
+    parser.add_argument("--loss-masks", action="store_true")
     args, remaining = parser.parse_known_args()
+    if args.loss_masks and not args.checkpoint_tokenizer:
+        parser.error("--loss-masks needs the cached --checkpoint-tokenizer directory")
     result = unittest.main(argv=[sys.argv[0], *remaining], exit=False).result
     if not result.wasSuccessful():
         sys.exit(1)
     if args.checkpoint_tokenizer:
         verify_template(args.checkpoint_tokenizer)
+    if args.loss_masks:
+        verify_loss_masks(args.checkpoint_tokenizer)
