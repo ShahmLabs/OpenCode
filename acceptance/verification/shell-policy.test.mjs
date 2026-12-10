@@ -6,7 +6,7 @@ import test from 'node:test';
 import policy, { shellDecision } from '../../ShellPolicy.mjs';
 
 test('only a complete recognized inspection gains automatic approval', () => {
-  const safe = 'git rev-parse --short=12 HEAD';
+  const safe = 'Get-Location';
   assert.equal(shellDecision(safe, [safe]), 'allow');
   assert.equal(shellDecision(`${safe} > result.txt`, [safe]), 'ask');
   assert.equal(shellDecision(`${safe}; npm test`, [safe, 'npm test']), 'ask');
@@ -26,7 +26,11 @@ test('new local inspection commands require a regular workspace path', async t =
   writeFileSync(join(workspace, 'src', 'parser.js'), '');
   writeFileSync(join(separate, 'fixture.txt'), '');
   symlinkSync(separate, join(workspace, 'linked'), 'junction');
-  for (const command of ['Get-ChildItem -Name', 'Get-Item -LiteralPath src/parser.js', "Test-Path -LiteralPath 'tests/unit tests'"]) {
+  for (const command of [
+    'Get-ChildItem -Name', 'Get-Item -LiteralPath src/parser.js', "Test-Path -LiteralPath 'tests/unit tests'",
+    'git branch --show-current', 'git rev-parse --short=12 HEAD',
+    'git --no-optional-locks -c core.fsmonitor=false status --short --branch',
+  ]) {
     assert.equal(shellDecision(command, [command], workspace), 'allow', command);
     assert.equal(shellDecision(command, [command]), 'ask', command);
   }
@@ -40,6 +44,7 @@ test('new local inspection commands require a regular workspace path', async t =
     assert.equal(shellDecision(command, [command], workspace), 'ask', command);
   }
   assert.equal(shellDecision('Get-ChildItem -Name', ['Get-ChildItem -Name'], join(workspace, 'linked')), 'ask');
+  assert.equal(shellDecision('git branch --show-current', ['git branch --show-current'], join(workspace, 'linked')), 'ask');
   assert.equal(shellDecision('Get-ChildItem -Name; git clean -fd', ['Get-ChildItem -Name', 'git clean -fd']), 'deny');
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);
@@ -64,12 +69,22 @@ test('new local inspection commands require a regular workspace path', async t =
   event.resources = ['Get-ChildItem -Name'];
   hooks.get('evaluate')(event);
   assert.equal(event.effect, 'ask');
+  const git = 'git rev-parse --show-toplevel';
+  hooks.get('execute.before')({ ...invocation, input: { command: git, cwd: separate } });
+  event.effect = 'ask';
+  event.resources = [git];
+  hooks.get('evaluate')(event);
+  assert.equal(event.effect, 'ask');
+  hooks.get('execute.before')({ ...invocation, input: { command: git, cwd: workspace, workdir: separate } });
+  event.effect = 'ask';
+  hooks.get('evaluate')(event);
+  assert.equal(event.effect, 'ask');
 });
 
 test('the permission hook matches a shell call and preserves explicit decisions', async () => {
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);
-  await policy.setup({ tool: { hook }, permission: { hook } });
+  await policy.setup({ location: { directory: process.cwd() }, tool: { hook }, permission: { hook } });
   const before = hooks.get('execute.before');
   const after = hooks.get('execute.after');
   const evaluate = hooks.get('evaluate');

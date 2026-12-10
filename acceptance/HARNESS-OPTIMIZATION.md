@@ -142,3 +142,9 @@ A private server using the current OpenCode executable replicated the deferred-t
 
 A title supplied before prompting and a title set during the response both remained unchanged and produced zero native title requests. The in-flight rename still emitted the internal model-request event. Observing the separate HTTP hook verified that this event did not send a provider request. The experiment therefore required no production plugin change. Reproduce with verify-deferred-titles.py --opencode-executable pointing to OpenCode 2.5.0. Receipt: D:/AI/OpenCode-Acceptance/2026-12-08/deferred-title-provider-proof-250-20261210.jsonl.
 The bundled OpenCode 2.4.5 passed the same native-provider assertions. Its receipt is deferred-title-provider-proof-245-20261210.jsonl in the same evidence directory.
+
+### Shell Git inspection scope
+
+Automatic approval for the recognized read-only Git commands now requires an ordinary directory inside the active OpenCode workspace. A missing working directory without a workspace fallback, an outside directory, conflicting directory fields, and junctions still require approval. The existing host and destructive command blocks and explicit decisions remain covered by the three passing shell policy tests.
+
+The installed plugin matched the checked-in source. The idle location reload returned HTTP 204 and retained OpenCode PID 20932. Four MCP servers were connected afterward, and the pinned 27B still matched 131,072 tokens across AWAC, Ollama and OpenCode. The prior installed file and hashes are in D:/AI/OpenCode-Acceptance/2026-12-08/shell-policy-git-scope-20261210.
