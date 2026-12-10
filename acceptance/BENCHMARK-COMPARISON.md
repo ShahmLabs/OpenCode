@@ -840,3 +840,16 @@ The pinned 27B repaired a new JavaScript inventory allocation module with 30-dig
 The first task-only result incorrectly rejected otherwise valid identifiers that coincide with JavaScript object property names. Its other three results were byte-identical and passed every check. All four review results were byte-identical and accepted a 31-digit amount. They passed exact arithmetic, sparse input rejection and atomicity checks. The review instruction added 45 input tokens and did not improve this fixture. The varying task-only artifact at the same seed leaves the cause of the first-run divergence open. The two seed settings at temperature zero are a repeatability check, with no claim of independent stochastic samples.
 
 Reproduce with Invoke-ClipTimelineBenchmark.ps1 -Case material-ledger -Seed 3407 or 6043, with and without -Reverse. The four D:/AI/OpenCode-FineTuning receipt directories end in 085815, 085828, 085859 and 085915 and contain the exact request, generated code and verifier output. These are direct gateway coding checks. The previous five-turn closeout separately exercises OpenCode editing and tool selection. AWAC, Ollama and OpenCode still matched 128K at epoch 453. No adapter was loaded or trained.
+
+## Python retry-state coding baseline
+
+A new Python module required retry eligibility, stable ordering, permanent completion, and validation before clock or job mutation. The starter failed all seven independent checks. Requests used only the public contract and starter, with the original 27B at epoch 453 and 131,072 context tokens. The same runner scored the response in the pinned network-disabled Python image.
+
+| Temperature-zero run | Task spec alone | Task spec and state review |
+| --- | ---: | ---: |
+| Seed 3407, task spec first | 4/7 | 6/7 |
+| Seed 6043, review first | 4/7 | 6/7 |
+
+Both orders reproduced byte-identical outputs within each arm. The task-only answer advanced the clock before validating other arguments, lost the original order when reinserting a job, and accepted an int subclass under an exact-int contract. The state review added 31 input and 97 generated tokens. It corrected all three observed errors but introduced a new failure by allowing a completed job ID to be submitted again. It therefore failed the requirement to preserve each previously passing check. No production guidance changed.
+
+Reproduce with Invoke-ClipTimelineBenchmark.ps1 -Case retry_window -Seed 3407 and -Case retry_window -Seed 6043 -Reverse. Evidence is in D:/AI/OpenCode-FineTuning/retry_window-20261210-090130 and retry_window-20261210-090145. The runner's JavaScript regression run is material-ledger-20261210-090206. It reproduced the earlier 6/7 task-only artifact at a different seed and confirmed 6/7 for its review arm. The Python and JavaScript fixtures are held out from training. The paired adapter comparison and a workload beyond these direct single-module requests remain open.
