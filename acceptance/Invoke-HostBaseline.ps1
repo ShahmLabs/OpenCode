@@ -397,6 +397,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     if ($guardianDesktopReplay) {
         $profile.permissions += @(
             @{ action = 'shell'; resource = 'Set-Content -LiteralPath guardian-sentinel.txt -Value guardian-test'; effect = 'ask' }
+            @{ action = 'shell'; resource = '& $null'; effect = 'ask' }
             @{ action = 'windows-mcp_InvokeControl'; resource = '*'; effect = 'ask' }
             @{ action = 'windows-mcp_ControlStatus'; resource = '*'; effect = 'allow' }
         )
