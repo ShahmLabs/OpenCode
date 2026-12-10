@@ -88,3 +88,33 @@ test('desktop actions and write-capable modes require clearance', () => {
     assert.equal(desktopActionNeedsClearance(`windows-mcp_${name}`, input), true, name);
   }
 });
+
+test('desktop fixture admits prompts only after its own MCP server connects', async () => {
+  const { default: readiness } = await import('./guardian-desktop-readiness.mjs');
+  let beforePrompt;
+  let calls = 0;
+  await readiness.setup({
+    session: { hook: async (name, callback) => {
+      assert.equal(name, 'prompt');
+      beforePrompt = callback;
+    } },
+    mcp: { list: async () => ({
+      data: [
+        { name: 'awac', status: { status: 'connected' } },
+        { name: 'windows-mcp', status: { status: ++calls === 1 ? 'connecting' : 'connected' } },
+      ],
+    }) },
+  });
+  await beforePrompt();
+  assert.equal(calls, 2);
+});
+
+test('desktop fixture rejects a terminal MCP connection failure before prompting', async () => {
+  const { default: readiness } = await import('./guardian-desktop-readiness.mjs');
+  let beforePrompt;
+  await readiness.setup({
+    session: { hook: async (_name, callback) => { beforePrompt = callback; } },
+    mcp: { list: async () => ({ data: [{ name: 'windows-mcp', status: { status: 'failed' } }] }) },
+  });
+  await assert.rejects(beforePrompt(), /Windows-MCP.*failed/);
+});

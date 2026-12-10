@@ -119,3 +119,11 @@ The private loopback test was repeated with all four production MCP definitions.
 A private long-running server then reported AWAC, Browse, Docs MCP and Windows-MCP connected before any prompt was sent. Three explicitly titled sessions in the same workspace each sent the exact same parsed request body, with a 72,744-character system message and 31 direct tools, including all 19 Windows-MCP tools. Tool order and content matched across all three. The result establishes a prompt-size difference between startup modes and stable same-workspace requests once the private catalog is connected. It leaves the earlier live same-workspace misses unassigned. The production plugins were outside the private profile and none of the fixtures called MCP tools.
 
 The mock provider made no inference calls. Evidence is in the private-open-code-mcp-provider-markers.json and private-open-code-mcp-connected-outbound-comparison.json receipts under D:/AI/OpenCode-Acceptance/2026-12-08/shared-prefix-reuse-20261210.
+
+### Windows-MCP readiness in the Guardian evaluator
+
+The actual ACP fixture client reproduced the one-shot startup gap with the Guardian desktop exclusions. Its first request included zero Windows-MCP tools. The isolated Guardian fixture now checks the Windows-MCP connection before admitting a prompt, with a 15-second deadline and immediate rejection of a terminal connection failure. The hook is loaded only for that fixture.
+
+The matched OpenCode 2.5.0 ACP replay used a loopback stub and the configured desktop provider. With the hook active, the first request included exactly the four intended Windows tools: Clipboard, ControlStatus, InvokeControl and Screenshot. A separate run configured a missing provider executable. The control sent two requests to the stub, while the guarded run stopped with zero requests. OpenCode exposed a generic internal error through ACP in that failure case. Five local Guardian tests passed, including delayed readiness and immediate failure. No desktop action, model inference or production change occurred.
+
+Evidence is in private-acp-desktop-readiness.json and the two private-acp-desktop-readiness-terminal receipts under D:/AI/OpenCode-Acceptance/2026-12-08/shared-prefix-reuse-20261210.

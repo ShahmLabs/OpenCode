@@ -390,6 +390,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         if ($windowsMcp.command[-2] -ne '--exclude-tools') { throw 'Windows-MCP exclusions could not be verified.' }
         $windowsMcp.command[-1] = 'PowerShell,Registry,FileSystem,App,Click,DisplayInventory,Move,MultiEdit,MultiSelect,Notification,Process,Scrape,Scroll,Shortcut,Snapshot,Type,Wait,WaitFor'
         $profile.mcp.servers['windows-mcp'] = $windowsMcp
+        Copy-Item -LiteralPath "$PSScriptRoot/verification/guardian-desktop-readiness.mjs" -Destination "$config/plugins/guardian-desktop-readiness.js"
     }
     $profile.permissions = @($profile.permissions | Where-Object {
         $_.action -ne 'subagent' -and ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*'
