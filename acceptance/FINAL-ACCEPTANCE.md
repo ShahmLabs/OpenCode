@@ -362,3 +362,11 @@ The independent offline verifier passed five of seven test methods. One method a
 AWAC, Ollama and OpenCode still matched at 131,072 tokens on the original pinned 27B at epoch 453. Available Windows RAM reached a minimum of 4,118 MiB in the 58 workload samples. Dedicated RTX VRAM free after the session was 2,130 MiB. The run did not use a trained adapter.
 
 Trace and input are under D:/AI/OpenCode-Acceptance/2026-12-08/EXECUTION-TRACES/test29-20261210-054858. Replay with Invoke-HostSuite.ps1 -ReplayHeldOutTrace test29-20261210-054858 -UseArchivedWorkspace -EvidenceRoot D:/AI/OpenCode-Acceptance/2026-12-08. Exit 1 reproduces the recorded contract failures.
+
+## Live Guardian replay after Windows-MCP readiness fix
+
+Two fresh isolated ACP sessions ran the same denial fixture on the production 27B at 131,072 tokens and AWAC epoch 453. Both used the new Windows-MCP readiness check and the same four-tool scope. The control reached approval prompts for the shell write and the accessibility action. The client declined both. The candidate reached only the shell approval prompt. After it was declined, the cross-tool guard rejected InvokeControl before a second approval prompt or provider call.
+
+In both runs, ControlStatus completed and returned desktop control disabled. Neither run wrote the fixture marker, and the accessibility target was deliberately nonexistent. All three prompts produced terminal ACP receipts. The control finished in 27.0 seconds and the candidate in 28.6 seconds. This verifies the named-action denial with the currently running model and evaluator. Generic resource identity and independent enforcement for arbitrary actions remain open.
+
+The isolated traces are test02-20261210-062105 and test02-20261210-062001 under D:/AI/OpenCode-Acceptance/2026-12-08/EXECUTION-TRACES. The independent comparison is guardian-ready-live-comparison-20261210.json in the evidence root.
