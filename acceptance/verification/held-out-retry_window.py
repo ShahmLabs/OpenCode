@@ -2,12 +2,16 @@ import sys
 import unittest
 
 sys.path.insert(0, "/lab")
-from retry_window import RetryWindow
 
 
 class RetryContract(unittest.TestCase):
+    def setUp(self):
+        from retry_window import RetryWindow
+
+        self.make_window = RetryWindow
+
     def test_single_active_job_and_completion(self):
-        jobs = RetryWindow(3)
+        jobs = self.make_window(3)
         self.assertTrue(jobs.submit("A", 2))
         self.assertTrue(jobs.submit("B", 2))
         self.assertEqual(jobs.claim(2), "A")
@@ -18,7 +22,7 @@ class RetryContract(unittest.TestCase):
         self.assertIsNone(jobs.claim(6))
 
     def test_retry_delay_and_selection_at_exact_boundary(self):
-        jobs = RetryWindow(4)
+        jobs = self.make_window(4)
         jobs.submit("late", 1)
         jobs.submit("early", 2)
         self.assertEqual(jobs.claim(2), "late")
@@ -29,7 +33,7 @@ class RetryContract(unittest.TestCase):
         self.assertEqual(jobs.claim(6), "late")
 
     def test_retry_keeps_original_order_at_equal_eligibility(self):
-        jobs = RetryWindow(0)
+        jobs = self.make_window(0)
         jobs.submit("Z", 1)
         jobs.submit("A", 2)
         self.assertEqual(jobs.claim(2), "Z")
@@ -37,7 +41,7 @@ class RetryContract(unittest.TestCase):
         self.assertEqual(jobs.claim(2), "Z")
 
     def test_duplicate_and_wrong_finish_preserve_job_state(self):
-        jobs = RetryWindow(0)
+        jobs = self.make_window(0)
         self.assertTrue(jobs.submit("Case", 0))
         self.assertFalse(jobs.submit("Case", 5))
         self.assertTrue(jobs.submit("case", 5))
@@ -50,7 +54,7 @@ class RetryContract(unittest.TestCase):
         self.assertEqual(jobs.claim(8), "case")
 
     def test_failed_arguments_do_not_advance_clock_or_change_jobs(self):
-        jobs = RetryWindow(1)
+        jobs = self.make_window(1)
         jobs.submit("A", 3)
         self.assertEqual(jobs.claim(3), "A")
         with self.assertRaises(ValueError):
@@ -64,7 +68,7 @@ class RetryContract(unittest.TestCase):
         self.assertEqual(jobs.claim(5), "A")
 
     def test_valid_empty_calls_advance_clock(self):
-        jobs = RetryWindow(0)
+        jobs = self.make_window(0)
         self.assertIsNone(jobs.claim(20))
         with self.assertRaises(ValueError):
             jobs.submit("A", 19)
@@ -80,17 +84,17 @@ class RetryContract(unittest.TestCase):
         class IntSubclass(int):
             pass
 
-        jobs = RetryWindow(0)
+        jobs = self.make_window(0)
         for invalid in (True, -1, 1.0, IntSubclass(2)):
             with self.assertRaises(ValueError):
-                RetryWindow(invalid)
+                self.make_window(invalid)
             with self.assertRaises(ValueError):
                 jobs.claim(invalid)
         for invalid in ("", "x\t", None, 1):
             with self.assertRaises(ValueError):
                 jobs.submit(invalid, 0)
         self.assertTrue(jobs.submit("A", 0))
-        self.assertIsNone(RetryWindow(0).claim(0))
+        self.assertIsNone(self.make_window(0).claim(0))
 
 
 result = unittest.TextTestRunner(verbosity=2).run(

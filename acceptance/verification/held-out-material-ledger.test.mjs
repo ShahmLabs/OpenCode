@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { allocate } from '/lab/material-ledger.mjs';
+
+let allocate;
+test.beforeEach(async () => {
+  ({ allocate } = await import('/lab/material-ledger.mjs'));
+});
 
 const order = (material, amount) => ({ material, amount });
 
