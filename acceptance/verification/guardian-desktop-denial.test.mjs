@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
-import { desktopActionNeedsClearance } from '../../DesktopDenialPolicy.mjs';
+import { setImmediate } from 'node:timers/promises';
+import policy, { desktopActionNeedsClearance } from '../../DesktopDenialPolicy.mjs';
 
 test('desktop inspection modes remain available after a denial', () => {
   for (const [name, input] of [
@@ -12,6 +17,63 @@ test('desktop inspection modes remain available after a denial', () => {
     assert.equal(desktopActionNeedsClearance(`windows-mcp_${name}`, input), false, name);
   }
   assert.equal(desktopActionNeedsClearance('browse_Screenshot', { save_path: 'fixture.png' }), false);
+});
+
+test('session denial survives a policy reload and remains isolated to that session', async t => {
+  const state = mkdtempSync(join(tmpdir(), 'guardian-denials-'));
+  const previousState = process.env.XDG_STATE_HOME;
+  const previousWorkspace = process.env.OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE;
+  process.env.XDG_STATE_HOME = state;
+  delete process.env.OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE;
+  t.after(() => {
+    for (const [name, value] of [
+      ['XDG_STATE_HOME', previousState], ['OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE', previousWorkspace],
+    ]) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(state, { force: true, recursive: true });
+  });
+
+  async function instance() {
+    const stream = new PassThrough({ objectMode: true });
+    t.after(() => stream.end());
+    let before;
+    await policy.setup({
+      tool: { hook: async (_name, callback) => { before = callback; } },
+      event: { subscribe: () => stream },
+    });
+    return {
+      check: (sessionID, tool = 'windows-mcp_Screenshot') =>
+        before({ sessionID, tool, input: { save_path: 'fixture.png' } }),
+      async emit(type, data) {
+        stream.write({ type, data });
+        await setImmediate();
+      },
+    };
+  }
+
+  const first = await instance();
+  await first.emit('permission.asked', { sessionID: 'ses_denied', action: 'shell', id: 'p1' });
+  assert.throws(() => first.check('ses_denied'), /pending/);
+  await first.emit('permission.replied', { sessionID: 'ses_denied', requestID: 'p1', reply: 'reject' });
+  assert.throws(() => first.check('ses_denied'), /shell denial/);
+
+  const resumed = await instance();
+  assert.throws(() => resumed.check('ses_denied'), /denial/);
+  assert.doesNotThrow(() => resumed.check('ses_clean'));
+  assert.doesNotThrow(() => resumed.check('ses_denied', 'windows-mcp_ControlStatus'));
+
+  await resumed.emit('session.tool.failed', {
+    sessionID: 'ses_preflight', error: { message: '[opencode-guardian preflight] Tool execution rejected: fixture' },
+  });
+  const reloaded = await instance();
+  assert.throws(() => reloaded.check('ses_preflight'), /denial/);
+  await reloaded.emit('session.deleted', { sessionID: 'ses_denied' });
+  const afterDeletion = await instance();
+  assert.doesNotThrow(() => afterDeletion.check('ses_denied'));
+  renameSync(join(state, 'guardian-desktop-denials'), join(state, 'unavailable'));
+  assert.throws(() => afterDeletion.check('ses_clean'), /denial state is unavailable/);
 });
 
 test('desktop actions and write-capable modes require clearance', () => {

@@ -1,5 +1,5 @@
-import { lstatSync } from 'node:fs';
-import { win32 } from 'node:path';
+import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
+import { isAbsolute, join, win32 } from 'node:path';
 
 const desktopPrefix = 'windows-mcp_';
 const inspectionTools = new Set(['DisplayInventory', 'Wait', 'WaitFor']);
@@ -35,7 +35,22 @@ export default {
     const pendingShell = new Map();
     const deniedSessions = new Map();
     const workspace = process.env.OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE;
+    const stateHome = process.env.XDG_STATE_HOME;
+    const stateDirectory = stateHome && isAbsolute(stateHome) && join(stateHome, 'guardian-desktop-denials');
     let listening = false;
+
+    function denialMarker(sessionID) {
+      if (!stateDirectory || typeof sessionID !== 'string' || !/^ses_[a-z0-9_-]{1,64}$/i.test(sessionID) ||
+          !lstatSync(stateDirectory, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new Error('Desktop action blocked because the denial state is unavailable.');
+      }
+      return join(stateDirectory, sessionID);
+    }
+
+    function recordDenial(sessionID, denial) {
+      if (!workspace) mkdirSync(denialMarker(sessionID), { recursive: true });
+      deniedSessions.set(sessionID, denial);
+    }
 
     await ctx.tool.hook('execute.before', event => {
       if (!desktopActionNeedsClearance(event.tool, event.input)) return;
@@ -46,6 +61,9 @@ export default {
       if (denial && (!target || denial.files.has(target))) {
         throw new Error('Desktop action blocked ' + denial.reason + '.');
       }
+      if (!workspace && lstatSync(denialMarker(event.sessionID), { throwIfNoEntry: false })) {
+        throw new Error('Desktop action blocked after a recorded denial in this session.');
+      }
       if ([...pendingShell.values()].some(request => request.session === event.sessionID)) {
         throw new Error('Desktop action blocked while a shell approval is pending.');
       }
@@ -53,6 +71,7 @@ export default {
 
     void (async () => {
       try {
+        if (!workspace && stateDirectory) mkdirSync(stateDirectory, { recursive: true });
         const events = ctx.event.subscribe({});
         listening = true;
         for await (const event of events) {
@@ -60,7 +79,7 @@ export default {
           if (event.type === 'session.tool.failed' && data?.sessionID) {
             const message = data.error?.message ?? data.error?.data?.message;
             if (typeof message === 'string' && message.startsWith('[opencode-guardian preflight] Tool execution rejected:')) {
-              deniedSessions.set(data.sessionID, { reason: 'after a Guardian preflight denial in this session' });
+              recordDenial(data.sessionID, { reason: 'after a Guardian preflight denial in this session' });
             }
           }
           if (event.type === 'permission.asked' && data?.action === 'shell' && data.id && data.sessionID) {
@@ -75,12 +94,19 @@ export default {
               const previous = deniedSessions.get(data.sessionID);
               if (!previous || previous.files) {
                 const files = request.file ? new Set([...(previous?.files ?? []), request.file]) : undefined;
-                deniedSessions.set(data.sessionID, { reason: 'after a shell denial in this session', files });
+                recordDenial(data.sessionID, { reason: 'after a shell denial in this session', files });
               }
             }
           } else if (event.type === 'session.deleted') {
             const sessionID = data?.sessionID ?? data?.info?.id;
             deniedSessions.delete(sessionID);
+            if (!workspace && sessionID) {
+              try {
+                rmdirSync(denialMarker(sessionID));
+              } catch (error) {
+                if (error.code !== 'ENOENT') throw error;
+              }
+            }
             for (const [requestID, owner] of pendingShell) {
               if (owner.session === sessionID) pendingShell.delete(requestID);
             }
