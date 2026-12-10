@@ -21,3 +21,9 @@ The installed `inspect` command connected to a synthetic loopback-only MCP serve
 ## OpenCode local inspection
 
 **PASS for local inspection.** A focused 128K OpenCode session invoked the installed scanner through one approved command. The native process exited 0 and discovered `fixture_status` on the synthetic loopback server. OpenCode reported the successful exit and discovery. The command used an empty token file and a loopback analysis address. The test exercised discovery without cloud analysis. Evidence is in `EXECUTION-TRACES/test03-20261208-214253` and the private `agent-scan-local-fixture` directory.
+
+## Reproducible offline verification
+
+The current OpenCode 2.5.0 production service ran the installed Agent Scan 0.7.2 console entry point through one exact, authorized shell command. The verifier supplied one synthetic loopback MCP server, a temporary profile, an empty OAuth token file, and a synthetic username. The Python audit hook rejected non-loopback network access and child processes, and the local analysis endpoint recorded zero requests. The server observed `initialize`, `notifications/initialized` and `tools/list`. The scanner discovered `fixture_status`, exited zero, and OpenCode reported the result correctly. No MCP tool was invoked. The disposable OpenCode conversation was archived. The production 27B still matched 128K at epoch 453.
+
+Run `verify-agent-scan-local.py` with the existing Agent Scan virtual environment's Python interpreter. The test verifies local inspection with the installed package and synthetic inputs. Provider-side analysis remains outside the user-approved scope. Receipt: `D:/AI/OpenCode-Acceptance/2026-12-08/agent-scan-local-opencode-20261210.json`.
