@@ -129,3 +129,5 @@ To restore native title ordering, revert the deferred-title change and regenerat
 ## AWAC gateway challenge retry
 
 The reviewed deployment helper accepts --gateway-challenge-retry. With no action flag it prints the forward hashes without changing production. The projection verifies the precise installed renewal.py and launcher hashes before applying either direction. The forward preview and byte-for-byte reverse projections passed. The apply and rollback actions use the existing drained Maintenance cycle and paired backup handling. After a deployment, verify Normal, restore the existing 128K model, and check the OpenCode context and dedicated VRAM reserve.
+
+The installed backups use the suffix .before-gateway-challenge-retry in C:/Program Files/AWAC/state/native-residency/rollback. On this deployment, --preview-rollback verified both original hashes. The active launcher hash starts with 4291B30A and its matched serving check recorded residency epoch 447.
