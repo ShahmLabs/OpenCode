@@ -13,6 +13,23 @@ const event = (emitter, kind) => ({ emitter, kind });
 const monitor = (monitorId, origin, ready) => ({ MonitorId: monitorId, Origin: origin, Ready: ready });
 
 const checks = {
+  'edition-number-boundaries': ['editionBoundaries', [
+    [[ ' 0007 ', 7 ], { input:7, archive:7 }],
+    [[ '007', '7' ], { input:7, archive:null }],
+    [[ '1e2', 100 ], { input:null, archive:100 }],
+    [[ '+1', 0 ], { input:null, archive:null }],
+    [[ '１２', Infinity ], { input:null, archive:null }],
+    [[ '9007199254740992', 2 ** 53 ], { input:null, archive:null }],
+    [[ 7, 3.5 ], { input:null, archive:null }],
+  ]],
+  'measured-color-boundaries': ['colorBoundaries', [
+    [[ ' #A1b2F3 ', [0, 127, 255] ], { swatch:'#a1b2f3', sample:[0, 127, 255] }],
+    [[ '#abc', [1, , 2] ], { swatch:null, sample:null }],
+    [[ '#ffffff', [0, '13', 255] ], { swatch:'#ffffff', sample:null }],
+    [[ '#ffffff', [0, 13.5, 255] ], { swatch:'#ffffff', sample:null }],
+    [[ '#abcdef', [0, 256, 5] ], { swatch:'#abcdef', sample:null }],
+    [[ '#000000', { 0:0, 1:0, 2:0, length:3 } ], { swatch:'#000000', sample:null }],
+  ]],
   'fresh-observation': ['observedValue', [
     [[[source('a', 'predicted', 7), source('b', 'measured', 9), source('a', 'measured', 0)], 'a'], 0],
     [[[source('A', 'measured', 1)], 'a'], null],
@@ -75,7 +92,7 @@ assert.equal(examples.length, train.size + validation.size);
 assert.ok([...train].every(family => !validation.has(family)));
 const existing = ['workflow-sft-seed.jsonl', 'workflow-tool-seed.jsonl', 'pilot-sft-data.jsonl']
   .flatMap(file => rows(file));
-const heldOut = readdirSync(new URL('held-out/', root)).filter(name => name.endsWith('-prompt.md'))
+const heldOut = readdirSync(new URL('held-out/', root)).filter(name => /-prompt\.md$|-debug-turns\.json$/.test(name))
   .map(name => normalize(read('held-out/' + name)));
 const corpus = new Set();
 for (const row of examples) {
@@ -101,7 +118,11 @@ for (const example of examples) {
   const candidate = runInThisContext(`(() => {${example.answer}\nreturn ${name};})()`, { filename: example.id });
   for (const [parameters, expected] of cases) {
     const input = structuredClone(parameters);
-    assert.deepEqual(candidate(...input), expected, example.id);
+    const output = candidate(...input);
+    assert.deepEqual(output, expected, example.id);
+    if (example.id === 'measured-color-boundaries' && output.sample) {
+      assert.notStrictEqual(output.sample, input[1]);
+    }
     assert.deepEqual(input, parameters, example.id);
   }
 }

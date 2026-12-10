@@ -20,6 +20,22 @@ def normalize(text):
 
 EXAMPLES = load_examples("workflow-sft-seed.jsonl")
 CASES = {
+    "archive-time-boundaries": ("read_operator_time", [
+        ((" \t2024-03-01T00:30:00+01:00\n",), "2024-02-29T23:30:00Z"),
+        (("2025-01-01T00:30:00-02:30",), "2025-01-01T03:00:00Z"),
+        (("0001-01-01T00:00:00+00:01",), None),
+        (("2025-02-29T12:00:00Z",), None),
+        (("2025-01-01T12:00:00+01:99",), None),
+        (("2025-01-01T12:00:00.000Z",), None),
+        ((20250101,), None),
+    ]),
+    "proof-text-boundaries": ("read_preview", [
+        (("wide \r\n\tnarrow\rthird\n",), "wide \n\tnarrow\nthird\n"),
+        (("line\rfinal ",), "line\nfinal "),
+        (("first\0second",), None),
+        (("",), ""),
+        ((b"ab",), None),
+    ]),
     "run-gate": ("decide", [
         ((["lint", "test"], {"lint": "pass", "test": "pass", "optional": "fail"}, 0), "pass"),
         ((["lint", "test"], {"lint": "pass"}, 0), "incomplete"),
@@ -89,6 +105,22 @@ CASES = {
     ]),
 }
 
+SECONDARY_CASES = {
+    "archive-time-boundaries": ("accept_archive_time", [
+        (("2025-01-01T12:00:00Z",), "2025-01-01T12:00:00Z"),
+        (("2025-01-01T12:00:00+00:00",), None),
+        (("2025-01-01T12:00:00Z ",), None),
+        (("2025-01-01T24:00:00Z",), None),
+    ]),
+    "proof-text-boundaries": ("seal_print_proof", [
+        (("wide \n\tnarrow",), "wide \n\tnarrow"),
+        (("proof\r\n",), None),
+        (("proof\rnext",), None),
+        (("first\0second",), None),
+        (("",), ""),
+    ]),
+}
+
 
 class SeedVerification(unittest.TestCase):
     def test_disjoint_families_and_unique_examples(self):
@@ -105,19 +137,20 @@ class SeedVerification(unittest.TestCase):
         existing = {normalize(row["prompt"]) for row in load_examples("pilot-sft-data.jsonl")}
         self.assertFalse(existing & set(prompts))
         for row in EXAMPLES:
-            for fixture in (ROOT / "held-out").glob("*-prompt.md"):
-                self.assertNotIn(normalize(row["prompt"]), normalize(fixture.read_text(encoding="utf-8")))
+            for pattern in ("*-prompt.md", "*-debug-turns.json"):
+                for fixture in (ROOT / "held-out").glob(pattern):
+                    self.assertNotIn(normalize(row["prompt"]), normalize(fixture.read_text(encoding="utf-8")))
 
     def test_authored_answers_against_independent_cases(self):
         for row in EXAMPLES:
-            name, cases = CASES[row["id"]]
             scope = {}
             exec(compile(row["answer"], row["id"], "exec"), scope)
-            for args, expected in cases:
-                with self.subTest(example=row["id"], args=str(args)[:90]):
-                    local = deepcopy(args)
-                    self.assertEqual(scope[name](*local), expected)
-                    self.assertEqual(local, args)
+            for name, cases in (CASES[row["id"]], SECONDARY_CASES.get(row["id"], (None, []))):
+                for args, expected in cases:
+                    with self.subTest(example=row["id"], function=name, args=str(args)[:90]):
+                        local = deepcopy(args)
+                        self.assertEqual(scope[name](*local), expected)
+                        self.assertEqual(local, args)
 
 
 if __name__ == "__main__":
