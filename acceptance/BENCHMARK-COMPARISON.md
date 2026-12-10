@@ -757,3 +757,18 @@ The existing Docker cache-relief task became eligible and was run once. The task
 The live OpenCode service changed independently from 2.4.5 to 2.5.0 during the trace. The new process exposed the deferred-title plugin and still matched the AWAC limits. A later process snapshot found two AWAC and two Windows-MCP connection trees under that server, totaling about 389 MiB of private working set. OpenCode supports MCP connection pooling for compatible workspace-independent servers. Compare process count and real tool responses before pooling either integration. [OpenCode 2.5.0 release](https://github.com/anomalyco/opencode/releases/tag/v2.5.0) [MCP shared connections](https://opencode.ai/docs/mcp-servers/#shared-connections)
 
 Evidence is under D:/AI/OpenCode-FineTuning/endurance-20261210-032007, including the workload results and resource traces, attribution.jsonl, the offline coding score and cache-relief.json.
+
+## One-step adapter comparison with native MTP
+
+The original 27B and the newly exported one-step adapter ran sequentially on the same CUDA runner under one AWAC lease. Both reported 131,072 context tokens, Q4_0 target KV, F16 draft KV, a microbatch of 128 and native MTP. The server confirmed zero adapters for the base and the exact exported file at scale 1 for the candidate. The comparison used the same seed and prompts, with thinking off and prompt caching disabled for each request.
+
+| Measurement | Base | One-step adapter |
+|---|---:|---:|
+| Independent JavaScript assertions | 9/10 | 9/10 |
+| Exact tool-call and grounded reply checks | 5/5 | 5/5 |
+| Mean decode, two warmed coding prompts | 108.29 tokens/s | 93.03 tokens/s |
+| First coding prompt prefill | 30.77 s | 31.16 s |
+| First coding prompt decode | 14.98 tokens/s | 14.17 tokens/s |
+| Dedicated VRAM free at readiness | 4,654 MiB | 4,428 MiB |
+
+Both missed the same rollup assertion for malformed readings with a zero total. The adapter reduced warmed decode throughput by 14.1%, used 226 MiB more dedicated VRAM at readiness, and showed no gain on these fixtures. Retain the original production profile. The comparison used text-only short prompts with a 128K allocation. Near-limit recall and broader reasoning remain unmeasured for this adapter. Raw outputs and independent verifier results are in `D:/AI/OpenCode-FineTuning/adapter-comparison-20261210-041628`.
