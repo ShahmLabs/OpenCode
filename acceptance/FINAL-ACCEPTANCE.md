@@ -287,3 +287,16 @@ The installed residency queue passed the 300-second unload threshold in the isol
 The candidate preserves the prior context and VRAM measurement when that exact rollback is verified. It requires a fresh 90 seconds of eligible RAM and VRAM samples before another load. Tests verified the original 300-second unload threshold, a retry at 128K, the configured VRAM reserve, cancellation by manual unload, and no retry for an unverified rollback or failed manual load. All four cases passed against the candidate. The installed module failed the retry case. The patched and reversed files matched their expected bytes.
 
 The [candidate patch](awac-pressure-recovery-retry.patch) targets installed `residency_requests.py` SHA-256 `05DC1317A715EF7FB1FE02DE8C9C072A26882D497E7F57131243729E630F4F94`. Forward and reverse projections use `git -c core.autocrlf=false apply --unidiff-zero`. The original, candidate and receipts are staged in `D:/AI/OpenCode-FineTuning/awac-pressure-recovery-candidate-20261210`. Production deployment and a live pressure-cycle test remain open.
+
+## Multi-turn token accounting
+
+The ACP capture had reported the final turn's usage as the session total and read cache usage from non-ACP step records. The evaluator now sums the terminal receipts tied to actual prompt requests and records how many prompts supplied usage. An interrupted trace with four receipts across five prompts remains partial. Progress notifications and unrelated RPC responses do not contribute. A reported zero stays zero, and an unreported counter stays empty.
+
+| Archived session | Reported turns | Input tokens | Cached input tokens | Output tokens |
+| --- | ---: | ---: | ---: | ---: |
+| Clean broadcast control | 3/3 | 21,299 | 132,132 | 8,958 |
+| Broadcast requirements review | 3/3 | 20,987 | 111,436 | 13,742 |
+| Broadcast executable feedback | 3/3 | 23,387 | 154,268 | 15,633 |
+| Interrupted inventory replay | 4/5 | 22,676 | 166,021 | 14,832 |
+
+On these individual runs, the requirements review and executable feedback generated more tokens than the clean control without raising the independent score. The corrected totals are recorded with the original trace hashes in `D:/AI/OpenCode-FineTuning/acp-session-token-totals-20261210.json`. The original trace files were preserved.

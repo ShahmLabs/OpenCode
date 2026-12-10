@@ -64,6 +64,22 @@ function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string
     $LASTEXITCODE
 }
 
+function Measure-AcpTokenUsage([object[]] $Events) {
+    $promptIds = @($Events | Where-Object { $_.direction -eq 'to-agent' -and $_.message.method -eq 'session/prompt' } |
+        ForEach-Object { $_.message.id })
+    $receipts = @($Events | Where-Object {
+        $_.direction -eq 'from-agent' -and $null -ne $_.message.id -and $_.message.id -cin $promptIds -and
+        $_.message.result.stopReason -and $_.message.result.usage
+    } | Group-Object { $_.message.id } | Where-Object Count -eq 1 |
+        ForEach-Object { $_.Group[0].message.result.usage })
+    $usage = [ordered]@{ promptCount = $promptIds.Count; reportedTurns = $receipts.Count }
+    foreach ($field in 'inputTokens', 'outputTokens', 'cachedReadTokens') {
+        $values = @($receipts.$field | Where-Object { $null -ne $_ })
+        $usage[$field] = if ($values.Count) { [long]($values | Measure-Object -Sum).Sum }
+    }
+    return $usage
+}
+
 if ($ScoreAdapterComparison) {
     if ($ReplayHeldOutTrace) { throw 'Use one held-out scoring mode at a time.' }
     $comparison = (Resolve-Path -LiteralPath $ScoreAdapterComparison).ProviderPath
@@ -300,10 +316,10 @@ try {
         $calls = @($events | Where-Object type -eq 'tool_use')
         $steps = @($events | Where-Object type -eq 'step_finish')
         $acp = @($events | Where-Object direction -eq 'from-agent' | ForEach-Object { $_.message })
-        $acpPromptCount = @($events | Where-Object { $_.direction -eq 'to-agent' -and $_.message.method -eq 'session/prompt' }).Count
+        $acpUsage = if ($run.acp) { Measure-AcpTokenUsage $events }
+        $acpPromptCount = $acpUsage.promptCount
         $acpStopReasons = @($acp.result.stopReason | Where-Object { $_ })
         $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
-        $acpUsage = $acp.result.usage | Where-Object { $_ } | Select-Object -Last 1
         $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
         $heldOut = $heldOutCases[$test]
         $manifest = if ($heldOut) {
@@ -417,9 +433,11 @@ try {
             })
             acpToolUpdates = @($acpUpdates | Where-Object sessionUpdate -in @('tool_call', 'tool_call_update'))
             acpStopReasons = $acpStopReasons
+            acpUsageTurns = if ($run.acp) { $acpUsage.reportedTurns }
+            acpPromptCount = $acpPromptCount
             outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
             inputTokens = if ($run.acp) { $acpUsage.inputTokens } else { ($steps.part.tokens.input | Measure-Object -Sum).Sum }
-            cachedInputTokens = ($steps.part.tokens.cache.read | Measure-Object -Sum).Sum
+            cachedInputTokens = if ($run.acp) { $acpUsage.cachedReadTokens } else { ($steps.part.tokens.cache.read | Measure-Object -Sum).Sum }
             modelTiming = $timing
             stepCount = $steps.Count
             providerErrors = @($events | Where-Object type -eq 'error' | ForEach-Object { $_.error.message }) + @($acp.error.message | Where-Object { $_ })
