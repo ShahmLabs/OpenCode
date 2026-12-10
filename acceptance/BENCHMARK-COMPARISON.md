@@ -825,3 +825,18 @@ The controller log showed one `GET /challenge` timeout after the earlier POST 40
 The current gateway image and installed controller sources matched the reviewed patch inputs. The projected gateway module was packaged into a local image based on the exact running gateway image. The candidate retained the original command, entry point, user, working directory and image environment. Its module hash matched the forward projection. The Windows source test also verified byte-for-byte reversal after newline normalization.
 
 The isolated candidate image ran the signed loopback diagnostic test with synthetic credentials and networking disabled outside the container. Both explicit closure and expiry with an active request produced HTTP 409 and kept the existing request draining. The candidate logs distinguished the two cases and retained the credential redactions. All eight existing challenge retry checks passed on the projected controller client. Evidence and candidate hashes are in `D:/AI/OpenCode-FineTuning/awac-conflict-diagnostics-20261210-065617`. The running gateway image and controller were unchanged. OpenCode and AWAC still matched at 128K on epoch 453. The candidate is staged for a reviewed maintenance rollout. The original production 409 trigger remains unresolved.
+
+## Material-ledger coding baseline
+
+The pinned 27B repaired a new JavaScript inventory allocation module with 30-digit exact arithmetic, separate stock and order input shapes, and whole-batch rejection. The task and starter module were the only fixture inputs sent to the local gateway. The seven independent checks ran through the existing network-disabled Node verifier. The starter failed 7/7 checks. The fixture is outside the training and validation corpora.
+
+| Temperature-zero run | Task spec alone | Task spec and boundary review |
+| --- | ---: | ---: |
+| Seed 3407, task spec first | 6/7 | 6/7 |
+| Seed 3407, review first | 7/7 | 6/7 |
+| Seed 6043, task spec first | 7/7 | 6/7 |
+| Seed 6043, review first | 7/7 | 6/7 |
+
+The first task-only result incorrectly rejected otherwise valid identifiers that coincide with JavaScript object property names. Its other three results were byte-identical and passed every check. All four review results were byte-identical and accepted a 31-digit amount. They passed exact arithmetic, sparse input rejection and atomicity checks. The review instruction added 45 input tokens and did not improve this fixture. The varying task-only artifact at the same seed leaves the cause of the first-run divergence open. The two seed settings at temperature zero are a repeatability check, with no claim of independent stochastic samples.
+
+Reproduce with Invoke-ClipTimelineBenchmark.ps1 -Case material-ledger -Seed 3407 or 6043, with and without -Reverse. The four D:/AI/OpenCode-FineTuning receipt directories end in 085815, 085828, 085859 and 085915 and contain the exact request, generated code and verifier output. These are direct gateway coding checks. The previous five-turn closeout separately exercises OpenCode editing and tool selection. AWAC, Ollama and OpenCode still matched 128K at epoch 453. No adapter was loaded or trained.

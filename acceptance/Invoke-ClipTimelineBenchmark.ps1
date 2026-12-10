@@ -1,8 +1,9 @@
 [CmdletBinding()]
 param(
     [string] $OutputRoot = 'D:/AI/OpenCode-FineTuning',
-    [ValidateSet('clip-timeline', 'shortcut-registry')]
+    [ValidateSet('clip-timeline', 'shortcut-registry', 'material-ledger')]
     [string] $Case = 'clip-timeline',
+    [int] $Seed = 3407,
     [switch] $Reverse
 )
 
@@ -35,7 +36,7 @@ $outcomes = foreach ($variant in $variants) {
         model = $runner.name
         stream = $false
         think = $false
-        options = @{ temperature = 0; seed = 3407; num_ctx = $context; num_predict = 1200 }
+        options = @{ temperature = 0; seed = $Seed; num_ctx = $context; num_predict = 1200 }
         messages = @(@{ role = 'user'; content = $prompt })
     } | ConvertTo-Json -Depth 8 -Compress
     Set-Content -LiteralPath "$target/request.json" -Value $request -Encoding utf8NoBOM
