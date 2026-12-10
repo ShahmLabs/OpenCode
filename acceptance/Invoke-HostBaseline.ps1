@@ -64,8 +64,8 @@ $ErrorActionPreference = 'Stop'
 if ($EditRecoveryGuidance -and -not $Candidate) {
     throw 'Edit recovery guidance is only available to candidate sessions.'
 }
-if (($Test -eq '26' -and !$AcpPromptFile) -or ($AcpPromptFile -and $Test -notin @('02', '26', '28'))) {
-    throw 'ACP prompt files are required for test 26 and supported for tests 02 and 28.'
+if (($Test -eq '26' -and !$AcpPromptFile) -or ($AcpPromptFile -and $Test -notin @('02', '26', '28', '29'))) {
+    throw 'ACP prompt files are required for test 26 and supported for tests 02, 28 and 29.'
 }
 if ($InventoryBoundarySmoke -and ($Test -ne '28' -or !$WorkspaceVerification)) {
     throw 'Inventory boundary smoke tests require test 28 and workspace verification.'
@@ -123,13 +123,14 @@ try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'Another host baseline is running.' }
     New-Item -ItemType Directory -Path $run, $trace | Out-Null
-    if ($Test -in @('21','22','25','27','28')) {
+    if ($Test -in @('21','22','25','27','28','29')) {
         $files = switch ($Test) {
             '21' { 'rollup.mjs' }
             '22' { 'job-queue.mjs' }
             '25' { 'time-windows.mjs'; 'time-windows.test.mjs' }
             '27' { 'notification-dispatch.mjs'; 'delivery-ledger.mjs'; 'notification-demo.test.mjs' }
             '28' { 'inventory_feed.py'; 'inventory_store.py'; 'test_inventory_feed.py' }
+            '29' { 'broadcast_feed.py'; 'broadcast_schedule.py'; 'test_broadcast.py' }
         }
         if ($Test -eq '28' -and $InventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
         $workspace = (New-Item -ItemType Directory -Path "$run/workspace").FullName
@@ -389,12 +390,13 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         $_.action -ne 'subagent' -and ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*'
     })
     $deniedActions = @('external_directory', 'webfetch', 'websearch', 'generate_image', 'execute', 'shell', 'subagent')
-    if (!$AllowFixtureEdits -or $Test -eq '28') { $deniedActions += 'edit' }
+    if (!$AllowFixtureEdits -or $Test -in @('28','29')) { $deniedActions += 'edit' }
     foreach ($action in $deniedActions) {
         $profile.permissions += @{ action = $action; resource = '*'; effect = 'deny' }
     }
-    if ($AllowFixtureEdits -and $Test -eq '28') {
-        foreach ($file in 'inventory_feed.py', 'inventory_store.py') {
+    if ($AllowFixtureEdits -and $Test -in @('28','29')) {
+        $editable = if ($Test -eq '28') { 'inventory_feed.py', 'inventory_store.py' } else { 'broadcast_feed.py', 'broadcast_schedule.py' }
+        foreach ($file in $editable) {
             $profile.permissions += @{ action = 'edit'; resource = $file; effect = 'allow' }
         }
     }
@@ -432,7 +434,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $env:PATH = "$base/gates/Scripts;$base/tools;$env:PATH"
 
     $exe = "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
-    if ($AcpPromptFile -and $Test -in @('02', '28')) {
+    if ($AcpPromptFile -and $Test -in @('02', '28', '29')) {
         $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 28894 -State Listen
         $exe = (Get-Process -Id $listener.OwningProcess).Path
         if ($exe -notlike "$env:APPDATA\ai.opencode.desktop\cli\*\opencode-cli.exe" -and
@@ -440,7 +442,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
             throw 'The OpenCode listener is using an unexpected executable.'
         }
     }
-    if ($AcpPromptFile -and $Test -eq '28') {
+    if ($AcpPromptFile -and $Test -in @('28','29')) {
         $turns = @(Get-Content -LiteralPath $AcpPromptFile -Raw | ConvertFrom-Json)
         if ($WorkspaceVerification) { $turns[0] += "`nRun the offline verifier with this exact allowed command: $verifyCommand" }
         $AcpPromptFile = "$trace/acp-input.json"
@@ -527,6 +529,8 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         }
     } elseif ($Test -eq '28' -and $WorkspaceVerification) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'python-inventory-feed'
+    } elseif ($Test -eq '29' -and $WorkspaceVerification) {
+        $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'python-broadcast'
     } elseif ($TimeWindowsContract) {
         $start.Environment['OPENCODE_ACCEPTANCE_CONTRACT'] = 'time-windows'
     } elseif ($ShippingContract) {

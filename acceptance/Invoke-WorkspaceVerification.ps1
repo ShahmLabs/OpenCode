@@ -44,10 +44,10 @@ try {
         '--cap-drop','ALL','--security-opt','no-new-privileges','--pids-limit','64','--memory','512m','--cpus','1',
         '--tmpfs','/tmp:rw,nosuid,nodev,noexec,size=16m',
         '--mount',"type=bind,source=$workspace,target=/lab,readonly",'--workdir','/lab')
-    if ($contractName -eq 'python-inventory-feed' -and -not $InventoryMutationWorker) {
+    if ($contractName -in @('python-inventory-feed','python-broadcast') -and -not $InventoryMutationWorker) {
         $pythonImage = 'python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89'
-        $tests = @('test_inventory_feed')
-        if (Test-Path -LiteralPath 'test_inventory_feed_boundaries.py' -PathType Leaf) {
+        $tests = @(if ($contractName -eq 'python-broadcast') { 'test_broadcast' } else { 'test_inventory_feed' })
+        if ($contractName -eq 'python-inventory-feed' -and (Test-Path -LiteralPath 'test_inventory_feed_boundaries.py' -PathType Leaf)) {
             $tests += 'test_inventory_feed_boundaries'
         }
         docker.exe @container $pythonImage timeout -k 2 25 python -B -m unittest -v @tests 2>&1

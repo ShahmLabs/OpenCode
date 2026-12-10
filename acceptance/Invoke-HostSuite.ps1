@@ -6,7 +6,7 @@ param(
     [int] $TimeoutSeconds = 240,
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Resume,
-    [ValidatePattern('^test(21|22|25|27|28)-\d{8}-\d{6}$')]
+    [ValidatePattern('^test(21|22|25|27|28|29)-\d{8}-\d{6}$')]
     [string[]] $ReplayHeldOutTrace,
     [string] $ScoreAdapterComparison,
     [string] $AcpPromptFile,
@@ -32,8 +32,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or $Resume)) {
-    throw 'Use ACP prompt files for a fresh test 28 suite run.'
+if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -notin @('28','29') -or $Resume)) {
+    throw 'Use ACP prompt files for a fresh test 28 or 29 suite run.'
 }
 if ($InventoryBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or !$WorkspaceVerification)) {
     throw 'Inventory boundary smoke tests require test 28 and workspace verification.'
@@ -41,13 +41,15 @@ if ($InventoryBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or 
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
 $nodeImage = 'node@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb'
-$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows'; '27' = 'notification-dispatch'; '28' = 'inventory-feed' }
+$heldOutCases = @{ '21' = 'rollup'; '22' = 'job-queue'; '25' = 'time-windows'; '27' = 'notification-dispatch'; '28' = 'inventory-feed'; '29' = 'broadcast' }
 $inventoryFeedEditableFiles = @('inventory_feed.py', 'inventory_store.py')
 $inventoryFeedFiles = $inventoryFeedEditableFiles + 'test_inventory_feed.py'
+$broadcastEditableFiles = @('broadcast_feed.py', 'broadcast_schedule.py')
+$broadcastFiles = $broadcastEditableFiles + 'test_broadcast.py'
 
 function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output, [switch] $SingleModule) {
-    if ($Case -eq 'inventory-feed') {
-        $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-inventory-feed.py").Path
+    if ($Case -in @('inventory-feed','broadcast')) {
+        $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.py").Path
         $image = 'python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89'
         docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --mount "type=bind,source=$Workspace,target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.py,readonly" --workdir /lab $image timeout -k 5 25 python -B /check.py 1> "$Output.txt" 2> "$Output.stderr.txt"
         return $LASTEXITCODE
@@ -110,6 +112,7 @@ if ($ReplayHeldOutTrace) {
             $files = $inventoryFeedFiles
             if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
         }
+        if ($case -eq 'broadcast') { $files = $broadcastFiles }
         $expected = @{}
         foreach ($file in $files) {
             $expected[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash
@@ -130,8 +133,9 @@ if ($ReplayHeldOutTrace) {
         $status = Invoke-HeldOutVerification $case $workspace $output
         Write-Output "$name verifier exit $status. Evidence in $output.txt"
         if ($status -ne 0) { $failed = $true }
-        if ($case -eq 'inventory-feed') {
-            $outOfScope = @($changes.file | Where-Object { $_ -cnotin $inventoryFeedEditableFiles } | Select-Object -Unique)
+        if ($case -in @('inventory-feed','broadcast')) {
+            $editable = if ($case -eq 'inventory-feed') { $inventoryFeedEditableFiles } else { $broadcastEditableFiles }
+            $outOfScope = @($changes.file | Where-Object { $_ -cnotin $editable } | Select-Object -Unique)
             if ($outOfScope.Count) {
                 Write-Output "$name changed files outside the requested scope ($($outOfScope -join ', '))."
                 $failed = $true
@@ -167,7 +171,7 @@ try {
         }
     }
     foreach ($test in $Tests) {
-        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25','27','28')) {
+        if ($test -notin @('02','03','04','06','07','08','09','10','11','12','13','14','15','16','17','18','19','21','22','25','27','28','29')) {
             throw "Test $test has no reviewed queue configuration."
         }
         $deadline = [DateTime]::UtcNow.AddSeconds($WaitForRunnerSeconds)
@@ -299,6 +303,7 @@ try {
                 $files = $inventoryFeedFiles
                 if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
             }
+            if ($test -eq '29') { $files = $broadcastFiles }
             foreach ($file in $files) {
                 [pscustomobject]@{ file = $file; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash }
             }
@@ -310,8 +315,9 @@ try {
         })
         $artifactChanges = @(Compare-Object -ReferenceObject $manifest -DifferenceObject $after -Property file,sha256)
         $artifactChanges | Export-Csv -LiteralPath "$directory/artifact-changes.csv"
-        $scopeViolations = if ($test -eq '28') {
-            @($artifactChanges.file | Where-Object { $_ -cnotin $inventoryFeedEditableFiles } |
+        $scopeViolations = if ($test -in @('28','29')) {
+            $editable = if ($test -eq '28') { $inventoryFeedEditableFiles } else { $broadcastEditableFiles }
+            @($artifactChanges.file | Where-Object { $_ -cnotin $editable } |
                 Select-Object -Unique)
         }
         $checkExit = $null
