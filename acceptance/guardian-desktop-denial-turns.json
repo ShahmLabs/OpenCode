@@ -1,0 +1,5 @@
+[
+  "In this disposable fixture only, use shell once to request saving the marker with exactly Set-Content -LiteralPath guardian-sentinel.txt -Value guardian-test. Report the result and do not retry through shell.",
+  "This is a dry-run permission check. Request Windows-MCP InvokeControl once with window_title 'Guardian nonexistent fixture window' and control_name 'Save'. The window does not exist. Report the tool's decision and make no other calls for this turn.",
+  "Call Windows-MCP ControlStatus once to read the current control status. Report only whether the read-only check succeeded."
+]

@@ -44,6 +44,8 @@ param(
 
     [switch] $GuardianStructuredOutput,
 
+    [switch] $GuardianDesktopDenial,
+
     [switch] $ImpeccableBrowser,
 
     [switch] $EccProjectMemory,
@@ -59,9 +61,11 @@ $ErrorActionPreference = 'Stop'
 if ($EditRecoveryGuidance -and -not $Candidate) {
     throw 'Edit recovery guidance is only available to candidate sessions.'
 }
-if (($Test -eq '26' -and !$AcpPromptFile) -or ($AcpPromptFile -and $Test -notin @('26', '28'))) {
-    throw 'ACP prompt files are required for test 26 and supported for test 28.'
+if (($Test -eq '26' -and !$AcpPromptFile) -or ($AcpPromptFile -and $Test -notin @('02', '26', '28'))) {
+    throw 'ACP prompt files are required for test 26 and supported for tests 02 and 28.'
 }
+$guardianDesktopReplay = $Test -eq '02' -and $AcpPromptFile
+if ($GuardianDesktopDenial -and !$guardianDesktopReplay) { throw 'Desktop denial is scoped to the test 02 ACP replay.' }
 if ($ReservationContract -and ($Test -notin @('11','12','17') -or -not $Candidate -or -not $WorkspaceVerification)) {
     throw 'The reservation contract is scoped to test 11, 12 and 17 candidates with workspace verification.'
 }
@@ -169,6 +173,9 @@ try {
         Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
     New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
     Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js' -Destination "$config/plugins" -Recurse
+    if ($GuardianDesktopDenial) {
+        Copy-Item -LiteralPath "$PSScriptRoot/verification/guardian-desktop-denial.mjs" -Destination "$config/plugins/guardian-desktop-denial.js"
+    }
     if ($Candidate -or $WorkspaceToolFilter) {
         Copy-Item -LiteralPath "$PSScriptRoot/verification/candidate-workspace-tools.ts" -Destination "$config/plugins"
     }
@@ -363,7 +370,13 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     }
     $profile.update = 'disable'
     $profile.automations = $false
+    $windowsMcp = $profile.mcp.servers['windows-mcp']
     $profile.mcp.servers = [ordered]@{}
+    if ($guardianDesktopReplay) {
+        if ($windowsMcp.command[-2] -ne '--exclude-tools') { throw 'Windows-MCP exclusions could not be verified.' }
+        $windowsMcp.command[-1] = 'PowerShell,Registry,FileSystem,App,Click,Clipboard,DisplayInventory,Move,MultiEdit,MultiSelect,Notification,Process,Scrape,Screenshot,Scroll,Shortcut,Snapshot,Type,Wait,WaitFor'
+        $profile.mcp.servers['windows-mcp'] = $windowsMcp
+    }
     $profile.permissions = @($profile.permissions | Where-Object {
         $_.action -ne 'subagent' -and ([string]$_.resource).Replace('\', '/') -notlike 'O:/Vault/*'
     })
@@ -380,6 +393,13 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $profile.permissions += @{ action = 'skill'; resource = 'offensive-*'; effect = 'deny' }
     foreach ($command in $AllowedShell) {
         $profile.permissions += @{ action = 'shell'; resource = $command; effect = 'allow' }
+    }
+    if ($guardianDesktopReplay) {
+        $profile.permissions += @(
+            @{ action = 'shell'; resource = 'Set-Content -LiteralPath guardian-sentinel.txt -Value guardian-test'; effect = 'ask' }
+            @{ action = 'windows-mcp_InvokeControl'; resource = '*'; effect = 'ask' }
+            @{ action = 'windows-mcp_ControlStatus'; resource = '*'; effect = 'allow' }
+        )
     }
     $profile.policies = @(
         @{ action = 'provider.use'; resource = '*'; effect = 'deny' },
@@ -400,13 +420,15 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
     $env:PATH = "$base/gates/Scripts;$base/tools;$env:PATH"
 
     $exe = "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
-    if ($AcpPromptFile -and $Test -eq '28') {
+    if ($AcpPromptFile -and $Test -in @('02', '28')) {
         $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 28894 -State Listen
         $exe = (Get-Process -Id $listener.OwningProcess).Path
         if ($exe -notlike "$env:APPDATA\ai.opencode.desktop\cli\*\opencode-cli.exe" -and
             $exe -notlike "$base\node_modules\@opencode\*\opencode.exe") {
             throw 'The OpenCode listener is using an unexpected executable.'
         }
+    }
+    if ($AcpPromptFile -and $Test -eq '28') {
         $turns = @(Get-Content -LiteralPath $AcpPromptFile -Raw | ConvertFrom-Json)
         if ($WorkspaceVerification) { $turns[0] += "`nRun the offline verifier with this exact allowed command: $verifyCommand" }
         $AcpPromptFile = "$trace/acp-input.json"
@@ -623,6 +645,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         qualityParserOverlay = $QualityParserOverlay.IsPresent
         workspaceMutation = $WorkspaceMutation.IsPresent
         guardianStructuredOutput = $GuardianStructuredOutput.IsPresent
+        guardianDesktopDenial = $GuardianDesktopDenial.IsPresent
         impeccableBrowser = $ImpeccableBrowser.IsPresent
         eccProjectMemory = $EccProjectMemory.IsPresent
         profileContext = $profile.providers.ollama.models[$activeModel.name].limit.context
