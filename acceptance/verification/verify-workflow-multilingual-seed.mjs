@@ -13,6 +13,32 @@ const event = (emitter, kind) => ({ emitter, kind });
 const monitor = (monitorId, origin, ready) => ({ MonitorId: monitorId, Origin: origin, Ready: ready });
 
 const checks = {
+  'pigment-intake': ['preparePigments', [
+    [[[ { shade:' OCH ', grams:2 }, { shade:'UMR', grams:3 } ]],
+      [{ shade:'OCH', grams:2 }, { shade:'UMR', grams:3 }]],
+    [[[]], []],
+    [[{ shade:'OCH', grams:1 }], null],
+    [[[null]], null],
+    [[[ { shade:'OCH', grams:2 }, { grams:1 } ]], null],
+    [[[ { shade:'OCH', grams:2 }, { shade:'UMR', grams:'3' } ]], null],
+    [[[ { shade:true, grams:1 } ]], null],
+    [[[ ['OCH', 1] ]], null],
+    [[[ { shade:'ÜMR', grams:1 } ]], null],
+    [[[ { shade:'UMR', grams:2 ** 53 } ]], null],
+  ]],
+  'station-ticket-classification': ['Get-StationTicket', [
+    [[{ Ticket:'LK-084', Lane:'north' }], 'accepted'],
+    [[{ Ticket:'LK-084', Lane:'east' }], 'unsupported_lane'],
+    [[{ Ticket:'LK-084', Lane:'North' }], 'unsupported_lane'],
+    [[{ Ticket:'LK-084', Lane:4 }], 'invalid'],
+    [[{ Ticket:'LK-084' }], 'invalid'],
+    [[{ Ticket:'LK-０84', Lane:'north' }], 'invalid'],
+    [[{ Ticket:'lk-084', Lane:'north' }], 'invalid'],
+    [[{ Ticket:'LK-084\n', Lane:'north' }], 'invalid'],
+    [[{ Ticket:['LK-084'], Lane:'north' }], 'invalid'],
+    [['LK-084'], 'invalid'],
+    [[null], 'invalid'],
+  ]],
   'edition-number-boundaries': ['editionBoundaries', [
     [[ ' 0007 ', 7 ], { input:7, archive:7 }],
     [[ '007', '7' ], { input:7, archive:null }],
@@ -92,7 +118,7 @@ assert.equal(examples.length, train.size + validation.size);
 assert.ok([...train].every(family => !validation.has(family)));
 const existing = ['workflow-sft-seed.jsonl', 'workflow-tool-seed.jsonl', 'pilot-sft-data.jsonl']
   .flatMap(file => rows(file));
-const heldOut = readdirSync(new URL('held-out/', root)).filter(name => /-prompt\.md$|-debug-turns\.json$/.test(name))
+const heldOut = readdirSync(new URL('held-out/', root)).filter(name => /-prompt\.md$|-turns\.json$/.test(name))
   .map(name => normalize(read('held-out/' + name)));
 const corpus = new Set();
 for (const row of examples) {
@@ -122,6 +148,10 @@ for (const example of examples) {
     assert.deepEqual(output, expected, example.id);
     if (example.id === 'measured-color-boundaries' && output.sample) {
       assert.notStrictEqual(output.sample, input[1]);
+    }
+    if (example.id === 'pigment-intake' && output !== null) {
+      assert.notStrictEqual(output, input[0]);
+      output.forEach((row, index) => assert.notStrictEqual(row, input[0][index]));
     }
     assert.deepEqual(input, parameters, example.id);
   }
