@@ -1,4 +1,4 @@
-"""Project or install the reviewed diagnostics release in already-drained AWAC Maintenance."""
+"""Project or install the reviewed AWAC release in already-drained Maintenance."""
 
 import argparse
 import ctypes
@@ -22,6 +22,9 @@ PINS = {
     "Start-AWACController.ps1": ("4291B30AE6BB47A50FEE44B4EC1EC3FEE6B1F449E78FFA1D37470906A84BE334",
                                 "58EFDB47C40CB8CB4089BB64958B945A8EC7EBFD90B6BC2E89E40890550F8E83"),
 }
+PRESSURE_RETRY_PATH = "native-residency/code/residency_requests.py"
+PRESSURE_RETRY_PINS = ("05DC1317A715EF7FB1FE02DE8C9C072A26882D497E7F57131243729E630F4F94",
+                       "0D6C8C4CB2FE01CFAD7758EFA10F93F846A6D79F6AFDA5D8DD395CA9F0E83334")
 READY = {"mode": "maintenance", "target": None, "ready": True, "fault": False}
 
 
@@ -88,6 +91,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
     parser.add_argument("package", type=Path)
+    parser.add_argument("--with-pressure-retry", action="store_true",
+                        help="Include the pinned residency retry candidate in the cutover or rollback")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--apply", action="store_true")
     action.add_argument("--rollback", action="store_true")
@@ -97,8 +102,12 @@ def main():
 
     package = args.package.resolve(strict=True)
     current, target = (1, 0) if args.rollback else (0, 1)
+    pins = PINS.copy()
+    pressure_path = awac.ROOT / "state" / PRESSURE_RETRY_PATH
+    if args.with_pressure_retry or (args.rollback and digest(pressure_path.read_bytes()) == PRESSURE_RETRY_PINS[1]):
+        pins[PRESSURE_RETRY_PATH] = PRESSURE_RETRY_PINS
     before, after = {}, {}
-    for relative, hashes in PINS.items():
+    for relative, hashes in pins.items():
         path = awac.ROOT / (f"state/{relative}" if relative.startswith("native-residency/") else relative)
         backup = awac.STATE / "rollback" / (path.name + ".before-conflict-diagnostics")
         staged = backup if args.rollback else package / path.name
@@ -121,7 +130,7 @@ def main():
         gates = {"photoprism": True, "hevc": False,
                  "whisper": (awac.ROOT / "state/gaming-whispersubs-pause.json").is_file()}
         switch_release(awac, before, after, old_manifest, new_manifest, gates, rollback=args.rollback)
-        print("Diagnostics release verified in ready Maintenance.", flush=True)
+        print("AWAC release verified in ready Maintenance.", flush=True)
 
 
 if __name__ == "__main__":

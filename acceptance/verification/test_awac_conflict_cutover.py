@@ -74,6 +74,41 @@ class DiagnosticsCutover(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), b"original")
         self.awac.installed.task_set.assert_called_once_with("watchdog", True)
 
+    def test_partial_write_restores_both_modules_before_reopening(self):
+        pressure = self.root / "residency_requests.py"
+        pressure.write_bytes(b"pressure original")
+        before = {self.file: b"original", pressure: b"pressure original"}
+        after = {self.file: b"candidate", pressure: b"pressure candidate"}
+
+        def fail_pressure_write(path, content):
+            if path == pressure and content == after[path]:
+                self.assertEqual(self.file.read_bytes(), after[self.file])
+                raise OSError("residency write failed")
+            path.write_bytes(content)
+
+        self.awac.installed.atomic = fail_pressure_write
+        with self.assertRaisesRegex(OSError, "residency write failed"):
+            self.switch(self.awac, before, after, "old", "new", {})
+        self.assertEqual({path: path.read_bytes() for path in before}, before)
+        for path, content in before.items():
+            backup = self.root / "rollback" / (path.name + ".before-conflict-diagnostics")
+            self.assertEqual(backup.read_bytes(), content)
+        self.assertEqual(self.calls, [("old", b"original")])
+        self.awac.installed.task_set.assert_called_once_with("watchdog", True)
+
+    def test_combined_rollback_preserves_the_released_modules(self):
+        pressure = self.root / "residency_requests.py"
+        released = {self.file: b"candidate", pressure: b"pressure candidate"}
+        original = {self.file: b"original", pressure: b"pressure original"}
+        for path, content in released.items():
+            path.write_bytes(content)
+        self.switch(self.awac, released, original, "new", "old", {}, rollback=True)
+        self.assertEqual({path: path.read_bytes() for path in original}, original)
+        for path, content in released.items():
+            backup = self.root / "rollback" / (path.name + ".before-conflict-diagnostics-rollback")
+            self.assertEqual(backup.read_bytes(), content)
+        self.assertEqual(self.calls, [("old", b"original")])
+
 
 if __name__ == "__main__":
     unittest.main()
