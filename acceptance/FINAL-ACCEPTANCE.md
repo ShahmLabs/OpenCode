@@ -312,3 +312,11 @@ Replay with `Invoke-HostSuite.ps1 -EvidenceRoot D:/AI/OpenCode-Acceptance/2026-1
 The archive now holds 29 independently scored workspaces across all six supported benchmark families. All 121 saved source and fixture files matched their archive receipts. Replaying every workspace from D: reproduced all 29 captured outcomes, including 16 passes and 13 failures. The pass counts by family were rollup 2/5, job queue 4/4, time windows 1/2, notification dispatch 6/6, inventory 3/8, and broadcast 0/4. These are previously captured model artifacts scored offline. They do not represent new inference runs or a claim about additional model improvements.
 
 The per-trace receipt is `D:/AI/OpenCode-FineTuning/held-out-d-drive-replay-20261210.json`. The saved workspaces are under `D:/AI/OpenCode-Acceptance/2026-12-08/WORKSPACES`.
+
+## AWAC MCP wait after an acknowledged load rollback
+
+An acknowledged load can roll back before the first poll observes `loading`. The MCP client previously reported a timeout in that case because it had not marked the load as observed. It now carries the acknowledgment into the wait. A read-only wait on an idle runner still waits for a status change, and a pressure hold can still recover within the requested timeout.
+
+Three isolated cases verified immediate failure after fast rollback, normal idle timeout, and successful recovery after a pressure hold. A separate live stdio probe exposed exactly the four read-only AWAC tools and reached the existing 128K target on epoch 453. No live load or unload was used for verification.
+
+The verified server is installed at `D:/AI/AWAC-MCP/server.py` for new MCP processes. Its backup and probe receipts are in `D:/AI/OpenCode-FineTuning/awac-mcp-wait-rollback-20261210`. Restore `original/server.py` from that directory and reconnect the client to roll back. The source patch is `awac-mcp-wait-fast-rollback.patch`, applied with `git -c core.autocrlf=false apply --unidiff-zero` in the MCP directory after checking the source hash. Existing processes must reconnect to pick up the installed code.
