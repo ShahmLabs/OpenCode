@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [string] $OutputRoot = 'D:/AI/OpenCode-FineTuning',
+    [ValidateSet('clip-timeline', 'shortcut-registry')]
+    [string] $Case = 'clip-timeline',
     [switch] $Reverse
 )
 
@@ -13,15 +15,20 @@ $runner = (Invoke-RestMethod "$gateway/api/ps" -NoProxy -TimeoutSec 5).models |
     Where-Object { $_.digest -ceq $digest -and $_.context_length -eq $context -and $_.device -ceq 'CUDA0' }
 if (!$runner -or !$runner.residency_epoch) { throw 'The pinned 128K CUDA model must already be resident.' }
 
-$fixture = Get-Content -LiteralPath "$PSScriptRoot/held-out/clip-timeline.mjs" -Raw
-$task = Get-Content -LiteralPath "$PSScriptRoot/held-out/clip-timeline-prompt.md" -Raw
-$check = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-clip-timeline.test.mjs").Path
-$report = (New-Item -ItemType Directory -Path (Join-Path $OutputRoot ('clip-contract-' + (Get-Date -Format 'yyyyMMdd-HHmmss')))).FullName
+$fixture = Get-Content -LiteralPath "$PSScriptRoot/held-out/$Case.mjs" -Raw
+$task = Get-Content -LiteralPath "$PSScriptRoot/held-out/$Case-prompt.md" -Raw
+$check = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.test.mjs").Path
+$prefix = if ($Case -eq 'clip-timeline') { 'clip-contract' } else { $Case }
+$report = (New-Item -ItemType Directory -Path (Join-Path $OutputRoot ($prefix + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')))).FullName
 $variants = if ($Reverse) { 'boundary-review', 'control' } else { 'control', 'boundary-review' }
 $outcomes = foreach ($variant in $variants) {
     $target = (New-Item -ItemType Directory -Path "$report/$variant").FullName
     $guidance = if ($variant -eq 'boundary-review') {
-        'Before reusing validation logic, list the assumptions of each public interface. Share only the checks whose preconditions agree. Check the finished code against each interface independently.'
+        if ($Case -eq 'clip-timeline') {
+            'Before reusing validation logic, list the assumptions of each public interface. Share only the checks whose preconditions agree. Check the finished code against each interface independently.'
+        } else {
+            'Before finalizing, mentally check one input that both interfaces accept, one that only the import interface may repair, and one that both must reject. Trace each through the finished code and check failure behavior separately from successful output.'
+        }
     }
     $prompt = "$task`n$guidance`nCurrent module:`n``````javascript`n$fixture`n``````"
     $request = @{
@@ -43,9 +50,9 @@ $outcomes = foreach ($variant in $variants) {
     $failed = 7
     $exit = $null
     if ($code.Success) {
-        $file = "$target/clip-timeline.mjs"
+        $file = "$target/$Case.mjs"
         Set-Content -LiteralPath $file -Value $code.Groups[1].Value -Encoding utf8NoBOM
-        docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --mount "type=bind,source=$file,target=/lab/clip-timeline.mjs,readonly" --mount "type=bind,source=$check,target=/check.mjs,readonly" $image timeout -k 5 25 node --test --test-reporter=tap /check.mjs 1> "$target/verifier.tap" 2> "$target/verifier.stderr.txt"
+        docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --mount "type=bind,source=$file,target=/lab/$Case.mjs,readonly" --mount "type=bind,source=$check,target=/check.mjs,readonly" $image timeout -k 5 25 node --test --test-reporter=tap /check.mjs 1> "$target/verifier.tap" 2> "$target/verifier.stderr.txt"
         $exit = $LASTEXITCODE
         if ($exit -notin 0, 1) { throw "The verifier process failed for $variant with exit $exit." }
         $tap = Get-Content -LiteralPath "$target/verifier.tap" -Raw
