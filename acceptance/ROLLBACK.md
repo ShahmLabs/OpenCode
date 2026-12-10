@@ -166,4 +166,10 @@ The [cutover helper](deploy-awac-conflict-diagnostics.py) now accepts `--with-pr
 
 The isolation suite passed six cutover tests, including a failed second module write and an explicit rollback preserving both released modules. The staged residency source separately passed all four pressure tests. The live gateway image and residency module still have their prior hashes, and the 27B has not been stopped for this package.
 
-Both preview receipts and the package are in `D:/AI/OpenCode-FineTuning/awac-combined-maintenance-candidate-20261210`. For an authorized combined Maintenance rollback, use the same package and add `--rollback --with-pressure-retry`. The helper also recognizes the exact installed pressure candidate during a rollback with the flag omitted. Production cutover and live recovery verification remain pending.
+Both preview receipts and the package are in `D:/AI/OpenCode-FineTuning/awac-combined-maintenance-candidate-20261210`. For an authorized combined Maintenance rollback, use the same package and add `--rollback --with-pressure-retry`. Production cutover and live recovery verification remain pending.
+
+### Combined launcher startup gate
+
+The first combined preview confirmed package file hashes but missed that the launcher independently pinned the old residency module. That package would have been rejected by the launcher during startup. The corrected combined launcher updates that one native pin and has SHA-256 `81582D5ECA30738297572F364CC94BC4E3BF32B6A9EAD8A8AF8EC36565BFAF66`. Its reverse projection reproduces the diagnostics-only launcher byte for byte.
+
+The helper now compiles the embedded bootstrap and checks every native module pin against the projected sources before cutover. Both read-only previews passed all 19 native pin checks for their source and target releases. The regression test rejects the obsolete launcher when paired with the new residency module. All seven cutover tests passed. Automatic rollback selection recognizes the combined launcher hash. The corrected package remains staged for the authorized Maintenance window.

@@ -1,10 +1,12 @@
 """Project or install the reviewed AWAC release in already-drained Maintenance."""
 
 import argparse
+import ast
 import ctypes
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 
 
@@ -25,11 +27,37 @@ PINS = {
 PRESSURE_RETRY_PATH = "native-residency/code/residency_requests.py"
 PRESSURE_RETRY_PINS = ("05DC1317A715EF7FB1FE02DE8C9C072A26882D497E7F57131243729E630F4F94",
                        "0D6C8C4CB2FE01CFAD7758EFA10F93F846A6D79F6AFDA5D8DD395CA9F0E83334")
+COMBINED_LAUNCHER = "81582D5ECA30738297572F364CC94BC4E3BF32B6A9EAD8A8AF8EC36565BFAF66"
 READY = {"mode": "maintenance", "target": None, "ready": True, "fault": False}
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest().upper()
+
+
+def verify_native_launcher_pins(root, projected):
+    launcher = root / "Start-AWACController.ps1"
+    embedded = re.search(r"(?ms)^\$code = @'\r?\n(.*?)^'@\r?$", projected[launcher].decode("utf-8-sig"))
+    if not embedded:
+        raise RuntimeError("The launcher is missing its embedded controller bootstrap.")
+    tree = ast.parse(embedded[1], filename=launcher.name)
+    compile(tree, launcher.name, "exec")
+    assignments = [node.value for node in ast.walk(tree) if isinstance(node, ast.Assign)
+                   and any(isinstance(target, ast.Name) and target.id == "native_pins" for target in node.targets)]
+    if len(assignments) != 1:
+        raise RuntimeError("Expected one native module pin map in the launcher.")
+    pins = ast.literal_eval(assignments[0])
+    if not isinstance(pins, dict) or "residency_requests" not in pins:
+        raise RuntimeError("The launcher's native module pins are incomplete.")
+    code = root / "state" / "native-residency" / "code"
+    for name, expected in pins.items():
+        if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9_]+", name):
+            raise RuntimeError("Unexpected native module name in launcher pins.")
+        path = code / (name + ".py")
+        raw = projected[path] if path in projected else path.read_bytes()
+        if digest(raw) != expected:
+            raise RuntimeError(f"Launcher native module pin mismatch for {path.name}.")
+    return len(pins)
 
 
 def switch_release(awac, before, after, old_manifest, new_manifest, gates, *, rollback=False):
@@ -103,9 +131,10 @@ def main():
     package = args.package.resolve(strict=True)
     current, target = (1, 0) if args.rollback else (0, 1)
     pins = PINS.copy()
-    pressure_path = awac.ROOT / "state" / PRESSURE_RETRY_PATH
-    if args.with_pressure_retry or (args.rollback and digest(pressure_path.read_bytes()) == PRESSURE_RETRY_PINS[1]):
+    launcher = awac.ROOT / "Start-AWACController.ps1"
+    if args.with_pressure_retry or (args.rollback and digest(launcher.read_bytes()) == COMBINED_LAUNCHER):
         pins[PRESSURE_RETRY_PATH] = PRESSURE_RETRY_PINS
+        pins[launcher.name] = (PINS[launcher.name][0], COMBINED_LAUNCHER)
     before, after = {}, {}
     for relative, hashes in pins.items():
         path = awac.ROOT / (f"state/{relative}" if relative.startswith("native-residency/") else relative)
@@ -118,12 +147,15 @@ def main():
             compile(after[path], path.name, "exec")
 
     old_manifest, new_manifest = (AFTER, BEFORE) if args.rollback else (BEFORE, AFTER)
+    source_pins = verify_native_launcher_pins(awac.ROOT, before)
+    target_pins = verify_native_launcher_pins(awac.ROOT, after)
     awac.verify(old_manifest, native=True, immutable=True)
     image = json.loads(after[awac.IMAGE_MANIFEST])["relay_image"]
     if awac.installed.docker("image", "inspect", image, "--format", "{{.Id}}") != image:
         raise RuntimeError("The reviewed gateway image is missing.")
     print(json.dumps({"source_manifest": old_manifest, "target_manifest": new_manifest,
-                      "target_image": image, "files": {path.name: digest(data) for path, data in after.items()}}), flush=True)
+                      "target_image": image, "native_pins": {"source": source_pins, "target": target_pins},
+                      "files": {path.name: digest(data) for path, data in after.items()}}), flush=True)
     if args.apply or args.rollback:
         if not ctypes.windll.shell32.IsUserAnAdmin():
             raise RuntimeError("Use an elevated PowerShell session for the cutover.")

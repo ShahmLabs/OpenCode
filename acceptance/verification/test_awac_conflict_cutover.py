@@ -11,8 +11,9 @@ from unittest.mock import Mock
 
 class DiagnosticsCutover(unittest.TestCase):
     def setUp(self):
-        self.switch = runpy.run_path(str(Path(__file__).resolve().parents[1] /
-                                         "deploy-awac-conflict-diagnostics.py"))["switch_release"]
+        self.release = runpy.run_path(str(Path(__file__).resolve().parents[1] /
+                                          "deploy-awac-conflict-diagnostics.py"))
+        self.switch = self.release["switch_release"]
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         root = self.root = Path(scratch.name)
@@ -108,6 +109,20 @@ class DiagnosticsCutover(unittest.TestCase):
             backup = self.root / "rollback" / (path.name + ".before-conflict-diagnostics-rollback")
             self.assertEqual(backup.read_bytes(), content)
         self.assertEqual(self.calls, [("old", b"original")])
+
+    def test_launcher_refuses_a_projected_module_with_the_old_pin(self):
+        launcher = self.root / "Start-AWACController.ps1"
+        module = self.root / "state/native-residency/code/residency_requests.py"
+        digest = self.release["digest"]
+        validate = self.release["verify_native_launcher_pins"]
+
+        def bootstrap(source):
+            return f"$code = @'\nnative_pins = {{'residency_requests': '{digest(source)}'}}\n'@\n".encode()
+
+        candidate = b"pressure candidate"
+        with self.assertRaisesRegex(RuntimeError, "pin mismatch for residency_requests.py"):
+            validate(self.root, {launcher: bootstrap(b"pressure original"), module: candidate})
+        self.assertEqual(validate(self.root, {launcher: bootstrap(candidate), module: candidate}), 1)
 
 
 if __name__ == "__main__":
