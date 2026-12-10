@@ -279,3 +279,11 @@ The six public tests failed against the starter. After the initial patch, one pu
 All three turns finished in 285.42 seconds, compared with 141.58 seconds for the clean control. The times are individual observations across stochastic runs. Only the two intended modules changed, no provider errors were recorded, and 128K residency remained at epoch 453. Existing inventory replay still passed 7/7. The broader public tests helped the agent correct specific defects but did not improve the independent score. No production prompts, tools or weights changed.
 
 Reproduce by adding `-BroadcastBoundarySmoke` to the broadcast suite command above. The original three-test route remains the default, and the private replay validates that the extra test file stayed byte-identical. Evidence and the final workspace are archived on D: under the trace name `test29-20261210-043747`.
+
+## AWAC retry after a verified pressure rollback
+
+The installed residency queue passed the 300-second unload threshold in the isolated clock test. A subsequent automatic 128K load was forced to fail after verified restoration of RTX 4B. The existing queue cleared its pressure hold before the failed load and left 27B unloaded without scheduling another attempt. This reproduced a recovery failure mode. The test did not establish that this path caused a previously observed live incident.
+
+The candidate preserves the prior context and VRAM measurement when that exact rollback is verified. It requires a fresh 90 seconds of eligible RAM and VRAM samples before another load. Tests verified the original 300-second unload threshold, a retry at 128K, the configured VRAM reserve, cancellation by manual unload, and no retry for an unverified rollback or failed manual load. All four cases passed against the candidate. The installed module failed the retry case. The patched and reversed files matched their expected bytes.
+
+The [candidate patch](awac-pressure-recovery-retry.patch) targets installed `residency_requests.py` SHA-256 `05DC1317A715EF7FB1FE02DE8C9C072A26882D497E7F57131243729E630F4F94`. Forward and reverse projections use `git -c core.autocrlf=false apply --unidiff-zero`. The original, candidate and receipts are staged in `D:/AI/OpenCode-FineTuning/awac-pressure-recovery-candidate-20261210`. Production deployment and a live pressure-cycle test remain open.
