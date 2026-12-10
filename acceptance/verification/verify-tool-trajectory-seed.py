@@ -271,6 +271,8 @@ def verify_loss_masks(checkpoint, sequence_limit):
                     spans.append((marker.end() + len(scaffold), end + len(tokenizer.eos_token)))
             encoded = tokenizer(rendered, add_special_tokens=False, return_offsets_mapping=True)
             ids = encoded.input_ids
+            if tokenizer.decode(ids, skip_special_tokens=False, clean_up_tokenization_spaces=False) != rendered:
+                raise ValueError(f"Rendered text changed during tokenization for {identifier}.")
             labels = [-100] * len(ids)
             for start, end in spans:
                 positions = [idx for idx, (lo, hi) in enumerate(encoded.offset_mapping) if lo < end and hi > start]
