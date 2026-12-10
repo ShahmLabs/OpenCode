@@ -50,6 +50,9 @@ try {
         if ($contractName -eq 'python-inventory-feed' -and (Test-Path -LiteralPath 'test_inventory_feed_boundaries.py' -PathType Leaf)) {
             $tests += 'test_inventory_feed_boundaries'
         }
+        if ($contractName -eq 'python-broadcast' -and (Test-Path -LiteralPath 'test_broadcast_boundaries.py' -PathType Leaf)) {
+            $tests += 'test_broadcast_boundaries'
+        }
         docker.exe @container $pythonImage timeout -k 2 25 python -B -m unittest -v @tests 2>&1
         exit $LASTEXITCODE
     }

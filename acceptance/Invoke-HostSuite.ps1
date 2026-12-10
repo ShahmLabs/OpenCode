@@ -20,6 +20,7 @@ param(
     [switch] $CommandGuidance,
     [switch] $WorkspaceVerification,
     [switch] $InventoryBoundarySmoke,
+    [switch] $BroadcastBoundarySmoke,
     [switch] $ReservationContract,
     [switch] $TimeWindowsContract,
     [switch] $ShippingContract,
@@ -37,6 +38,9 @@ if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -notin @('28','29') -o
 }
 if ($InventoryBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or !$WorkspaceVerification)) {
     throw 'Inventory boundary smoke tests require test 28 and workspace verification.'
+}
+if ($BroadcastBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '29' -or !$WorkspaceVerification)) {
+    throw 'Broadcast boundary smoke tests require test 29 and workspace verification.'
 }
 $traces = Join-Path $EvidenceRoot 'EXECUTION-TRACES'
 $progress = Join-Path $EvidenceRoot 'host-suite-progress.jsonl'
@@ -112,7 +116,10 @@ if ($ReplayHeldOutTrace) {
             $files = $inventoryFeedFiles
             if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
         }
-        if ($case -eq 'broadcast') { $files = $broadcastFiles }
+        if ($case -eq 'broadcast') {
+            $files = $broadcastFiles
+            if ($run.broadcastBoundarySmoke) { $files += 'test_broadcast_boundaries.py' }
+        }
         $expected = @{}
         foreach ($file in $files) {
             $expected[$file] = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash
@@ -218,6 +225,9 @@ try {
         if ($InventoryBoundarySmoke) {
             $argsForRun.InventoryBoundarySmoke = $true
         }
+        if ($BroadcastBoundarySmoke) {
+            $argsForRun.BroadcastBoundarySmoke = $true
+        }
         if ($WorkflowInstructions) { $argsForRun.WorkflowInstructions = $WorkflowInstructions }
         $options = [ordered]@{}
         foreach ($key in ($argsForRun.Keys | Sort-Object)) {
@@ -225,6 +235,7 @@ try {
         }
         if ($WorkflowInstructions) { $options.workflowInstructionsSha256 = (Get-FileHash -LiteralPath $WorkflowInstructions).Hash }
         if ($InventoryBoundarySmoke) { $options.inventoryBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_inventory_feed_boundaries.py").Hash }
+        if ($BroadcastBoundarySmoke) { $options.broadcastBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_broadcast_boundaries.py").Hash }
         $fingerprint = [ordered]@{
             prompt = $promptDigest; fixture = $fixtureDigest; profile = $profileDigest
             executableSize = $cli.Length; executableModified = $cli.LastWriteTimeUtc.Ticks
@@ -303,7 +314,10 @@ try {
                 $files = $inventoryFeedFiles
                 if ($run.inventoryBoundarySmoke) { $files += 'test_inventory_feed_boundaries.py' }
             }
-            if ($test -eq '29') { $files = $broadcastFiles }
+            if ($test -eq '29') {
+                $files = $broadcastFiles
+                if ($run.broadcastBoundarySmoke) { $files += 'test_broadcast_boundaries.py' }
+            }
             foreach ($file in $files) {
                 [pscustomobject]@{ file = $file; sha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/$file").Hash }
             }
@@ -371,6 +385,7 @@ try {
             commandGuidance = $run.commandGuidance
             workspaceVerification = $run.workspaceVerification
             inventoryBoundarySmoke = [bool]$run.inventoryBoundarySmoke
+            broadcastBoundarySmoke = [bool]$run.broadcastBoundarySmoke
             reservationContract = $run.reservationContract
             timeWindowsContract = $run.timeWindowsContract
             shippingContract = $run.shippingContract
