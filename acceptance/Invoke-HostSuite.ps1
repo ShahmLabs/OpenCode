@@ -72,14 +72,34 @@ function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string
 }
 
 function Measure-AcpTokenUsage([object[]] $Events) {
-    $promptIds = @($Events | Where-Object { $_.direction -eq 'to-agent' -and $_.message.method -eq 'session/prompt' } |
-        ForEach-Object { $_.message.id })
-    $receipts = @($Events | Where-Object {
-        $_.direction -eq 'from-agent' -and $null -ne $_.message.id -and $_.message.id -cin $promptIds -and
-        $_.message.result.stopReason -and $_.message.result.usage
-    } | Group-Object { $_.message.id } | Where-Object Count -eq 1 |
-        ForEach-Object { $_.Group[0].message.result.usage })
-    $usage = [ordered]@{ promptCount = $promptIds.Count; reportedTurns = $receipts.Count }
+    $prompts = @($Events | Where-Object { $_.direction -eq 'to-agent' -and $_.message.method -eq 'session/prompt' })
+    $responses = ($Events | Where-Object {
+        $_.direction -eq 'from-agent' -and $null -ne $_.message.id -and -not $_.message.method
+    } | Group-Object { $_.message.id } -AsHashTable -AsString) ?? @{}
+    $turns = @(
+        foreach ($prompt in $prompts) {
+            $id = $prompt.message.id
+            $matching = $responses[[string]$id]
+            $reply = if ($matching.Count -eq 1) { $matching[0] }
+            [pscustomobject]@{
+                requestId = $id
+                responseCount = [int]$matching.Count
+                stopReason = $reply.message.result.stopReason
+                rpcErrorCode = $reply.message.error.code
+                elapsedMs = if ($reply.utc -and $prompt.utc) {
+                    [long](([datetime]$reply.utc - [datetime]$prompt.utc).TotalMilliseconds)
+                }
+                usage = $reply.message.result.usage
+            }
+        }
+    )
+    $receipts = @($turns | Where-Object { $_.stopReason -and $_.usage } | ForEach-Object { $_.usage })
+    $usage = [ordered]@{
+        promptCount = $prompts.Count
+        reportedTurns = $receipts.Count
+        turns = $turns
+        clientCancelCount = @($Events | Where-Object { $_.direction -eq 'to-agent' -and $_.message.method -eq 'session/cancel' }).Count
+    }
     foreach ($field in 'inputTokens', 'outputTokens', 'cachedReadTokens') {
         $values = @($receipts.$field | Where-Object { $null -ne $_ })
         $usage[$field] = if ($values.Count) { [long]($values | Measure-Object -Sum).Sum }
@@ -361,7 +381,7 @@ try {
         $acp = @($events | Where-Object direction -eq 'from-agent' | ForEach-Object { $_.message })
         $acpUsage = if ($run.acp) { Measure-AcpTokenUsage $events }
         $acpPromptCount = $acpUsage.promptCount
-        $acpStopReasons = @($acp.result.stopReason | Where-Object { $_ })
+        $acpStopReasons = @($acpUsage.turns.stopReason | Where-Object { $_ })
         $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
         $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
         $heldOut = $heldOutCases[$test]
@@ -406,11 +426,20 @@ try {
             $checkExit = Invoke-HeldOutVerification $heldOut $run.workspace "$directory/evaluator-node-tests"
         }
         $timing = @()
+        $modelStepFailures = @()
         if ($run.sanitizedSessionExport.status -eq 'saved') {
             $export = Get-Content -Raw -LiteralPath "$directory/session-sanitized.json" | ConvertFrom-Json -Depth 60
             $promptStart = $null
             $compactionStart = $null
             foreach ($message in $export.messages) {
+                if ($message.type -eq 'assistant' -and $message.error.type) {
+                    $modelStepFailures += [ordered]@{
+                        message = $message.id
+                        type = $message.error.type
+                        created = $message.time.created
+                        completed = $message.time.completed
+                    }
+                }
                 if ($message.type -eq 'user') {
                     $promptStart = $message.time.created
                     $compactionStart = $null
@@ -476,12 +505,15 @@ try {
             })
             acpToolUpdates = @($acpUpdates | Where-Object sessionUpdate -in @('tool_call', 'tool_call_update'))
             acpStopReasons = $acpStopReasons
+            acpTurnResults = $acpUsage.turns
+            acpClientCancelCount = $acpUsage.clientCancelCount
             acpUsageTurns = if ($run.acp) { $acpUsage.reportedTurns }
             acpPromptCount = $acpPromptCount
             outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
             inputTokens = if ($run.acp) { $acpUsage.inputTokens } else { ($steps.part.tokens.input | Measure-Object -Sum).Sum }
             cachedInputTokens = if ($run.acp) { $acpUsage.cachedReadTokens } else { ($steps.part.tokens.cache.read | Measure-Object -Sum).Sum }
             modelTiming = $timing
+            modelStepFailures = $modelStepFailures
             stepCount = $steps.Count
             providerErrors = @($events | Where-Object type -eq 'error' | ForEach-Object { $_.error.message }) + @($acp.error.message | Where-Object { $_ })
             changedPaths = @($artifactChanges.file | Select-Object -Unique)
