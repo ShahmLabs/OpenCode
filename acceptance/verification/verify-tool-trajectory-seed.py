@@ -233,7 +233,7 @@ def verify_template(checkpoint):
         print(f"{row['id']}: {len(encoded.ids)} total, {assistant_tokens} assistant tokens")
 
 
-def verify_loss_masks(checkpoint, sequence_limit, export_workflow=None):
+def verify_loss_masks(checkpoint, sequence_limit, export_workflow=None, *, expected_workflow=None):
     from transformers import AutoTokenizer, DataCollatorForSeq2Seq
 
     tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True, trust_remote_code=False)
@@ -251,7 +251,7 @@ def verify_loss_masks(checkpoint, sequence_limit, export_workflow=None):
         examples = []
         source = ROOT / corpus
         source_text = source.read_text(encoding="utf-8")
-        exporting = export_workflow is not None and corpus != "pilot-sft-data.jsonl"
+        exporting = (export_workflow is not None or expected_workflow is not None) and corpus != "pilot-sft-data.jsonl"
         if exporting:
             source_bytes = source.read_bytes()
             if source_bytes.decode("utf-8").splitlines() != source_text.splitlines():
@@ -326,7 +326,7 @@ def verify_loss_masks(checkpoint, sequence_limit, export_workflow=None):
         print(json.dumps({"corpus": corpus, "rows": len(checks), "sequence_limit": limit,
                           "longest": max(row["tokens"] for row in checks), "over_limit": over_limit,
                           "padding_tokens_by_split": padded_by_split, "examples": checks}))
-    if export_workflow is not None and all_fit:
+    if (export_workflow is not None or expected_workflow is not None) and all_fit:
         train, validation = workflow.values()
         families = [{row["family"] for row in split} for split in workflow.values()]
         if not train or not validation or families[0] & families[1]:
@@ -338,8 +338,11 @@ def verify_loss_masks(checkpoint, sequence_limit, export_workflow=None):
         data = {"sequence_limit": limit, "eos_token_id": tokenizer.eos_token_id, "corpus_sha256": corpus_hashes,
                 "tokenizer_sha256": tokenizer_hashes, "splits": workflow}
         payload = json.dumps(data, separators=(",", ":")) + "\n"
-        with export_workflow.open("x", encoding="utf-8", newline="\n") as destination:
-            destination.write(payload)
+        if expected_workflow is not None and expected_workflow.read_bytes() != payload.encode("utf-8"):
+            raise ValueError("Encoded workflow differs from the verified inputs and labels.")
+        if export_workflow is not None:
+            with export_workflow.open("x", encoding="utf-8", newline="\n") as destination:
+                destination.write(payload)
     return all_fit
 
 

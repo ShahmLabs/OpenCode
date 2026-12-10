@@ -107,3 +107,9 @@ The offline verifier now exports the workflow examples as token IDs and assistan
 At 512 tokens the export failed without creating a file. At 640 tokens it wrote 21 training and 13 validation rows. CPU-only read-back loaded both arrays through the trainer's `Dataset.from_list` API and verified every token and label, source hash, split assignment, and assistant terminator. The longest training and validation rows were 549 and 477 tokens. CUDA remained uninitialized.
 
 The export is `D:/AI/OpenCode-FineTuning/workflow-640-encoded-20261210.json`. Reproduce it by adding `--export-workflow <new-json-path>` to the 640-token preflight. The existing pilot entry point still reads its original corpus. Wiring the export into an authorized pilot and measuring GPU memory remain separate steps. Training remains paused.
+
+### Workflow validation from the pilot command
+
+The pilot command now offers `--validate-workflow <export.json>` with the cached tokenizer directory. It recomputes the verified 640-token input and label arrays from the local corpora, then compares them with the saved artifact. The path returns before the trainer loads weights or creates any output directory. It rejects a packed checkpoint or a training output argument in this mode.
+
+The authentic export matched, an in-memory change to one assistant label was rejected, and the original 128-token pilot preflight continued to pass all 22 rows. CUDA remained uninitialized. The evidence is in `D:/AI/OpenCode-FineTuning/workflow-pilot-entry-preflight-20261210.jsonl`. The actual training path still uses the original corpus and remains paused.

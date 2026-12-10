@@ -52,14 +52,27 @@ def main():
     parser.add_argument("--validate-data", action="store_true")
     parser.add_argument("--validate-tokenizer", action="store_true",
                         help="Check the pilot length and labels using a cached tokenizer directory, without loading weights.")
+    parser.add_argument("--validate-workflow", type=Path,
+                        help="Check a pre-encoded 640-token workflow export against the local sources without training.")
     parser.add_argument("--packed", action="store_true")
     parser.add_argument("--query-value", action="store_true")
     args = parser.parse_args()
+    root = Path(__file__).resolve().parent
+    if args.validate_workflow is not None:
+        if args.output is not None or args.packed or args.query_value:
+            parser.error("--validate-workflow uses a tokenizer directory and no training output or packed checkpoint.")
+        from runpy import run_path
+
+        verifier = run_path(str(root / "verification" / "verify-tool-trajectory-seed.py"))
+        if not verifier["verify_loss_masks"](args.checkpoint.resolve(strict=True), 640,
+                                             expected_workflow=args.validate_workflow):
+            parser.error("The workflow corpus exceeds the 640-token preflight limit.")
+        print("Workflow input and assistant labels match the exported dataset.", flush=True)
+        return
     if args.output is None and not (args.validate_data or args.validate_tokenizer):
         parser.error("Training requires an output directory.")
     if args.query_value and not args.packed:
         parser.error("The query/value pilot requires the packed production base.")
-    root = Path(__file__).resolve().parent
     settings = json.loads((root / "pilot-qlora.json").read_text(encoding="utf-8"))
     config = settings["training"]
     microbatch = args.microbatch or (2 if args.packed else config["microbatchSize"])
