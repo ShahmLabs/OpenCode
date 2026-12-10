@@ -36,6 +36,8 @@ if (context === undefined) {
 
 const model = ollama.models[modelId] ?? {};
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
+const deferredTitle = new URL('./plugins/deferred-title/', import.meta.url).href;
+config.plugins = [...new Set([...(config.plugins ?? []), deferredTitle])];
 if (context === 65536) {
   const compaction = new URL('./plugins/compaction-64k/', import.meta.url).href;
   config.plugins = [...new Set([...(config.plugins ?? []), compaction])];

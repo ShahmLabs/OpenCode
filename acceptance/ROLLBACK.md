@@ -121,3 +121,7 @@ Run the deployment helper with `--unapplied-acquisition --preview-rollback` to v
 ## Automatic OpenCode profile synchronization
 
 Revert the watchdog synchronization commit and restart the existing `OpenCode Watchdog (Boot)` task to restore launcher-only context synchronization. The OpenCode service can stay running. Check AWAC, Ollama and OpenCode context agreement after restarting the watchdog.
+
+## Deferred automatic titles
+
+To restore native title ordering, revert the deferred-title change and regenerate the active profile with the existing sync-awac-context.mjs helper in resident-only mode. The profile reloads on the existing OpenCode listener. Verify the plugin catalog no longer lists local-deferred-title and that both context limits still match the AWAC 27B.
