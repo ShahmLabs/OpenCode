@@ -80,6 +80,14 @@ Revert the read-only heuristic change and run `OpenCode.cmd --version` to copy t
 
 Revert the shell policy commit and remove its installed `shell-policy.js` from `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
 
+### Working-directory validation for shell inspections
+
+The heuristic now requires a regular working directory for filesystem inspection. It accepts either of the shell tool's directory argument names and requests approval if both disagree. Relative targets must be regular files or directories reachable without traversing a symbolic link or junction. Missing targets and non-drive Windows paths remain in the approval flow. The existing fixed command rules and denials stay in place.
+
+Six shell and desktop policy tests passed, including the filesystem and hook checks. A fresh isolated live OpenCode session completed the directory listing and existing-file inspection without approval. Only the absent-file check requested approval, and the noninteractive client declined it. The first trial revealed that the live shell client submitted `workdir`; the corrected run supports both argument names.
+
+The verified plugin was copied into the production profile for subsequent loads. The shared service listener kept the same PID and no service restart was requested. The active process's policy reload is unverified. Restore the verified copy `previous-production-shell-policy.js` from `D:/AI/OpenCode-Acceptance/2026-12-08/shell-policy-workspace-20261210-051020` and revert the repository commit to roll back; new processes will then load the restored plugin.
+
 ## OpenCode desktop denial guard
 
 To revert the guard, remove its copy step from `OpenCode.cmd`, then remove only `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins\desktop-denial-policy.js` and run `OpenCode.cmd reload`. Confirm that Windows-MCP reconnects and its named approval rule is still present. The installed guard before rollback has SHA-256 `CC34BE7378837F803F4F58951633E51139B0BB09CB26684E858E01EBD3D2E737`.

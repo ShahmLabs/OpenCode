@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import policy, { shellDecision } from '../../ShellPolicy.mjs';
 
@@ -12,19 +15,47 @@ test('only a complete recognized inspection gains automatic approval', () => {
   assert.equal(shellDecision('git reset --hard HEAD', ['git reset --hard HEAD']), 'deny');
 });
 
-test('new local inspection commands qualify through a literal argument check', () => {
+test('new local inspection commands require a regular workspace path', async t => {
+  const fixture = mkdtempSync(join(tmpdir(), 'opencode-policy-'));
+  t.after(() => rmSync(fixture, { recursive: true, force: true }));
+  const workspace = join(fixture, 'workspace');
+  const separate = join(fixture, 'separate');
+  mkdirSync(join(workspace, 'src'), { recursive: true });
+  mkdirSync(join(workspace, 'tests', 'unit tests'), { recursive: true });
+  mkdirSync(separate);
+  writeFileSync(join(workspace, 'src', 'parser.js'), '');
+  writeFileSync(join(separate, 'fixture.txt'), '');
+  symlinkSync(separate, join(workspace, 'linked'), 'junction');
   for (const command of ['Get-ChildItem -Name', 'Get-Item -LiteralPath src/parser.js', "Test-Path -LiteralPath 'tests/unit tests'"]) {
-    assert.equal(shellDecision(command, [command]), 'allow', command);
+    assert.equal(shellDecision(command, [command], workspace), 'allow', command);
+    assert.equal(shellDecision(command, [command]), 'ask', command);
   }
   for (const command of [
     'Get-ChildItem -Recurse', 'Get-Item -LiteralPath ../private.txt',
     'Get-Item -LiteralPath HKLM:/Software', String.raw`Test-Path -LiteralPath \\server\share`,
     'Get-Item -LiteralPath src/CON.txt', 'Get-Item -LiteralPath $env:TEMP',
     'Get-ChildItem -Name > files.txt', 'Get-ChildItem -Name | Set-Content files.txt',
+    'Get-Item -LiteralPath linked/fixture.txt', 'Get-Item -LiteralPath src/absent.js',
   ]) {
-    assert.equal(shellDecision(command, [command]), 'ask', command);
+    assert.equal(shellDecision(command, [command], workspace), 'ask', command);
   }
+  assert.equal(shellDecision('Get-ChildItem -Name', ['Get-ChildItem -Name'], join(workspace, 'linked')), 'ask');
   assert.equal(shellDecision('Get-ChildItem -Name; git clean -fd', ['Get-ChildItem -Name', 'git clean -fd']), 'deny');
+  const hooks = new Map();
+  const hook = async (name, handler) => hooks.set(name, handler);
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const command = 'Get-Item -LiteralPath src/parser.js';
+  const invocation = { sessionID: 'workspace-test', id: 'inspect', tool: 'shell', input: { command, workdir: workspace } };
+  const event = { sessionID: invocation.sessionID, action: 'shell', effect: 'ask', resources: [command],
+    source: { type: 'tool', id: invocation.id } };
+  hooks.get('execute.before')(invocation);
+  hooks.get('evaluate')(event);
+  assert.equal(event.effect, 'allow');
+  hooks.get('execute.after')(invocation);
+  hooks.get('execute.before')({ ...invocation, input: { ...invocation.input, cwd: separate } });
+  event.effect = 'ask';
+  hooks.get('evaluate')(event);
+  assert.equal(event.effect, 'ask');
 });
 
 test('the permission hook matches a shell call and preserves explicit decisions', async () => {
