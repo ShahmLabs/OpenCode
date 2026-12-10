@@ -37,8 +37,8 @@ $ErrorActionPreference = 'Stop'
 if ($UseArchivedWorkspace -and !$ReplayHeldOutTrace) {
     throw 'Archived workspaces are only supported for held-out replay.'
 }
-if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -notin @('28','29','30') -or $Resume)) {
-    throw 'Use ACP prompt files for a fresh test 28, 29 or 30 suite run.'
+if ($AcpPromptFile -and ($Tests.Count -ne 1 -or $Tests[0] -notin @('28','29','30'))) {
+    throw 'Use ACP prompt files with one test from 28, 29 or 30.'
 }
 if ($InventoryBoundarySmoke -and ($Tests.Count -ne 1 -or $Tests[0] -ne '28' -or !$WorkspaceVerification)) {
     throw 'Inventory boundary smoke tests require test 28 and workspace verification.'
@@ -105,6 +105,18 @@ function Measure-AcpTokenUsage([object[]] $Events) {
         $usage[$field] = if ($values.Count) { [long]($values | Measure-Object -Sum).Sum }
     }
     return $usage
+}
+
+function Get-HostCaptureOutcome($Run, $Findings, [int] $RunnerContext) {
+    $complete = $Run.exitCode -eq 0 -and -not $Run.timedOut -and -not $Findings.providerErrors.Count -and
+        $Run.context -eq $RunnerContext -and (-not $Run.acp -or
+        ($Findings.acpPromptCount -gt 0 -and $Findings.acpStopReasons.Count -eq $Findings.acpPromptCount -and
+        -not @($Findings.acpStopReasons | Where-Object { $_ -cne 'end_turn' }).Count))
+    $status = if (-not $complete) { 'incomplete' }
+    elseif ($Findings.scopeViolations.Count -or ($null -ne $Findings.evaluatorNodeExit -and $Findings.evaluatorNodeExit -ne 0)) { 'failed' }
+    elseif ($null -ne $Findings.evaluatorNodeExit) { 'passed' }
+    else { 'unscored' }
+    return @{ complete = $complete; acceptanceStatus = $status }
 }
 
 if ($ScoreAdapterComparison) {
@@ -236,6 +248,12 @@ $runScript = Join-Path $PSScriptRoot 'Invoke-HostBaseline.ps1'
 $base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
 $profileDigest = (Get-FileHash -LiteralPath "$base/config/opencode/opencode.json").Hash
 $cli = Get-Item -LiteralPath "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
+if ($AcpPromptFile) {
+    $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 28894 -State Listen
+    $cli = Get-Item -LiteralPath (Get-Process -Id $listener.OwningProcess).Path
+    $acpPromptDigest = (Get-FileHash -LiteralPath $AcpPromptFile).Hash
+}
+$cliDigest = (Get-FileHash -LiteralPath $cli.FullName).Hash
 $promptDigest = (Get-FileHash -LiteralPath $PromptFile).Hash
 $fixtureDigest = (Get-FileHash -LiteralPath "$EvidenceRoot/pristine-sha256.csv").Hash
 $revision = git -C $PSScriptRoot rev-parse HEAD
@@ -244,6 +262,7 @@ $harnessChanges = git -C $PSScriptRoot diff --no-ext-diff HEAD -- .
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify local harness changes.' }
 $lock = [Threading.Mutex]::new($false, 'Local\OpenCodeAcceptanceSuite')
 $ownsLock = $false
+$suiteExit = 0
 try {
     $ownsLock = $lock.WaitOne(0)
     if (-not $ownsLock) { throw 'An acceptance queue is already running.' }
@@ -251,8 +270,9 @@ try {
     if ($Resume -and (Test-Path -LiteralPath $progress)) {
         foreach ($line in Get-Content -LiteralPath $progress) {
             try { $event = $line | ConvertFrom-Json -ErrorAction Stop } catch { continue }
-            if ($event.stage -eq 'captured' -and $event.checkpoint -and $event.complete) {
-                $checkpoints[$event.checkpoint] = $event.trace
+            if ($event.stage -eq 'captured' -and $event.checkpoint -and $event.complete -and
+                $event.acceptanceStatus -cin @('passed','failed','unscored')) {
+                $checkpoints[$event.checkpoint] = $event
             }
         }
     }
@@ -313,20 +333,23 @@ try {
             $options[$key] = $argsForRun[$key]
         }
         if ($WorkflowInstructions) { $options.workflowInstructionsSha256 = (Get-FileHash -LiteralPath $WorkflowInstructions).Hash }
+        if ($AcpPromptFile) { $options.acpPromptSha256 = $acpPromptDigest }
         if ($InventoryBoundarySmoke) { $options.inventoryBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_inventory_feed_boundaries.py").Hash }
         if ($BroadcastBoundarySmoke) { $options.broadcastBoundarySmokeSha256 = (Get-FileHash -LiteralPath "$PSScriptRoot/held-out/test_broadcast_boundaries.py").Hash }
         $fingerprint = [ordered]@{
             prompt = $promptDigest; fixture = $fixtureDigest; profile = $profileDigest
-            executableSize = $cli.Length; executableModified = $cli.LastWriteTimeUtc.Ticks
+            executableSha256 = $cliDigest
             revision = $revision; localChanges = $harnessChanges
             model = $ready.digest; context = $ready.context_length; options = $options
         } | ConvertTo-Json -Depth 5 -Compress
         $checkpoint = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($fingerprint)))
-        $priorTrace = $checkpoints[$checkpoint]
+        $prior = $checkpoints[$checkpoint]
+        $priorTrace = $prior.trace
         if ($priorTrace -match "^EXECUTION-TRACES/test$test-\d{8}-\d{6}$" -and
             (Test-Path -LiteralPath "$EvidenceRoot/$priorTrace/evaluation-metadata.json") -and
             (Test-Path -LiteralPath "$EvidenceRoot/$priorTrace/run.stdout.jsonl")) {
-            Write-Output "Test $test already captured in $priorTrace"
+            if ($prior.acceptanceStatus -eq 'failed') { $suiteExit = 1 }
+            Write-Output "Test $test already captured in $priorTrace ($($prior.acceptanceStatus))"
             continue
         }
         if ($test -eq '13' -or ($test -eq '16' -and $Candidate -and $QualityParserOverlay)) {
@@ -525,18 +548,19 @@ try {
                 @($events | Where-Object type -eq 'text' | ForEach-Object { $_.part.text })
             }
         }
+        $outcome = Get-HostCaptureOutcome $run $findings $ready.context_length
+        $findings.acceptanceStatus = $outcome.acceptanceStatus
+        if ($outcome.acceptanceStatus -in @('failed','incomplete')) { $suiteExit = 1 }
         $findings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$directory/evaluation-metadata.json"
         @{
             test = $test; stage = 'captured'; utc = [DateTime]::UtcNow.ToString('o'); trace = $findings.trace
             session = $findings.session; timedOut = $findings.timedOut; checkpoint = $checkpoint
-            complete = $run.exitCode -eq 0 -and -not $run.timedOut -and -not $findings.providerErrors.Count -and
-                $run.context -eq $ready.context_length -and (-not $run.acp -or
-                ($acpPromptCount -gt 0 -and $acpStopReasons.Count -eq $acpPromptCount -and
-                @($acpStopReasons | Where-Object { $_ -cne 'end_turn' }).Count -eq 0))
+            complete = $outcome.complete; acceptanceStatus = $outcome.acceptanceStatus
         } | ConvertTo-Json -Compress | Add-Content -LiteralPath $progress
-        Write-Output "Test $test captured in $($trace.Name)"
+        Write-Output "Test $test captured in $($trace.Name) ($($outcome.acceptanceStatus))"
     }
 } finally {
     if ($ownsLock) { $lock.ReleaseMutex() }
     $lock.Dispose()
 }
+exit $suiteExit
