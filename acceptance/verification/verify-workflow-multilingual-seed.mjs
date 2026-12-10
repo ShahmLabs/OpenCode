@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, rmdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInThisContext } from 'node:vm';
 
 const root = new URL('../', import.meta.url);
@@ -111,7 +113,70 @@ const checks = {
   ]],
 };
 
-assert.deepEqual(examples.map(row => row.id).sort(), Object.keys(checks).sort());
+const rustChecks = {
+  'theater-seat-entry': String.raw`
+    #[test] fn ingress_trims_but_storage_rejects_padding() {
+        assert_eq!(seat_for_ingress("  R-07\n"), Some(7));
+        assert_eq!(seat_for_storage("  R-07\n"), None);
+        assert_eq!(seat_for_storage("R-07"), Some(7));
+    }
+    #[test] fn rejects_noncanonical_seat_labels() {
+        for value in ["R-00", "R-81", "R-７７", "r-01", "R-1", "R-001", "R-+1", "R- 1"] {
+            assert_eq!(seat_for_storage(value), None, "{value:?}");
+            assert_eq!(seat_for_ingress(value), None, "{value:?}");
+        }
+        assert_eq!(seat_for_storage("R-80"), Some(80));
+    }
+  `,
+  'canteen-debit-stream': `
+    #[test] fn balances_in_order_with_zero_and_empty_cases() {
+        assert_eq!(debit_series(6, [Ok(2), Ok(0), Ok(4)]), Ok(vec![4, 4, 0]));
+        assert_eq!(debit_series(6, []), Ok(vec![]));
+        assert_eq!(debit_series(u16::MAX, [Ok(u16::MAX)]), Ok(vec![0]));
+    }
+    #[test] fn stops_after_first_failure_and_preserves_source_error() {
+        let mut reads = 0;
+        let rows = std::iter::from_fn(|| {
+            reads += 1;
+            match reads { 1 => Some(Ok(2)), 2 => Some(Err("register offline")), _ => panic!("read after failure") }
+        });
+        assert_eq!(debit_series(4, rows), Err("register offline"));
+        assert_eq!(reads, 2);
+        assert_eq!(debit_series(4, [Ok(3), Ok(2), Err("too late")]), Err("insufficient"));
+    }
+  `,
+  'terrain-byte-offsets': `
+    #[test] fn preserves_order_and_input_at_both_byte_boundaries() {
+        let input = [127, -128, 0, -128];
+        assert_eq!(pack_offsets(&input, -128), Some(vec![255, 0, 128, 0]));
+        assert_eq!(input, [127, -128, 0, -128]);
+        assert_eq!(pack_offsets(&[], 0), Some(vec![]));
+    }
+    #[test] fn rejects_far_and_negative_offsets_atomically() {
+        assert_eq!(pack_offsets(&[0, -1], 0), None);
+        assert_eq!(pack_offsets(&[255, 256], 0), None);
+        assert_eq!(pack_offsets(&[i16::MIN], i16::MAX), None);
+        assert_eq!(pack_offsets(&[i16::MAX], i16::MIN), None);
+    }
+  `,
+  'orchard-label-checks': `
+    #[test] fn preserves_order_and_duplicate_letters() {
+        let input = ["AZ", "BB", "AX", "AZ"];
+        assert_eq!(pick_labels(&input, 'A'), Some(vec!["AZ", "AX", "AZ"]));
+        assert_eq!(input, ["AZ", "BB", "AX", "AZ"]);
+        assert_eq!(pick_labels(&[], 'A'), Some(vec![]));
+    }
+    #[test] fn rejects_invalid_nonmatching_rows_and_filter() {
+        for bad in ["Bé", "B1", "bA", "BC\u{a0}", "ＢC", "B", "BBB"] {
+            assert_eq!(pick_labels(&["AA", bad], 'A'), None, "{bad:?}");
+        }
+        assert_eq!(pick_labels(&["AA"], 'a'), None);
+        assert_eq!(pick_labels(&["AA"], 'É'), None);
+    }
+  `,
+};
+
+assert.deepEqual(examples.map(row => row.id).sort(), [...Object.keys(checks), ...Object.keys(rustChecks)].sort());
 const train = new Set(examples.filter(row => row.split === 'train').map(row => row.family));
 const validation = new Set(examples.filter(row => row.split === 'validation').map(row => row.family));
 assert.equal(examples.length, train.size + validation.size);
@@ -134,7 +199,14 @@ for (const row of examples) {
 }
 
 const powershell = [];
+const rust = [];
 for (const example of examples) {
+  if (example.language === 'rust') {
+    const tests = rustChecks[example.id];
+    assert.ok(tests, example.id);
+    rust.push(`mod ${example.id.replaceAll('-', '_')} {\n${example.answer}\n${tests}}`);
+    continue;
+  }
   const [name, cases] = checks[example.id];
   if (example.language === 'powershell') {
     powershell.push({ ...example, name, cases });
@@ -185,5 +257,22 @@ const expected = powershell.flatMap(row => row.cases.map(([, value]) => ({
   id:row.id, actual:value, inputUnchanged:true,
 })));
 assert.deepEqual(results, expected);
+const rustTemp = mkdtempSync(join(tmpdir(), 'opencode-workflow-rust-'));
+try {
+  const executable = join(rustTemp, 'reference-tests.exe');
+  const compile = spawnSync('rustc.exe', ['--edition=2021', '--test', '--crate-name', 'workflow_reference', '-o', executable, '-'], {
+    input: rust.join('\n'), encoding: 'utf8', timeout: 30000, windowsHide: true, cwd: rustTemp,
+  });
+  assert.ifError(compile.error);
+  assert.equal(compile.status, 0, compile.stderr || compile.stdout);
+  const tested = spawnSync(executable, ['--test-threads=1'], { encoding: 'utf8', timeout: 10000, windowsHide: true });
+  assert.ifError(tested.error);
+  assert.equal(tested.status, 0, tested.stdout + tested.stderr);
+  assert.equal((tested.stdout.match(/\.\.\. ok\r?$/gm) ?? []).length, 2 * rust.length);
+  console.log(`Verified ${rust.length} Rust reference answers with ${2 * rust.length} native test methods.`);
+} finally {
+  for (const filename of readdirSync(rustTemp)) rmSync(join(rustTemp, filename));
+  rmdirSync(rustTemp);
+}
 console.log(`Verified ${examples.length} authored examples with ${Object.values(checks)
-  .reduce((count, [, cases]) => count + cases.length, 0)} behavior and input-preservation checks.`);
+  .reduce((count, [, cases]) => count + cases.length, 0)} JavaScript and PowerShell behavior and input-preservation checks.`);

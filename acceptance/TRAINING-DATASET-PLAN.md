@@ -116,7 +116,7 @@ The authentic export matched, an in-memory change to one assistant label was rej
 
 ## Criteria for another pilot
 
-The current 21 training and 13 validation examples already cover malformed records, ASCII-only fields and limited verification receipts in independent synthetic tasks. All three source hashes matched the 640-token export. The multilingual verifier passed its 78 checks, and the Python workflow verifier passed. These checks establish that the authored reference answers behave as intended. They leave the corpus's effect on generalization unmeasured. Keep the broadcast fixture and its answers outside both splits.
+The original verified workflow export contained 21 training and 13 validation examples covering malformed records, ASCII-only fields and limited verification receipts. All three source hashes matched the 640-token export at that revision. The Rust follow-up below expands the corpus. These checks establish that the authored reference answers behave as intended. They leave the corpus's effect on generalization unmeasured. Keep the broadcast and usage-journal fixtures and their answers outside both splits.
 
 The last adapter tied the base at 9/10 coding and 5/5 tool checks. Its mean warm decode fell from 108.29 to 93.03 tokens/s on two matched coding prompts. The long broadcast session additionally showed that five review turns and green visible tests can leave two independent contract checks failing. Future comparisons need independent scoring of boundary behavior and final claims, with the harness fixed across both model arms.
 
@@ -128,3 +128,11 @@ Proposed acceptance targets for a future, separately approved pilot:
 - Compare the pinned base with the same harness before crediting the adapter for any gain. Reuse neither the training examples nor benchmark results as agent hints. Any candidate that misses the gates remains outside production.
 
 The verified export is still CPU-only preparation. Dataset sufficiency and the paired held-out suite remain open. Training stays paused pending explicit approval.
+
+### Rust coverage for validation and one-pass inputs
+
+Four authored Rust examples add two train and two validation candidates with separate task families. The train rows measure the difference between an intake validator and a canonical storage validator, and whether an iterator's first error escapes unchanged. The validation rows cover checked arithmetic across signed integer bounds and validation of records that would otherwise be filtered out. The examples use theater, canteen, terrain and orchard fixtures. Held-out prompts and earlier pilot inputs remain outside the new examples. The verifier checks exact normalized prompt and task-family separation.
+
+The multilingual verifier compiled the four Rust answers with the installed `rustc` and passed eight native test methods. The existing 78 JavaScript and PowerShell checks passed. Rust rows used 165–242 tokens. With the GPU hidden from the preflight process, the cached tokenizer and training collator verified all 60 rows, including the original 22 pilot rows, at 640 tokens without truncation. The workflow export contains 23 train and 15 validation rows, excludes the original pilot corpus, and passes `run-qlora-pilot.py --validate-workflow` with exact inputs and assistant labels. A future train command still requires user approval and hardware measurements.
+
+Use `node acceptance/verification/verify-workflow-multilingual-seed.mjs` on the host with the installed Rust compiler. Reproduce the encoding with the existing 640-token CPU preflight. Receipts are `D:/AI/OpenCode-FineTuning/workflow-rust-cpu-preflight-20261210.jsonl` and `D:/AI/OpenCode-FineTuning/workflow-rust-pilot-readback-20261210.jsonl`. The expanded artifact is `D:/AI/OpenCode-FineTuning/workflow-640-encoded-rust-20261210.json`.
