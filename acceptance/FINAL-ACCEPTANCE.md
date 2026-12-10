@@ -338,3 +338,11 @@ Kuma recorded 49 successful inference-readiness samples from 01:33 to 05:33 UTC 
 The WSL VM occupied about 8,188 MiB of Windows working set. Docker's CLI reported 5,156 MiB across 34 containers, including 375 MiB for FlareSolverr with its 1.25 GiB limit. The guest reported about 3.6 GiB of file cache and 1.8 GiB of swap in use. None of the guest swap-in, swap-out or major page-fault counters increased over the ten-second idle sample. The Windows working set, Docker container accounting and guest cache numbers measure different scopes and should not be added together. Both native inference processes also showed private commitment above their working sets, so private commitment is not a physical RAM estimate.
 
 This verifies the observed serving window and idle headroom. It does not exercise a cold boot or a sustained pressure event. No memory limits were changed. Raw readiness, resource, container, and paging samples are in `D:/AI/OpenCode-Acceptance/2026-12-08/production-endurance-20261210`.
+
+## Docker memory-cap follow-up
+
+All 34 running containers had readable cgroup v2 memory counters after resolving four of them by their exact Docker container IDs in the Docker Desktop guest. Twenty-two had explicit limits. The live cgroups showed zero recorded OOM kills, and Docker reported zero restarts for the inspected containers. These counters describe the current container lifetimes.
+
+FlareSolverr was the only container with memory-limit events. It peaked at 1,280.4 MiB against its 1,280 MiB cap. Its cumulative limit counter rose from 793,632 at the initial census to 803,381 at the follow-up, then stayed flat for about 20 seconds while memory ranged from 430 to 438 MiB. The counter records kernel limit events, not requests or crashes. The cap is therefore active under load even though the idle snapshot is much lower. No OOM kill occurred on this container, and its requested 1.25 GiB cap was preserved.
+
+The two next-highest measured peaks as a fraction of their explicit caps were Nginx Proxy Manager at 420 of 512 MiB and Prowlarr at 313 of 384 MiB. This snapshot does not support lowering those limits. The cgroup data includes memory that Docker's cache-adjusted display can exclude. No containers were restarted, and no settings changed. Receipts are in `D:/AI/OpenCode-Acceptance/2026-12-08/docker-memory-cap-review-20261210`.
