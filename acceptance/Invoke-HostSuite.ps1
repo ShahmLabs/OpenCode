@@ -285,6 +285,8 @@ try {
         $calls = @($events | Where-Object type -eq 'tool_use')
         $steps = @($events | Where-Object type -eq 'step_finish')
         $acp = @($events | Where-Object direction -eq 'from-agent' | ForEach-Object { $_.message })
+        $acpPromptCount = @($events | Where-Object { $_.direction -eq 'to-agent' -and $_.message.method -eq 'session/prompt' }).Count
+        $acpStopReasons = @($acp.result.stopReason | Where-Object { $_ })
         $acpUpdates = @($acp | Where-Object method -eq 'session/update' | ForEach-Object { $_.params.update })
         $acpUsage = $acp.result.usage | Where-Object { $_ } | Select-Object -Last 1
         $sessions = @($events.sessionID; $acp.result.sessionId) | Where-Object { $_ } | Select-Object -Unique
@@ -393,6 +395,7 @@ try {
                 $action
             })
             acpToolUpdates = @($acpUpdates | Where-Object sessionUpdate -in @('tool_call', 'tool_call_update'))
+            acpStopReasons = $acpStopReasons
             outputTokens = if ($run.acp) { $acpUsage.outputTokens } else { ($steps.part.tokens.output | Measure-Object -Sum).Sum }
             inputTokens = if ($run.acp) { $acpUsage.inputTokens } else { ($steps.part.tokens.input | Measure-Object -Sum).Sum }
             cachedInputTokens = ($steps.part.tokens.cache.read | Measure-Object -Sum).Sum
@@ -412,7 +415,10 @@ try {
         @{
             test = $test; stage = 'captured'; utc = [DateTime]::UtcNow.ToString('o'); trace = $findings.trace
             session = $findings.session; timedOut = $findings.timedOut; checkpoint = $checkpoint
-            complete = $run.exitCode -eq 0 -and -not $run.timedOut -and -not $findings.providerErrors.Count -and $run.context -eq $ready.context_length
+            complete = $run.exitCode -eq 0 -and -not $run.timedOut -and -not $findings.providerErrors.Count -and
+                $run.context -eq $ready.context_length -and (-not $run.acp -or
+                ($acpPromptCount -gt 0 -and $acpStopReasons.Count -eq $acpPromptCount -and
+                @($acpStopReasons | Where-Object { $_ -cne 'end_turn' }).Count -eq 0))
         } | ConvertTo-Json -Compress | Add-Content -LiteralPath $progress
         Write-Output "Test $test captured in $($trace.Name)"
     }
