@@ -17,6 +17,7 @@ param(
     [switch] $InitializeReviewRepository,
 
     [switch] $Candidate,
+    [switch] $WorkspaceToolFilter,
 
     [ValidatePattern('^test(10|12|15|17)-\d{8}-\d{6}$')]
     [string] $CandidateSeed,
@@ -167,8 +168,10 @@ try {
         Set-Content -NoNewline -LiteralPath "$config/AGENTS.md"
     New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
     Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js' -Destination "$config/plugins" -Recurse
-    if ($Candidate) {
+    if ($Candidate -or $WorkspaceToolFilter) {
         Copy-Item -LiteralPath "$PSScriptRoot/verification/candidate-workspace-tools.ts" -Destination "$config/plugins"
+    }
+    if ($Candidate) {
         Add-Content -LiteralPath "$config/AGENTS.md" -Value @'
 
 Use the supplied workspace as the disposable copy. Treat a permission denial as binding across tools and command forms. Continue with permitted work and identify blocked prerequisites. Base your verdict on the component calls and checks that actually completed.
@@ -586,6 +589,7 @@ After an exact-text edit mismatch, re-read the affected lines and retry once usi
         residencyEpochAtStart = $activeModel.residency_epoch
         residencyEpochAfterReplay = $replayEpoch
         candidate = $Candidate.IsPresent
+        workspaceToolFilter = ($Candidate.IsPresent -or $WorkspaceToolFilter.IsPresent)
         candidateSeed = $CandidateSeed
         completionGuidance = $CompletionGuidance.IsPresent
         editRecoveryGuidance = $EditRecoveryGuidance.IsPresent

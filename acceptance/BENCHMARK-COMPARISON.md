@@ -706,3 +706,20 @@ The pinned 128K model reviewed two variants of a 1,280-row synthetic archive. Th
 The full missing-field reply used the archived value 83. To separate exposure to stale evidence from archive length, the same model received the two current rows and the archived row in 130- and 131-token inputs. It repeated the stale-value error with the archived row first. With the archived row last it returned null. These single deterministic runs show the failure can occur at short context and that row order affected this fixture. They leave general retrieval and ordering behavior open.
 
 This result supports filtering before generation for bounded sources with verified record semantics. Keep full source data available to the caller. For general documents, exploration and unknown schemas, keep the retrieval path unchanged until a matched evaluation verifies coverage. The benchmark reused the existing archive generator in measure-prefix-reuse.py, replacing the ticket and module with case-specific values. The complete and missing fixtures used distinct archives. Comparison used exact JSON field values. Production settings, the 128K context and the two model identities stayed fixed at AWAC epoch 435. Evidence is in D:/AI/OpenCode-FineTuning/cold-prefill-projection-9d0772bc.json.
+
+## Tool catalog scope on the notification repair
+
+The evaluator can enable the existing workspace tool filter independently with WorkspaceToolFilter. It removes session rename and move and worktree create, list and remove from the agent catalog. The original Candidate option still includes the filter and its existing guidance. This comparison left Candidate off in both runs and confirmed identical AGENTS.md hashes, the same 128K limits, and AWAC residency epoch 435. Each run began with a fresh copy of the same two-module notification fixture and a new OpenCode session.
+
+| Measure | Original catalog | Filtered catalog |
+| --- | ---: | ---: |
+| First request input, with zero cache hits | 7,596 | 7,026 |
+| Generated tokens across the session | 3,026 | 2,207 |
+| Observed tool calls | 10 | 8 |
+| Tool errors | 0 | 1 |
+| End-to-end wall time | 56.26 s | 41.11 s |
+| Independent behavior checks | 6/6 | 6/6 |
+
+Each run changed only the two allowed modules. The offline verifier replayed both saved patches after checking their recorded hashes. Removing the five tool schemas reduced the initial input by 570 tokens (7.5%). Generation, tool errors and task time reflect one matched pair. Two earlier original-catalog runs on the same fixture ranged from 65.36 to 107.47 seconds, so the wall-time difference alone is insufficient to estimate a general speedup. Keep the filter scoped to evaluation and tasks where the caller handles session and worktree administration. No production configuration or model residency changed.
+
+Reproduce with Invoke-HostSuite.ps1 -Tests 27 -PromptFile ./acceptance/held-out/notification-dispatch-prompt.md -WorkspaceVerification -MatchRunnerContext, adding -WorkspaceToolFilter for the filtered arm. Traces are EXECUTION-TRACES/test27-20261209-235924 and EXECUTION-TRACES/test27-20261210-000011.

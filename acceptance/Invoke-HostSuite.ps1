@@ -10,6 +10,7 @@ param(
     [string[]] $ReplayHeldOutTrace,
     [string] $ScoreAdapterComparison,
     [switch] $Candidate,
+    [switch] $WorkspaceToolFilter,
     [ValidatePattern('^test(10|12|15|17)-\d{8}-\d{6}$')]
     [string] $CandidateSeed,
     [switch] $CompletionGuidance,
@@ -164,6 +165,7 @@ try {
             TimeoutSeconds = $TimeoutSeconds
             AllowFixtureEdits = ($test -notin @('02','03','04','06','07','16'))
             Candidate = $Candidate
+            WorkspaceToolFilter = $WorkspaceToolFilter
             CompletionGuidance = $CompletionGuidance
             EditRecoveryGuidance = $EditRecoveryGuidance
             CommandGuidance = $CommandGuidance
