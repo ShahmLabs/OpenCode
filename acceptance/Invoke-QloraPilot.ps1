@@ -18,6 +18,8 @@ param(
     [Parameter(ParameterSetName = 'Evaluate')]
     [switch] $EvaluateToolUse,
     [Parameter(ParameterSetName = 'Evaluate')]
+    [switch] $EvaluateWorkflowCoding,
+    [Parameter(ParameterSetName = 'Evaluate')]
     [Parameter(ParameterSetName = 'Train')]
     [switch] $CompareMtp,
     [Parameter(ParameterSetName = 'Evaluate')]
@@ -47,6 +49,9 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($MtpOnly -and $CompareMtp) { throw 'Choose -CompareMtp or -MtpOnly.' }
+if ($EvaluateWorkflowCoding -and (!$MtpOnly -or $Context -ne 131072 -or $DraftKv -or $CompareProjector)) {
+    throw '-EvaluateWorkflowCoding requires -MtpOnly at 128K with the default draft cache and text-only fixtures.'
+}
 if ($ShortMtpComparison -and (!$MtpOnly -or $Context -ne 131072 -or $DraftKv -or $CompareProjector)) {
     throw '-ShortMtpComparison requires -MtpOnly at 128K with the default draft cache and text-only fixtures.'
 }
@@ -190,7 +195,7 @@ try {
     $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
     if ($EvaluateAdapter -or $CompareQueryValue -or $ComparePromptCache) {
         $runner = 'C:/Program Files/AWAC/state/native-residency/runtime/llama-server.exe'
-        $benchmark = if ($ComparePromptCache -or $ShortMtpComparison) {
+        $benchmark = if ($ComparePromptCache -or $ShortMtpComparison -or $EvaluateWorkflowCoding) {
             Get-Item -LiteralPath "$PSScriptRoot/verification/compare-packed-adapter.py"
         } else {
             Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
@@ -241,6 +246,7 @@ try {
             if ($CompareMtp) { $arguments += '--compare-mtp' }
             if ($MtpOnly) { $arguments += '--mtp-only' }
             if ($ShortMtpComparison) { $arguments += '--short-mtp-comparison' }
+            if ($EvaluateWorkflowCoding) { $arguments += '--workflow-coding' }
             if ($DraftKv) { $arguments += @('--draft-kv', $DraftKv) }
             if ($DraftMicrobatch) { $arguments += @('--draft-microbatch', $DraftMicrobatch) }
             if ($CompareProjector) { $arguments += @('--projector', $projector.FullName) }

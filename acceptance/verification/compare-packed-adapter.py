@@ -160,9 +160,44 @@ def evaluate_projector(request):
     return results
 
 
+def evaluate_coding_cases(request, output, label, model, mtp, workflow_coding):
+    source = Path(__file__).resolve().parent.parent / "held-out"
+    cases = [(name, "mjs", None) for name in ("rollup", "job-queue", "time-windows")]
+    if workflow_coding:
+        cases += [(name, extension, seed) for name, extension in
+                  (("material-ledger", "mjs"), ("retry_window", "py")) for seed in (3407, 6043)]
+    records = []
+    for name, extension, seed in cases:
+        prompt = (source / f"{name}-prompt.md").read_text(encoding="utf-8")
+        starter = (source / f"{name}.{extension}").read_text(encoding="utf-8")
+        language = "python" if extension == "py" else "javascript"
+        content = f"{prompt}\nCurrent module:\n```{language}\n{starter}\n```\n"
+        if seed is None:
+            content += "Return only the complete revised module in one JavaScript code block."
+        started = time.monotonic()
+        reply = request("v1/chat/completions", {
+            "model": "adapter-evaluation", "messages": [{"role": "user", "content": content}], "temperature": 0,
+            "seed": seed or 3407, "max_tokens": 1200 if seed is not None else 640, "cache_prompt": False,
+        }, timeout=120)
+        elapsed = time.monotonic() - started
+        body = reply["choices"][0]["message"].get("content") or ""
+        filename = f"{label}-{name}" if seed is None else f"{label}-{name}-seed{seed}"
+        target = output / filename
+        target.with_suffix(".json").write_text(json.dumps(reply, indent=2), encoding="utf-8")
+        fence = "python|py" if extension == "py" else "javascript|js|mjs"
+        block = re.fullmatch(rf"\s*```(?:{fence})?\s*\n(.*?)\n```\s*", body, re.S)
+        target.with_suffix(f".{extension}").write_text(block.group(1) if block else body, encoding="utf-8")
+        record = {"task": name, "model": model, "mtp": mtp, "wall_seconds": elapsed,
+                  "timings": reply.get("timings"), "usage": reply.get("usage")}
+        if seed is not None:
+            record.update(seed=seed, prompt_sha256=sha256(content.encode("utf-8")).hexdigest())
+        records.append(record)
+        print(f"{filename} generated", flush=True)
+    return records
+
+
 def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None, prompt_cache_mib=256):
     label = f"{model}-mtp" if mtp else model
-    source = Path(__file__).resolve().parent.parent / "held-out"
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
@@ -279,30 +314,7 @@ def run_case(args, model, *, mtp=False, projector_device=None, cuda_cache=None, 
                 print(f"Projector {projector_device}: {sum(case['passed'] for case in vision)}/{len(vision)} image checks", flush=True)
                 if not args.validate_projector_cache:
                     return []
-            record = []
-            for name in ("rollup", "job-queue", "time-windows"):
-                prompt = (source / f"{name}-prompt.md").read_text(encoding="utf-8")
-                seed = (source / f"{name}.mjs").read_text(encoding="utf-8")
-                messages = [{"role": "user", "content": (
-                    f"{prompt}\nCurrent module:\n```javascript\n{seed}\n```\n"
-                    "Return only the complete revised module in one JavaScript code block."
-                )}]
-                started = time.monotonic()
-                reply = request("v1/chat/completions", {
-                    "model": "adapter-evaluation", "messages": messages, "temperature": 0,
-                    "seed": 3407, "max_tokens": 640, "cache_prompt": False,
-                }, timeout=120)
-                elapsed = time.monotonic() - started
-                body = reply["choices"][0]["message"].get("content") or ""
-                target = args.output / f"{label}-{name}"
-                target.with_suffix(".json").write_text(json.dumps(reply, indent=2), encoding="utf-8")
-                block = re.fullmatch(r"\s*```(?:javascript|js|mjs)?\s*\n(.*?)\n```\s*", body, re.S)
-                target.with_suffix(".mjs").write_text(block.group(1) if block else body, encoding="utf-8")
-                record.append({
-                    "task": name, "model": model, "mtp": mtp, "wall_seconds": elapsed,
-                    "timings": reply.get("timings"), "usage": reply.get("usage"),
-                })
-                print(f"{label} {name} generated", flush=True)
+            record = evaluate_coding_cases(request, args.output, label, model, mtp, args.workflow_coding)
             if args.tool_fixtures:
                 fixtures = json.loads(args.tool_fixtures.read_text(encoding="utf-8"))
                 tool_results = evaluate_tool_cases(request, fixtures)
@@ -333,6 +345,7 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--context", type=int, choices=(4096, 65536, 131072), default=131072)
     parser.add_argument("--tool-fixtures", type=Path)
+    parser.add_argument("--workflow-coding", action="store_true", help="Also run the matched JavaScript and Python cases at two seeds.")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--compare-mtp", action="store_true", help="Also run both models with native MTP speculation.")
     modes.add_argument("--mtp-only", action="store_true", help="Run just the native MTP arms after completed controls.")
@@ -345,6 +358,8 @@ def main():
     parser.add_argument("--validate-projector-cache", type=Path, help="Run vision and held-out tasks after a fresh start with a saved MTP cache.")
     parser.add_argument("--compare-prompt-cache", type=Path, help="Compare 256 and 768 MiB using a private copy of the seeded CUDA cache.")
     args = parser.parse_args()
+    if args.workflow_coding and (not args.mtp_only or args.context != 131072 or args.draft_kv or args.projector or args.compare_prompt_cache):
+        parser.error("--workflow-coding requires two text-only 128K MTP arms with the default draft cache")
     if args.short_mtp_comparison and (not args.mtp_only or args.context != 131072 or args.draft_kv or args.projector):
         parser.error("--short-mtp-comparison requires two text-only 128K MTP arms with the default F16 draft cache")
     if args.compare_prompt_cache:
