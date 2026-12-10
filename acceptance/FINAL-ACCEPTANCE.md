@@ -308,3 +308,7 @@ The held-out scorer can now use an archived workspace directly with `-UseArchive
 With the original workspace location unavailable to the replay process, the D: inventory archive passed **7/7** independent checks. The D: broadcast archive reproduced its **5/7** result, including the same malformed-row and Unicode failures. An incorrect manifest hash was rejected before scoring, and the default local inventory replay still passed.
 
 Replay with `Invoke-HostSuite.ps1 -EvidenceRoot D:/AI/OpenCode-Acceptance/2026-12-08 -ReplayHeldOutTrace test28-20261210-033508 -UseArchivedWorkspace`. This applies to archived traces with a corresponding manifest-verified workspace. It does not resume a live OpenCode session.
+
+The archive now holds 29 independently scored workspaces across all six supported benchmark families. All 121 saved source and fixture files matched their archive receipts. Replaying every workspace from D: reproduced all 29 captured outcomes, including 16 passes and 13 failures. The pass counts by family were rollup 2/5, job queue 4/4, time windows 1/2, notification dispatch 6/6, inventory 3/8, and broadcast 0/4. These are previously captured model artifacts scored offline. They do not represent new inference runs or a claim about additional model improvements.
+
+The per-trace receipt is `D:/AI/OpenCode-FineTuning/held-out-d-drive-replay-20261210.json`. The saved workspaces are under `D:/AI/OpenCode-Acceptance/2026-12-08/WORKSPACES`.
