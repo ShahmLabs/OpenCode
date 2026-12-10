@@ -125,3 +125,7 @@ Revert the watchdog synchronization commit and restart the existing `OpenCode Wa
 ## Deferred automatic titles
 
 To restore native title ordering, revert the deferred-title change and regenerate the active profile with the existing sync-awac-context.mjs helper in resident-only mode. The profile reloads on the existing OpenCode listener. Verify the plugin catalog no longer lists local-deferred-title and that both context limits still match the AWAC 27B.
+
+## AWAC gateway challenge retry
+
+The reviewed deployment helper accepts --gateway-challenge-retry. With no action flag it prints the forward hashes without changing production. The projection verifies the precise installed renewal.py and launcher hashes before applying either direction. The forward preview and byte-for-byte reverse projections passed. The apply and rollback actions use the existing drained Maintenance cycle and paired backup handling. After a deployment, verify Normal, restore the existing 128K model, and check the OpenCode context and dedicated VRAM reserve.

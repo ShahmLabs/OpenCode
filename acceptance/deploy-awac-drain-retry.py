@@ -93,6 +93,8 @@ def digest(data):
 def project_patch(original, rollback, source_name, change):
     patch = Path(__file__).resolve().with_name(f"awac-{change}.patch")
     command = ["git", "-c", "core.autocrlf=false", "apply"]
+    if change == "gateway-challenge-retry":
+        command.append("--unidiff-zero")  # Both full-source hashes are verified.
     if rollback:
         command.append("--reverse")
     with TemporaryDirectory(prefix="awac-runtime-") as directory:
@@ -218,6 +220,7 @@ def main():
     parser.add_argument("awac_candidate", type=Path)
     release = parser.add_mutually_exclusive_group()
     release.add_argument("--renewal-diagnostics", action="store_true")
+    release.add_argument("--gateway-challenge-retry", action="store_true")
     release.add_argument("--docker-inventory-retry", action="store_true")
     release.add_argument("--vram-reserve-1gib", action="store_true")
     release.add_argument("--128k-microbatch-128", action="store_true", dest="microbatch_128")
@@ -245,6 +248,12 @@ def main():
     if args.renewal_diagnostics:
         module, pins, launcher_pins = ROOT / "renewal.py", RENEWAL_PINS, RENEWAL_LAUNCHER_PINS
         pin_count, change = 1, "renewal-diagnostics"
+    elif args.gateway_challenge_retry:
+        module = ROOT / "renewal.py"
+        pins = (RENEWAL_PINS[1], "95BED89C1E1C8D6888D0B3324E34963930954153D07D461FFA14E51D62312D13")
+        launcher_pins = ("A57E3161EE63416DE7CAAA9E950B73D536E58877798A505C651EFD014568575E",
+                         "4291B30AE6BB47A50FEE44B4EC1EC3FEE6B1F449E78FFA1D37470906A84BE334")
+        pin_count, change = 1, "gateway-challenge-retry"
     elif args.docker_inventory_retry:
         module, pins, launcher_pins = ROOT / "state/boot_gate_resilient.py", INVENTORY_PINS, INVENTORY_LAUNCHER_PINS
         pin_count, change = 2, "docker-inventory-retry"
