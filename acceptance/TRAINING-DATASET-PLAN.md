@@ -69,3 +69,17 @@ The repeated coding sessions showed that validating one field did not reliably p
 The multilingual verifier passed 12 examples and 78 behavior and input-preservation checks. Its 21 new cases cover missing fields, wrong container and value types, non-ASCII digits, exact case, trailing newlines, safe numeric range and fresh output records. The Python workflow verifier also passed. The workflow corpus now contains 21 training and 13 validation candidates.
 
 CPU-only rendering and collation verified 56 total rows and 72 assistant turns. The new samples used 268 and 223 tokens respectively, with 167 and 125 supervised tokens. Both exceed the original 128-token pilot limit. The pilot data and training entry point stayed unchanged. Further training still requires a verified sequence-length configuration, held-out improvement targets, and approval. The per-row receipt is in `D:/AI/OpenCode-FineTuning/loss-mask-20261210-044506.jsonl`.
+
+## Sequence-length and padding preflight
+
+The offline verifier now accepts an explicit sequence limit and returns failure if any rendered row exceeds it. It renders whole messages and checks token IDs, loss labels and padding with the cached tokenizer and the trainer's collator class. The current training entry point still reads the original pilot corpus.
+
+| Limit | Original pilot rows over limit | Workflow rows over limit | Result |
+| --- | ---: | ---: | --- |
+| 128 | 0 | 25 | Expanded corpus fails |
+| 512 | 0 | 1 | One tool trajectory fails |
+| 640 | 0 | 0 | All 56 rows fit |
+
+The longest row was 549 tokens. Grouping within each corpus and split in file order added 0, 839 and 1,562 padding tokens at microbatch sizes 1, 2 and 4. Every padded label remained masked, and every original token and label survived. This supports 640 tokens with a microbatch of 1 for a candidate data preflight. It does not measure activation memory, optimizer state, GPU headroom, or training throughput.
+
+Reproduce with `verify-tool-trajectory-seed.py --checkpoint-tokenizer <cached-checkpoint-directory> --loss-masks --sequence-limit 640`. The three receipts are `D:/AI/OpenCode-FineTuning/sequence-preflight-20261210-044654-{128,512,640}.jsonl`. The existing 128-token pilot configuration, production model and training pause are unchanged. A future multi-turn pilot still needs a trainer path for the workflow corpus, hardware measurement and approval.

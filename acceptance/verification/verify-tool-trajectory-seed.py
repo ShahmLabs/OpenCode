@@ -233,15 +233,17 @@ def verify_template(checkpoint):
         print(f"{row['id']}: {len(encoded.ids)} total, {assistant_tokens} assistant tokens")
 
 
-def verify_loss_masks(checkpoint):
+def verify_loss_masks(checkpoint, sequence_limit):
     from transformers import AutoTokenizer, DataCollatorForSeq2Seq
 
     tokenizer = AutoTokenizer.from_pretrained(checkpoint, local_files_only=True, trust_remote_code=False)
     if tokenizer.eos_token != "<|im_end|>":
         raise ValueError("The tokenizer must use the Qwen message terminator.")
     scaffold = "<think>\n\n</think>\n\n"
-    sequence_limit = json.loads((ROOT / "pilot-qlora.json").read_text(encoding="utf-8"))["training"]["sequenceLength"]
+    pilot_limit = json.loads((ROOT / "pilot-qlora.json").read_text(encoding="utf-8"))["training"]["sequenceLength"]
+    limit = pilot_limit if sequence_limit is None else sequence_limit
     collate = DataCollatorForSeq2Seq(tokenizer, label_pad_token_id=-100, return_tensors="np")
+    all_fit = True
     for corpus in ("pilot-sft-data.jsonl", "workflow-sft-seed.jsonl", "workflow-multilingual-seed.jsonl", "workflow-tool-seed.jsonl"):
         checks = []
         examples = []
@@ -287,26 +289,47 @@ def verify_loss_masks(checkpoint):
             checks.append({"id": identifier, "split": row["split"], "tokens": len(ids),
                            "labeled": len(ids) - labels.count(-100), "assistant_turns": count})
 
-        batch = collate(examples)
-        for row, ids, labels, attention in zip(examples, batch["input_ids"], batch["labels"], batch["attention_mask"]):
-            if (ids[attention == 1].tolist() != row["input_ids"] or
-                    labels[attention == 1].tolist() != row["labels"] or (labels[attention == 0] != -100).any()):
-                raise ValueError(f"Padding changed the supervised tokens for {corpus}.")
-        print(json.dumps({"corpus": corpus, "rows": len(checks), "sequence_limit": sequence_limit,
-                          "over_limit": sum(row["tokens"] > sequence_limit for row in checks), "examples": checks}))
+        padded_by_split = {}
+        for split in ("train", "validation"):
+            split_examples = [example for example, check in zip(examples, checks) if check["split"] == split]
+            padded_by_split[split] = {}
+            for size in (1, 2, 4):
+                padded_tokens = 0
+                for start in range(0, len(split_examples), size):
+                    rows = split_examples[start:start + size]
+                    batch = collate(rows)
+                    for row, ids, labels, attention in zip(rows, batch["input_ids"], batch["labels"],
+                                                           batch["attention_mask"], strict=True):
+                        if (ids[attention == 1].tolist() != row["input_ids"] or
+                                labels[attention == 1].tolist() != row["labels"] or
+                                (labels[attention == 0] != -100).any()):
+                            raise ValueError(f"Padding changed the supervised tokens for {corpus}.")
+                        padded_tokens += int((attention == 0).sum())
+                padded_by_split[split][size] = padded_tokens
+        over_limit = sum(row["tokens"] > limit for row in checks)
+        all_fit &= over_limit == 0
+        print(json.dumps({"corpus": corpus, "rows": len(checks), "sequence_limit": limit,
+                          "longest": max(row["tokens"] for row in checks), "over_limit": over_limit,
+                          "padding_tokens_by_split": padded_by_split, "examples": checks}))
+    return all_fit
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--checkpoint-tokenizer", type=Path)
     parser.add_argument("--loss-masks", action="store_true")
+    parser.add_argument("--sequence-limit", type=int, help="Require every rendered row to fit without truncation")
     args, remaining = parser.parse_known_args()
     if args.loss_masks and not args.checkpoint_tokenizer:
         parser.error("--loss-masks needs the cached --checkpoint-tokenizer directory")
+    if args.sequence_limit is not None and (not args.loss_masks or args.sequence_limit < 1):
+        parser.error("--sequence-limit requires --loss-masks and a positive token limit")
     result = unittest.main(argv=[sys.argv[0], *remaining], exit=False).result
     if not result.wasSuccessful():
         sys.exit(1)
     if args.checkpoint_tokenizer:
         verify_template(args.checkpoint_tokenizer)
     if args.loss_masks:
-        verify_loss_masks(args.checkpoint_tokenizer)
+        all_fit = verify_loss_masks(args.checkpoint_tokenizer, args.sequence_limit)
+        if args.sequence_limit is not None and not all_fit:
+            sys.exit(1)
