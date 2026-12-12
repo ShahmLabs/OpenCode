@@ -4,6 +4,7 @@ import asyncio
 from base64 import b64encode
 import ctypes
 from ctypes import wintypes
+from hashlib import sha256
 from io import BytesIO
 import json
 import os
@@ -81,7 +82,61 @@ def client_image(handle):
         win32gui.DeleteObject(bitmap.GetHandle())
 
 
-def send_pointer(handle, x, y, click):
+class PointerInfo(ctypes.Structure):
+    _fields_ = [
+        ('kind', wintypes.UINT), ('id', wintypes.UINT), ('frame', wintypes.UINT), ('flags', wintypes.UINT),
+        ('device', wintypes.HANDLE), ('target', wintypes.HWND), ('point', wintypes.POINT),
+        ('other_locations', wintypes.POINT * 3), ('time', wintypes.DWORD), ('history', wintypes.UINT),
+        ('input', wintypes.INT), ('keys', wintypes.DWORD), ('counter', ctypes.c_uint64), ('button', wintypes.UINT),
+    ]
+
+
+class PenPacket(ctypes.Structure):
+    # POINTER_TYPE_INFO contains a union sized for the larger touch payload.
+    _fields_ = [('kind', wintypes.UINT), ('pointer', PointerInfo), ('payload', wintypes.UINT * 12)]
+
+
+def send_pen(handle, start, end):
+    """Send a foreground WinUI gesture without repositioning the system mouse."""
+    user = ctypes.WinDLL('user32', use_last_error=True)
+    user.CreateSyntheticPointerDevice.restype = wintypes.HANDLE
+    pen_type = 3
+    device = wintypes.HANDLE(user.CreateSyntheticPointerDevice(pen_type, 1, 3))
+    if not device:
+        raise ctypes.WinError(ctypes.get_last_error())
+    packet = PenPacket(kind=pen_type, pointer=PointerInfo(kind=pen_type))
+
+    def inject(flags):
+        packet.pointer.flags = flags
+        if not user.InjectSyntheticPointerInput(device, ctypes.byref(packet), 1):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def position(point):
+        target = win32gui.WindowFromPoint(point)
+        if (win32gui.GetForegroundWindow() != handle or not target
+                or win32gui.GetAncestor(target, win32con.GA_ROOT) != handle):
+            raise ValueError('WinUI needs a visible foreground target. Check the window before retrying.')
+        packet.pointer.point = wintypes.POINT(*point)
+        PointerLayer.position = point
+
+    try:
+        position(start)
+        control_overlay.ripple(*start)
+        inject(0x10006)  # DOWN | INRANGE | INCONTACT
+        try:
+            if end:
+                for step in range(1, 41):
+                    sleep(0.01)
+                    position(tuple(a + round((b - a) * step / 40) for a, b in zip(start, end)))
+                    inject(0x20006)  # UPDATE | INRANGE | INCONTACT
+        finally:
+            sleep(0.01)
+            inject(0x40000)  # UP at the last confirmed point
+    finally:
+        user.DestroySyntheticPointerDevice(device)
+
+
+def send_pointer(handle, x, y, click, end=None):
     screen = win32gui.ClientToScreen(handle, (x, y))
     target = handle
     while True:
@@ -92,13 +147,27 @@ def send_pointer(handle, x, y, click):
         if win32process.GetWindowThreadProcessId(child)[1] != win32process.GetWindowThreadProcessId(handle)[1]:
             raise ValueError('The target belongs to another process.')
         target = child
+    if click and win32gui.GetClassName(target) == 'Microsoft.UI.Content.DesktopChildSiteBridge':
+        send_pen(handle, screen, win32gui.ClientToScreen(handle, end) if end else None)
+        return
     PointerLayer.position = screen
     packed = win32api.MAKELONG(*local)
     win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, 0, packed)
     if click:
         control_overlay.ripple(*screen)
         win32gui.PostMessage(target, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, packed)
-        win32gui.PostMessage(target, win32con.WM_LBUTTONUP, 0, packed)
+        try:
+            if end is not None:
+                dx, dy = end[0] - x, end[1] - y
+                steps = min(100, max(2, max(abs(dx), abs(dy)) // 5))
+                for step in range(1, steps + 1):
+                    offset = round(dx * step / steps), round(dy * step / steps)
+                    packed = win32api.MAKELONG(local[0] + offset[0], local[1] + offset[1])
+                    PointerLayer.position = screen[0] + offset[0], screen[1] + offset[1]
+                    win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, packed)
+                    sleep(0.005)
+        finally:
+            win32gui.PostMessage(target, win32con.WM_LBUTTONUP, 0, packed)
 
 
 
@@ -133,6 +202,8 @@ class ActivityIndicator(Middleware):
     def __init__(self):
         self.lock = asyncio.Lock()
         self.monitor = None
+        self.session = None
+        self.last_view = None
 
     async def clear_when_idle(self, session):
         try:
@@ -145,6 +216,7 @@ class ActivityIndicator(Middleware):
         finally:
             async with self.lock:
                 if self.monitor is asyncio.current_task():
+                    self.last_view = None
                     PointerLayer.position = None
                     control_overlay.set_active(False)
                     self.monitor = None
@@ -165,6 +237,9 @@ class ActivityIndicator(Middleware):
             try:
                 sessions = await asyncio.to_thread(active_sessions)
                 session = next(iter(sessions)) if len(sessions) == 1 else None
+                if not session or session != self.session:
+                    self.last_view = None
+                self.session = session
                 return await call_next(context)
             finally:
                 self.monitor = asyncio.create_task(self.clear_when_idle(session))
@@ -177,7 +252,7 @@ def foreground_window(title):
     return window
 
 
-def register_semantic_tools(server):
+def register_semantic_tools(server, activity):
     frames = {}
 
     # The bundled status tool describes exclusive input ownership, which this profile never requests.
@@ -290,7 +365,7 @@ def register_semantic_tools(server):
         left, top = win32gui.ClientToScreen(handle, (0, 0))
         _, _, width, height = win32gui.GetClientRect(handle)
         targets = []
-        for key, element in observed_elements(window):
+        for _, element in observed_elements(window):
             role = element.ControlTypeName.removesuffix('Control')
             if role not in ('Button', 'TabItem', 'Edit', 'Hyperlink', 'CheckBox') or not element.IsEnabled:
                 continue
@@ -298,40 +373,55 @@ def register_semantic_tools(server):
             x = (rect.left + rect.right) // 2 - left
             y = (rect.top + rect.bottom) // 2 - top
             if 0 <= x < width and 0 <= y < height:
-                targets.append({'role': role, 'name': element.Name[:80], 'x': x, 'y': y, 'element_id': key})
+                targets.append((element.Name[:60], x, y))
             if len(targets) >= 40:
                 break
         return handle, targets
 
     @server.tool(name='ViewWindow')
-    async def view_window(window_id: str) -> list:
-        """For visual tasks, render just the selected window and return a frame ID and pixel dimensions for VirtualMouse."""
+    async def view_window(window_id: str, full_size: bool = False) -> list:
+        """Get a compact visual frame for VirtualMouse. Unchanged views reuse the image. Request full_size only for fine detail or a missing image."""
         handle, targets = await run_uia_affine(visual_targets, window_id)
         image = await asyncio.to_thread(client_image, handle)
-        buffer = BytesIO()
-        image.save(buffer, format='PNG')
+        native_size = image.size
+        signature = (window_id, native_size, sha256(image.tobytes()).digest(), targets, full_size)
+        if not full_size:
+            image.thumbnail((960, 720), Image.Resampling.LANCZOS)
         frame_id = secrets.token_hex(6)
         if len(frames) >= 8:
             frames.pop(next(iter(frames)))
-        frames[frame_id] = (window_id, image.size, monotonic())
-        return [f'Frame {frame_id}, width {image.width}, height {image.height}, origin top left. '
-                f'Use these measured centers for matching controls: {json.dumps(targets)}',
+        frames[frame_id] = (window_id, native_size, monotonic(), image.size)
+        header = f'Frame {frame_id}, {image.width}x{image.height}.'
+        if not full_size and signature == activity.last_view:
+            return [header + ' Unchanged. Reuse previous coordinates. If the action failed, change approach or stop.']
+        buffer = BytesIO()
+        image.save(buffer, format='PNG')
+        activity.last_view = signature
+        centers = [[name, round(x * image.width / native_size[0]), round(y * image.height / native_size[1])]
+                   for name, x, y in targets]
+        return [header + ' Centers [name,x,y]: ' + json.dumps(centers, ensure_ascii=False, separators=(',', ':')),
                 ToolImage(data=buffer.getvalue(), format='png')]
 
-    async def pointer_action(window_id, frame_id, x, y, action):
+    async def pointer_action(window_id, frame_id, x, y, action, end=None):
         frame = frames.get(frame_id)
         if not frame or frame[0] != window_id or monotonic() - frame[2] > 90:
             raise ValueError('Obtain a fresh ViewWindow frame for this window.')
         handle = await run_uia_affine(lambda: window_for(window_id).NativeWindowHandle)
-        width, height = frame[1]
+        width, height = frame[3]
         if win32gui.IsIconic(handle) or win32gui.GetClientRect(handle)[2:] != frame[1]:
             raise ValueError('Window geometry changed. Refresh ViewWindow.')
-        if not (0 <= x < width and 0 <= y < height):
-            raise ValueError('The point is outside the selected window.')
+        def native(px, py):
+            if not (0 <= px < width and 0 <= py < height):
+                raise ValueError('The point is outside the selected window.')
+            return round(px * frame[1][0] / width), round(py * frame[1][1] / height)
+
+        start = native(x, y)
+        destination = native(*end) if end else None
         if action == 'click':
-            frames.clear()
-        send_pointer(handle, x, y, action == 'click')
-        return f'Virtual {action} sent at ({x}, {y}). Verify the result in the selected app.'
+            for key in [key for key, value in frames.items() if value[0] == window_id]:
+                del frames[key]
+        await asyncio.to_thread(send_pointer, handle, *start, action == 'click', destination)
+        return 'Drag sent. Verify result.' if end else f'Virtual {action} sent at ({x}, {y}).'
 
     @server.tool(name='MovePointer')
     async def move_pointer(window_id: str, frame_id: str, x: int, y: int) -> str:
@@ -339,13 +429,17 @@ def register_semantic_tools(server):
         return await pointer_action(window_id, frame_id, x, y, 'move')
 
     @server.tool(name='VirtualMouse')
-    async def virtual_mouse(window_id: str, frame_id: str, x: int, y: int) -> str:
-        """Left-click a pixel from ViewWindow using the independent blue pointer. Reinspect to verify the app response."""
-        return await pointer_action(window_id, frame_id, x, y, 'click')
+    async def virtual_mouse(window_id: str, frame_id: str, x: int, y: int,
+                            end_x: int | None = None, end_y: int | None = None) -> str:
+        """Click at x,y or drag from x,y to end_x,end_y in ONE call for drawing or selection. Refresh after either."""
+        if (end_x is None) != (end_y is None):
+            raise ValueError('A drag requires both end_x and end_y.')
+        end = (end_x, end_y) if end_x is not None else None
+        return await pointer_action(window_id, frame_id, x, y, 'click', end)
 
     @server.tool(name='SelectTab')
     async def select_tab(window_id: str, element_id: str) -> str:
-        """Select a tab from InspectWindow or ViewWindow without clicking an arbitrary button."""
+        """Select a tab from InspectWindow without clicking an arbitrary button."""
         def select():
             element = selected_element(window_for(window_id), element_id)
             if element.ControlType != uia.ControlType.TabItemControl:
@@ -432,8 +526,9 @@ if __name__ == '__main__':
         'Verify each action in the target window. Respect tool permissions and user interruptions.'
     )
     server = windows_cli._build_mcp()
-    server.add_middleware(ActivityIndicator())
-    register_semantic_tools(server)
+    activity = ActivityIndicator()
+    server.add_middleware(activity)
+    register_semantic_tools(server, activity)
     try:
         windows_cli.main(args=[*sys.argv[1:], '--no-control'])
     finally:
