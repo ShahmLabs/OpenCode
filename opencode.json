@@ -82,7 +82,22 @@
       "action": "windows-mcp_*",
       "resource": "*",
       "effect": "ask"
-    }
+    },
+    { "action": "windows-mcp_ControlStatus", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_ListWindows", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_InspectWindow", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_ViewWindow", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_MovePointer", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_SelectTab", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_FocusWindow", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_OpenOutlook", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_OpenApp", "resource": "*", "effect": "allow" },
+    { "action": "awac_*", "resource": "*", "effect": "allow" },
+    { "action": "docs-mcp-server_list_libraries", "resource": "*", "effect": "allow" },
+    { "action": "docs-mcp-server_search_docs", "resource": "*", "effect": "allow" },
+    { "action": "browse_status", "resource": "*", "effect": "allow" },
+    { "action": "browse_tabs", "resource": "*", "effect": "allow" },
+    { "action": "browse_snapshot", "resource": "*", "effect": "allow" }
   ],
   "mcp": {
     "servers": {
@@ -134,7 +149,7 @@
           "--transport",
           "stdio",
           "--tools",
-          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,OpenOutlook"
+          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,OpenOutlook,ViewWindow,MovePointer,VirtualMouse,SelectTab"
         ],
         "type": "local"
       }

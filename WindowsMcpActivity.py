@@ -2,10 +2,14 @@
 
 import asyncio
 from base64 import b64encode
+import ctypes
+from ctypes import wintypes
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import subprocess
+import secrets
 import sys
 from time import monotonic, sleep
 from typing import Literal
@@ -13,10 +17,14 @@ from urllib.request import ProxyHandler, Request, build_opener
 import winreg
 
 from fastmcp.server.middleware import Middleware
+from fastmcp.utilities.types import Image as ToolImage
 from PIL import Image, ImageDraw, ImageFont
 from psutil import Error as ProcessError, Process
 import win32gui
 import win32process
+import win32con
+import win32api
+import win32ui
 from windows_mcp import __main__ as windows_cli, uia
 from windows_mcp.desktop import control_overlay
 from windows_mcp.desktop.overlay_bitmap import premultiplied_bgra
@@ -25,6 +33,75 @@ from windows_mcp.infrastructure import run_uia_affine
 
 
 NEW_OUTLOOK_APP_ID = 'Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows'
+
+
+class PointerLayer(control_overlay._Layer):
+    """Keep the overlay's cursor independent of Windows' physical pointer."""
+    position = None
+
+    def __init__(self, x, y, width, height, bgra, name, **kwargs):
+        self.is_pointer = name == 'cursor'
+        if self.is_pointer:
+            arrow = Image.new('RGBA', (width, height))
+            ImageDraw.Draw(arrow).polygon(
+                [(1, 1), (1, 25), (7, 20), (12, 30), (17, 27), (12, 17), (21, 17)],
+                fill='#2585ed', outline='white', width=2)
+            bgra = premultiplied_bgra(arrow, 1.0)
+            x, y = self.position or (-width, -height)
+        super().__init__(x, y, width, height, bgra, name, **kwargs)
+
+    def move(self, x, y):
+        if self.is_pointer:
+            x, y = self.position or (-self.width, -self.height)
+        super().move(x, y)
+
+
+def point_at(element):
+    rect = element.BoundingRectangle
+    PointerLayer.position = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
+    control_overlay.ripple(*PointerLayer.position)
+
+
+def client_image(handle):
+    if win32gui.IsIconic(handle):
+        raise ValueError('Restore the target window before visual inspection.')
+    _, _, width, height = win32gui.GetClientRect(handle)
+    if not width or not height or width * height > 24000000:
+        raise ValueError('The target window has an unsupported client size.')
+    source = win32gui.GetDC(handle)
+    dc = win32ui.CreateDCFromHandle(source)
+    memory = dc.CreateCompatibleDC()
+    bitmap = win32ui.CreateBitmap()
+    try:
+        bitmap.CreateCompatibleBitmap(dc, width, height)
+        memory.SelectObject(bitmap)
+        if not ctypes.windll.user32.PrintWindow(wintypes.HWND(handle), wintypes.HDC(memory.GetSafeHdc()), 3):
+            raise ValueError('The selected app could not render its window.')
+        return Image.frombytes('RGB', (width, height), bitmap.GetBitmapBits(True), 'raw', 'BGRX')
+    finally:
+        memory.DeleteDC()
+        win32gui.ReleaseDC(handle, source)
+        win32gui.DeleteObject(bitmap.GetHandle())
+
+
+def send_pointer(handle, x, y, click):
+    screen = win32gui.ClientToScreen(handle, (x, y))
+    target = handle
+    while True:
+        local = win32gui.ScreenToClient(target, screen)
+        child = win32gui.ChildWindowFromPointEx(target, local, 7)
+        if not child or child == target:
+            break
+        if win32process.GetWindowThreadProcessId(child)[1] != win32process.GetWindowThreadProcessId(handle)[1]:
+            raise ValueError('The target belongs to another process.')
+        target = child
+    PointerLayer.position = screen
+    packed = win32api.MAKELONG(*local)
+    win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, 0, packed)
+    if click:
+        control_overlay.ripple(*screen)
+        win32gui.PostMessage(target, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, packed)
+        win32gui.PostMessage(target, win32con.WM_LBUTTONUP, 0, packed)
 
 
 
@@ -71,6 +148,7 @@ class ActivityIndicator(Middleware):
         finally:
             async with self.lock:
                 if self.monitor is asyncio.current_task():
+                    PointerLayer.position = None
                     control_overlay.set_active(False)
                     self.monitor = None
 
@@ -133,6 +211,7 @@ def launch_outlook(edition):
 
 
 def register_semantic_tools(server):
+    frames = {}
     def window_for(window_id):
         try:
             process_id, handle = map(int, window_id.split(':'))
@@ -221,6 +300,82 @@ def register_semantic_tools(server):
         """Open Outlook (New Outlook, olk.exe) and return its foreground window ID. Choose classic only if explicitly requested."""
         return launch_outlook(edition)
 
+    def visual_targets(window_id):
+        window = window_for(window_id)
+        handle = window.NativeWindowHandle
+        left, top = win32gui.ClientToScreen(handle, (0, 0))
+        _, _, width, height = win32gui.GetClientRect(handle)
+        targets = []
+        for key, element in observed_elements(window):
+            role = element.ControlTypeName.removesuffix('Control')
+            if role not in ('Button', 'TabItem', 'Edit', 'Hyperlink', 'CheckBox') or not element.IsEnabled:
+                continue
+            rect = element.BoundingRectangle
+            x = (rect.left + rect.right) // 2 - left
+            y = (rect.top + rect.bottom) // 2 - top
+            if 0 <= x < width and 0 <= y < height:
+                targets.append({'role': role, 'name': element.Name[:80], 'x': x, 'y': y, 'element_id': key})
+            if len(targets) >= 40:
+                break
+        return handle, targets
+
+    @server.tool(name='ViewWindow')
+    async def view_window(window_id: str) -> list:
+        """For visual tasks, render just the selected window and return a frame ID and pixel dimensions for VirtualMouse."""
+        handle, targets = await run_uia_affine(visual_targets, window_id)
+        image = await asyncio.to_thread(client_image, handle)
+        buffer = BytesIO()
+        image.save(buffer, format='PNG')
+        frame_id = secrets.token_hex(6)
+        if len(frames) >= 8:
+            frames.pop(next(iter(frames)))
+        frames[frame_id] = (window_id, image.size, monotonic())
+        return [f'Frame {frame_id}, width {image.width}, height {image.height}, origin top left. '
+                f'Use these measured centers for matching controls: {json.dumps(targets)}',
+                ToolImage(data=buffer.getvalue(), format='png')]
+
+    async def pointer_action(window_id, frame_id, x, y, action):
+        frame = frames.get(frame_id)
+        if not frame or frame[0] != window_id or monotonic() - frame[2] > 90:
+            raise ValueError('Obtain a fresh ViewWindow frame for this window.')
+        handle = await run_uia_affine(lambda: window_for(window_id).NativeWindowHandle)
+        width, height = frame[1]
+        if win32gui.IsIconic(handle) or win32gui.GetClientRect(handle)[2:] != frame[1]:
+            raise ValueError('Window geometry changed. Refresh ViewWindow.')
+        if not (0 <= x < width and 0 <= y < height):
+            raise ValueError('The point is outside the selected window.')
+        if action == 'click':
+            frames.clear()
+        send_pointer(handle, x, y, action == 'click')
+        return f'Virtual {action} sent at ({x}, {y}). Verify the result in the selected app.'
+
+    @server.tool(name='MovePointer')
+    async def move_pointer(window_id: str, frame_id: str, x: int, y: int) -> str:
+        """Move the blue virtual pointer to a pixel from ViewWindow without clicking."""
+        return await pointer_action(window_id, frame_id, x, y, 'move')
+
+    @server.tool(name='VirtualMouse')
+    async def virtual_mouse(window_id: str, frame_id: str, x: int, y: int) -> str:
+        """Left-click a pixel from ViewWindow using the independent blue pointer. Reinspect to verify the app response."""
+        return await pointer_action(window_id, frame_id, x, y, 'click')
+
+    @server.tool(name='SelectTab')
+    async def select_tab(window_id: str, element_id: str) -> str:
+        """Select a tab from InspectWindow or ViewWindow without clicking an arbitrary button."""
+        def select():
+            element = selected_element(window_for(window_id), element_id)
+            if element.ControlType != uia.ControlType.TabItemControl:
+                raise ValueError('SelectTab requires a tab item.')
+            pattern = element.GetPattern(uia.PatternId.SelectionItemPattern)
+            if pattern is None:
+                raise ValueError('This tab does not support selection.')
+            point_at(element)
+            if not pattern.Select() or not pattern.IsSelected:
+                raise RuntimeError('Could not verify tab selection.')
+            return 'Tab selected.'
+
+        return await run_uia_affine(select)
+
     @server.tool(name='OpenApp')
     def open_app(start_menu_name: str) -> dict:
         """Open an installed application by its exact Start Menu name. For Outlook, use OpenOutlook."""
@@ -256,6 +411,7 @@ def register_semantic_tools(server):
             if action is None:
                 raise ValueError('The selected control does not expose an accessibility invoke action.')
             name, title = element.Name, window.Name
+            point_at(element)
             if not action.Invoke():
                 raise RuntimeError('Windows accessibility did not invoke the control.')
             return f'Invoked {name} in {title}.'
@@ -270,6 +426,7 @@ def register_semantic_tools(server):
             pattern = element.GetPattern(uia.PatternId.ValuePattern)
             if pattern is None or pattern.IsReadOnly:
                 raise ValueError('The selected element does not expose a writable accessibility value.')
+            point_at(element)
             if not pattern.SetValue(value) or pattern.Value != value:
                 raise RuntimeError('The accessibility value could not be verified. Inspect before retrying.')
             return 'The selected element contains the requested value.'
@@ -278,6 +435,7 @@ def register_semantic_tools(server):
 
 
 if __name__ == '__main__':
+    control_overlay._Layer = PointerLayer
     control_overlay._notice_bitmap = notice_bitmap
     server = windows_cli._build_mcp()
     server.add_middleware(ActivityIndicator())
