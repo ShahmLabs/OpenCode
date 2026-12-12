@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
 import { isAbsolute, join, win32 } from 'node:path';
 
 const desktopPrefix = 'windows-mcp_';
-const inspectionTools = new Set(['DisplayInventory', 'Wait', 'WaitFor']);
+const inspectionTools = new Set(['DisplayInventory', 'Wait', 'WaitFor', 'ListWindows', 'InspectWindow', 'ViewWindow']);
 
 export function desktopActionNeedsClearance(tool, input) {
   if (!tool.startsWith(desktopPrefix)) return false;
@@ -35,7 +35,9 @@ export default {
     const pendingShell = new Map();
     const deniedSessions = new Map();
     const workspace = process.env.OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE;
-    const stateHome = process.env.XDG_STATE_HOME;
+    // Desktop can start its bundled CLI without the launcher's XDG variables.
+    const stateHome = process.env.XDG_STATE_HOME ||
+      (process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'OpenCode-Local27B', 'state'));
     const stateDirectory = stateHome && isAbsolute(stateHome) && join(stateHome, 'guardian-desktop-denials');
     let listening = false;
 

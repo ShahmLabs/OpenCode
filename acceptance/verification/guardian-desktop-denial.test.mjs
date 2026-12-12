@@ -11,6 +11,7 @@ test('desktop inspection modes remain available after a denial', () => {
   for (const [name, input] of [
     ['ControlStatus', { release: false }], ['ControlStatus', { release: true }],
     ['DisplayInventory', {}], ['Wait', {}], ['WaitFor', {}],
+    ['ListWindows', {}], ['InspectWindow', {}], ['ViewWindow', {}],
     ['Screenshot', {}], ['Snapshot', { save_path: null }],
     ['Clipboard', { mode: 'get' }], ['Process', { mode: 'list' }],
   ]) {
