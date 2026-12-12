@@ -338,7 +338,7 @@ def register_semantic_tools(server, activity):
 
     @server.tool(name='InspectWindow')
     async def inspect_window(window_id: str, name_contains: str = '') -> dict:
-        """Read window controls. Filter by name_contains for nested folders. Use InvokeControl only on items with action invoke or select."""
+        """Read controls without screenshots. Filter by name_contains to find a named target. Use InvokeControl for invoke/select actions."""
         def read():
             window = window_for(window_id)
             elements = []
@@ -380,7 +380,7 @@ def register_semantic_tools(server, activity):
 
     @server.tool(name='ViewWindow')
     async def view_window(window_id: str, full_size: bool = False) -> list:
-        """Get a compact visual frame for VirtualMouse. Unchanged views reuse the image. Request full_size only for fine detail or a missing image."""
+        """Get pixels for visual work or controls absent from InspectWindow. Unchanged views reuse the image. Use full_size for fine detail."""
         handle, targets = await run_uia_affine(visual_targets, window_id)
         image = await asyncio.to_thread(client_image, handle)
         native_size = image.size
@@ -430,12 +430,22 @@ def register_semantic_tools(server, activity):
 
     @server.tool(name='VirtualMouse')
     async def virtual_mouse(window_id: str, frame_id: str, x: int, y: int,
-                            end_x: int | None = None, end_y: int | None = None) -> str:
-        """Click at x,y or drag to end_x,end_y in ONE call. Each click or drag invalidates all frames for this window. Call ViewWindow again before the next action."""
+                            end_x: int | None = None, end_y: int | None = None,
+                            return_frame: bool = False) -> list:
+        """Click at x,y or drag to end_x,end_y in ONE call. Old frames expire. Set return_frame=true for the next view and frame ID in this call."""
         if (end_x is None) != (end_y is None):
             raise ValueError('A drag requires both end_x and end_y.')
         end = (end_x, end_y) if end_x is not None else None
-        return await pointer_action(window_id, frame_id, x, y, 'click', end)
+        result = await pointer_action(window_id, frame_id, x, y, 'click', end)
+        if not return_frame:
+            return [result]
+        # Posted mouse events are asynchronous. Let the window paint before sampling it.
+        await asyncio.sleep(0.15)
+        try:
+            view = await view_window(window_id)
+        except Exception:
+            return [result + ' No follow-up frame available. Check the window before acting again.']
+        return [result, *view]
 
     @server.tool(name='SelectTab')
     async def select_tab(window_id: str, element_id: str) -> str:
