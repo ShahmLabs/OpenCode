@@ -3,7 +3,7 @@
   "model": "ollama/DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs",
   "compaction": {
     "auto": true,
-    "background": true,
+    "background": false,
     "buffer": "10%"
   },
   "experimental": {

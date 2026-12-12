@@ -386,7 +386,7 @@ def register_semantic_tools(server, activity):
         native_size = image.size
         signature = (window_id, native_size, sha256(image.tobytes()).digest(), targets, full_size)
         if not full_size:
-            image.thumbnail((960, 720), Image.Resampling.LANCZOS)
+            image.thumbnail((704, 528), Image.Resampling.LANCZOS)
         frame_id = secrets.token_hex(6)
         if len(frames) >= 8:
             frames.pop(next(iter(frames)))
@@ -431,7 +431,7 @@ def register_semantic_tools(server, activity):
     @server.tool(name='VirtualMouse')
     async def virtual_mouse(window_id: str, frame_id: str, x: int, y: int,
                             end_x: int | None = None, end_y: int | None = None) -> str:
-        """Click at x,y or drag from x,y to end_x,end_y in ONE call for drawing or selection. Refresh after either."""
+        """Click at x,y or drag to end_x,end_y in ONE call. Each click or drag invalidates all frames for this window. Call ViewWindow again before the next action."""
         if (end_x is None) != (end_y is None):
             raise ValueError('A drag requires both end_x and end_y.')
         end = (end_x, end_y) if end_x is not None else None

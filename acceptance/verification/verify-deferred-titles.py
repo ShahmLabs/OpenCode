@@ -1,4 +1,4 @@
-"""Check first-response and title order on the installed OpenCode server."""
+"""Check local titles and manual renames on the installed OpenCode server."""
 
 import argparse
 import json
@@ -102,6 +102,13 @@ def run_arm(root, config, production, candidate, executable):
                             raise RuntimeError("The deferred title did not start")
                         time.sleep(.025)
                     request(f"/api/session/{sid}", {"title": rename}, method="PATCH")
+                if candidate and given is None and not rename:
+                    request(f"/api/experimental/session/{sid}/wait", {})
+                    saved = request(f"/api/session/{sid}")
+                    assert (saved.get("data") or saved)["title"] == "Topic: Warehouse inventory reconciliation."
+                    request(f"/api/session/{sid}/prompt", {"text": "Check the stock count. Reply only ORBIT-74."})
+                    # Desktop regenerates with an empty title, including during an active turn.
+                    request(f"/api/session/{sid}", {"title": ""}, method="PATCH")
                 request(f"/api/experimental/session/{sid}/wait", {})
                 deadline = time.monotonic() + 12
                 while True:
@@ -143,15 +150,16 @@ if __name__ == "__main__":
         (config / "plugins/00-observer.js").write_text(OBSERVER, encoding="utf-8")
         control = run_arm(root / "control", config, production, False, executable)[0]
         automatic, manual, renamed = run_arm(root / "candidate", config, production, True, executable)
-        for row in (control, automatic, manual, renamed):
+        for row in (control, manual, renamed):
             assert row["answer"] == "ORBIT-74" and row["title"], row
+        assert automatic["answer"] == "ORBIT-74ORBIT-74", automatic
         for row in (manual, renamed):
             assert row["title"] == row["manual"], row
-        for row in (manual, renamed):
+        for row in (automatic, manual, renamed):
             assert not any(event["kind"] == "provider-title" for event in row["events"]), row
         baseline = {event["kind"]: event["at"] for event in control["events"]}
         assert baseline["provider-title"] < baseline["session.text.ended"], control
+        assert automatic["title"] == "Check the stock count.", automatic
         expected = {event["kind"]: event["at"] for event in automatic["events"]}
-        assert expected["provider-title"] >= expected["session.execution.succeeded"] >= expected["session.text.ended"], automatic
-        race = {event["kind"]: event["at"] for event in renamed["events"]}
-        assert race["session.renamed"] < race["session.text.ended"], renamed
+        assert sum(event["kind"] == "title-hook" for event in automatic["events"]) == 2, automatic
+        assert expected["session.renamed"] <= expected["session.text.ended"], automatic
