@@ -15,6 +15,8 @@ if not exist "%OPENCODE_PROFILE%" mkdir "%OPENCODE_PROFILE%"
 if not exist "%OPENCODE_PROFILE%\plugins" (
   mkdir "%OPENCODE_PROFILE%\plugins" || exit /b 1
 )
+fc /b "%~dp0SkillCatalog.mjs" "%OPENCODE_PROFILE%\plugins\skill-catalog.js" >nul 2>&1
+if errorlevel 1 copy /y "%~dp0SkillCatalog.mjs" "%OPENCODE_PROFILE%\plugins\skill-catalog.js" >nul || exit /b 1
 fc /b "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul || exit /b 1
 fc /b "%~dp0DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul 2>&1
