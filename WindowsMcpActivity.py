@@ -96,7 +96,19 @@ class PenPacket(ctypes.Structure):
     _fields_ = [('kind', wintypes.UINT), ('pointer', PointerInfo), ('payload', wintypes.UINT * 12)]
 
 
-def send_pen(handle, start, end):
+def curve_points(points):
+    """Sample a Catmull-Rom stroke through the supplied native pixels."""
+    closed = points[0] == points[-1]
+    padded = [points[-2] if closed else points[0], *points, points[1] if closed else points[-1]]
+    for a, b, c, d in zip(padded, padded[1:], padded[2:], padded[3:]):
+        steps = min(80, max(4, max(abs(x-y) for x, y in zip(b, c)) // 4))
+        for step in range(1, steps + 1):
+            t = step / steps
+            yield tuple(round(q + 0.5 * t * ((r-p) + t * ((2*p-5*q+4*r-s) + t * (3*q-3*r+s-p))))
+                        for p, q, r, s in zip(a, b, c, d))
+
+
+def send_pen(handle, start, path):
     """Send a foreground WinUI gesture without repositioning the system mouse."""
     user = ctypes.WinDLL('user32', use_last_error=True)
     user.CreateSyntheticPointerDevice.restype = wintypes.HANDLE
@@ -124,11 +136,10 @@ def send_pen(handle, start, end):
         control_overlay.ripple(*start)
         inject(0x10006)  # DOWN | INRANGE | INCONTACT
         try:
-            if end:
-                for step in range(1, 41):
-                    sleep(0.01)
-                    position(tuple(a + round((b - a) * step / 40) for a, b in zip(start, end)))
-                    inject(0x20006)  # UPDATE | INRANGE | INCONTACT
+            for point in path:
+                sleep(0.01)
+                position(point)
+                inject(0x20006)  # UPDATE | INRANGE | INCONTACT
         finally:
             sleep(0.01)
             inject(0x40000)  # UP at the last confirmed point
@@ -136,7 +147,7 @@ def send_pen(handle, start, end):
         user.DestroySyntheticPointerDevice(device)
 
 
-def send_pointer(handle, x, y, click, end=None):
+def send_pointer(handle, x, y, click, end=None, curve=None):
     screen = win32gui.ClientToScreen(handle, (x, y))
     target = handle
     while True:
@@ -147,8 +158,14 @@ def send_pointer(handle, x, y, click, end=None):
         if win32process.GetWindowThreadProcessId(child)[1] != win32process.GetWindowThreadProcessId(handle)[1]:
             raise ValueError('The target belongs to another process.')
         target = child
-    if click and win32gui.GetClassName(target) == 'Microsoft.UI.Content.DesktopChildSiteBridge':
-        send_pen(handle, screen, win32gui.ClientToScreen(handle, end) if end else None)
+    pen = click and win32gui.GetClassName(target) == 'Microsoft.UI.Content.DesktopChildSiteBridge'
+    path = curve or []
+    if end is not None:
+        dx, dy = end[0] - x, end[1] - y
+        steps = 40 if pen else min(100, max(2, max(abs(dx), abs(dy)) // 5))
+        path = [(x + round(dx * i / steps), y + round(dy * i / steps)) for i in range(1, steps + 1)]
+    if pen:
+        send_pen(handle, screen, [win32gui.ClientToScreen(handle, point) for point in path])
         return
     PointerLayer.position = screen
     packed = win32api.MAKELONG(*local)
@@ -157,15 +174,11 @@ def send_pointer(handle, x, y, click, end=None):
         control_overlay.ripple(*screen)
         win32gui.PostMessage(target, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, packed)
         try:
-            if end is not None:
-                dx, dy = end[0] - x, end[1] - y
-                steps = min(100, max(2, max(abs(dx), abs(dy)) // 5))
-                for step in range(1, steps + 1):
-                    offset = round(dx * step / steps), round(dy * step / steps)
-                    packed = win32api.MAKELONG(local[0] + offset[0], local[1] + offset[1])
-                    PointerLayer.position = screen[0] + offset[0], screen[1] + offset[1]
-                    win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, packed)
-                    sleep(0.005)
+            for px, py in path:
+                packed = win32api.MAKELONG(local[0] + px - x, local[1] + py - y)
+                PointerLayer.position = screen[0] + px - x, screen[1] + py - y
+                win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, packed)
+                sleep(0.005)
         finally:
             win32gui.PostMessage(target, win32con.WM_LBUTTONUP, 0, packed)
 
@@ -359,7 +372,7 @@ def register_semantic_tools(server, activity):
 
         return await run_uia_affine(read)
 
-    def visual_targets(window_id):
+    def visual_targets(window_id, name_contains):
         window = window_for(window_id)
         handle = window.NativeWindowHandle
         left, top = win32gui.ClientToScreen(handle, (0, 0))
@@ -367,24 +380,26 @@ def register_semantic_tools(server, activity):
         targets = []
         for _, element in observed_elements(window):
             role = element.ControlTypeName.removesuffix('Control')
-            if role not in ('Button', 'TabItem', 'Edit', 'Hyperlink', 'CheckBox') or not element.IsEnabled:
+            if role not in ('Button', 'TabItem', 'Edit', 'Hyperlink', 'CheckBox', 'RadioButton', 'ListItem') or not element.IsEnabled:
+                continue
+            if name_contains and name_contains.casefold() not in element.Name.casefold():
                 continue
             rect = element.BoundingRectangle
             x = (rect.left + rect.right) // 2 - left
             y = (rect.top + rect.bottom) // 2 - top
             if 0 <= x < width and 0 <= y < height:
                 targets.append((element.Name[:60], x, y))
-            if len(targets) >= 40:
+            if len(targets) > 40:
                 break
         return handle, targets
 
     @server.tool(name='ViewWindow')
-    async def view_window(window_id: str, full_size: bool = False) -> list:
-        """Get pixels for visual work or controls absent from InspectWindow. Unchanged views reuse the image. Use full_size for fine detail."""
-        handle, targets = await run_uia_affine(visual_targets, window_id)
+    async def view_window(window_id: str, full_size: bool = False, name_contains: str = '') -> list:
+        """Get a visual frame. Filter control centers by name_contains to locate tools or colors. Use full_size for fine detail."""
+        handle, targets = await run_uia_affine(visual_targets, window_id, name_contains)
         image = await asyncio.to_thread(client_image, handle)
         native_size = image.size
-        signature = (window_id, native_size, sha256(image.tobytes()).digest(), targets, full_size)
+        signature = (window_id, native_size, sha256(image.tobytes()).digest(), full_size)
         if not full_size:
             image.thumbnail((704, 528), Image.Resampling.LANCZOS)
         frame_id = secrets.token_hex(6)
@@ -392,17 +407,22 @@ def register_semantic_tools(server, activity):
             frames.pop(next(iter(frames)))
         frames[frame_id] = (window_id, native_size, monotonic(), image.size)
         header = f'Frame {frame_id}, {image.width}x{image.height}.'
-        if not full_size and signature == activity.last_view:
+        if len(targets) > 40:
+            header += ' First 40 centers only. Filter by name_contains for more.'
+        unchanged = not full_size and signature == activity.last_view
+        if unchanged and not name_contains:
             return [header + ' Unchanged. Reuse previous coordinates. If the action failed, change approach or stop.']
+        centers = [[name, round(x * image.width / native_size[0]), round(y * image.height / native_size[1])]
+                   for name, x, y in targets[:40]]
+        header += ' Centers [name,x,y]: ' + json.dumps(centers, ensure_ascii=False, separators=(',', ':'))
+        if unchanged:
+            return [header + ' Image unchanged.']
         buffer = BytesIO()
         image.save(buffer, format='PNG')
         activity.last_view = signature
-        centers = [[name, round(x * image.width / native_size[0]), round(y * image.height / native_size[1])]
-                   for name, x, y in targets]
-        return [header + ' Centers [name,x,y]: ' + json.dumps(centers, ensure_ascii=False, separators=(',', ':')),
-                ToolImage(data=buffer.getvalue(), format='png')]
+        return [header, ToolImage(data=buffer.getvalue(), format='png')]
 
-    async def pointer_action(window_id, frame_id, x, y, action, end=None):
+    async def pointer_action(window_id, frame_id, x, y, action, end=None, curve=None):
         frame = frames.get(frame_id)
         if not frame or frame[0] != window_id or monotonic() - frame[2] > 90:
             raise ValueError('Obtain a fresh ViewWindow frame for this window.')
@@ -417,11 +437,16 @@ def register_semantic_tools(server, activity):
 
         start = native(x, y)
         destination = native(*end) if end else None
+        path = None
+        if curve is not None:
+            path = list(curve_points([start, *(native(*point) for point in curve)]))
+            if any(not (0 <= px < frame[1][0] and 0 <= py < frame[1][1]) for px, py in path):
+                raise ValueError('The curve extends outside the selected window.')
         if action == 'click':
             for key in [key for key, value in frames.items() if value[0] == window_id]:
                 del frames[key]
-        await asyncio.to_thread(send_pointer, handle, *start, action == 'click', destination)
-        return 'Drag sent. Verify result.' if end else f'Virtual {action} sent at ({x}, {y}).'
+        await asyncio.to_thread(send_pointer, handle, *start, action == 'click', destination, path)
+        return 'Drag sent.' if end or curve else f'Virtual {action} sent at ({x}, {y}).'
 
     @server.tool(name='MovePointer')
     async def move_pointer(window_id: str, frame_id: str, x: int, y: int) -> str:
@@ -431,12 +456,17 @@ def register_semantic_tools(server, activity):
     @server.tool(name='VirtualMouse')
     async def virtual_mouse(window_id: str, frame_id: str, x: int, y: int,
                             end_x: int | None = None, end_y: int | None = None,
-                            return_frame: bool = False) -> list:
-        """Click at x,y or drag to end_x,end_y in ONE call. Old frames expire. Set return_frame=true for the next view and frame ID in this call."""
+                            return_frame: bool | None = None,
+                            curve: list[list[int]] | None = None) -> list:
+        """Click at x,y. For a straight drag add end_x,end_y. For a freehand curve instead pass 2-32 subsequent [x,y] points, ending at the start to close. Drags return a fresh frame by default. Never reuse the old ID."""
         if (end_x is None) != (end_y is None):
             raise ValueError('A drag requires both end_x and end_y.')
         end = (end_x, end_y) if end_x is not None else None
-        result = await pointer_action(window_id, frame_id, x, y, 'click', end)
+        if curve is not None and (end or not 2 <= len(curve) <= 32 or any(len(point) != 2 for point in curve)):
+            raise ValueError('Use 2-32 [x,y] curve points without a straight drag endpoint.')
+        result = await pointer_action(window_id, frame_id, x, y, 'click', end, curve)
+        if return_frame is None:
+            return_frame = end is not None or curve is not None
         if not return_frame:
             return [result]
         # Posted mouse events are asynchronous. Let the window paint before sampling it.
