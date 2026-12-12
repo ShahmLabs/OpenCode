@@ -1,13 +1,15 @@
 """Expose semantic desktop control with an activity cue."""
 
 import asyncio
-import logging
+from base64 import b64encode
+import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 from time import monotonic, sleep
 from typing import Literal
+from urllib.request import ProxyHandler, Request, build_opener
 import winreg
 
 from fastmcp.server.middleware import Middleware
@@ -20,14 +22,10 @@ from windows_mcp.desktop import control_overlay
 from windows_mcp.desktop.overlay_bitmap import premultiplied_bgra
 from windows_mcp.desktop.utils import resolve_known_folder_guid_path
 from windows_mcp.infrastructure import run_uia_affine
-from windows_mcp.tools.control_policy import requires_control
 
 
-READ_ONLY_TOOLS = {'ListWindows', 'InspectWindow'}
 NEW_OUTLOOK_APP_ID = 'Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows'
-INDICATOR_DELAY_SECONDS = 0.4
-INDICATOR_MINIMUM_SECONDS = 0.75
-logger = logging.getLogger(__name__)
+
 
 
 def notice_bitmap(screen_width):
@@ -44,42 +42,57 @@ def notice_bitmap(screen_width):
     return width, height, premultiplied_bgra(notice, 1.0)
 
 
+def active_sessions():
+    service = Path(os.environ['LOCALAPPDATA']) / 'OpenCode-Local27B/config/opencode/service.json'
+    try:
+        password = json.loads(service.read_text(encoding='utf-8-sig'))['password']
+        auth = b64encode(f'opencode:{password}'.encode()).decode()
+        request = Request('http://127.0.0.1:28894/api/session/active',
+                          headers={'Authorization': f'Basic {auth}'})
+        with build_opener(ProxyHandler({})).open(request, timeout=1) as response:
+            return set(json.load(response)['data'])
+    except (OSError, KeyError, TypeError, ValueError):
+        return set()
+
+
 class ActivityIndicator(Middleware):
     def __init__(self):
         self.lock = asyncio.Lock()
+        self.monitor = None
+
+    async def clear_when_idle(self, session):
+        try:
+            while session:
+                await asyncio.sleep(0.5)
+                if session not in await asyncio.to_thread(active_sessions):
+                    break
+            if not session:
+                await asyncio.sleep(1)
+        finally:
+            async with self.lock:
+                if self.monitor is asyncio.current_task():
+                    control_overlay.set_active(False)
+                    self.monitor = None
 
     async def on_call_tool(self, context, call_next):
-        if (context.message.name in READ_ONLY_TOOLS
-                or not requires_control('balanced', context.message.name, context.message.arguments)):
+        if context.message.name == 'ControlStatus':
             return await call_next(context)
         async with self.lock:
             if context.message.name == 'InvokeControl' and not (context.message.arguments or {}).get('window_id'):
                 foreground_window((context.message.arguments or {}).get('window_title'))
-            loop = asyncio.get_running_loop()
-            visible_at = None
-
-            def show_indicator():
-                nonlocal visible_at
-                try:
-                    control_overlay.start()
-                    if control_overlay.set_active(True):
-                        visible_at = loop.time()
-                    else:
-                        control_overlay.stop()
-                        logger.warning('Could not show the OpenCode desktop activity indicator.')
-                except Exception:
-                    logger.exception('Could not show the OpenCode desktop activity indicator.')
-
-            timer = loop.call_later(INDICATOR_DELAY_SECONDS, show_indicator)
+            if self.monitor is None:
+                control_overlay.start()
+                if not control_overlay.set_active(True):
+                    raise RuntimeError('Could not show the desktop control indicator.')
+            else:
+                self.monitor.cancel()
+            session = None
             try:
+                sessions = await asyncio.to_thread(active_sessions)
+                session = next(iter(sessions)) if len(sessions) == 1 else None
                 return await call_next(context)
             finally:
-                timer.cancel()
-                if visible_at is not None:
-                    try:
-                        await asyncio.sleep(max(0, visible_at + INDICATOR_MINIMUM_SECONDS - loop.time()))
-                    finally:
-                        control_overlay.set_active(False)
+                self.monitor = asyncio.create_task(self.clear_when_idle(session))
 
 
 def foreground_window(title):
@@ -92,7 +105,20 @@ def foreground_window(title):
 def launch_outlook(edition):
     if edition == 'new':
         os.startfile(f'shell:AppsFolder\\{NEW_OUTLOOK_APP_ID}')
-        return {'requested': 'New Outlook', 'app_id': NEW_OUTLOOK_APP_ID}
+        deadline = monotonic() + 15
+        while monotonic() < deadline:
+            handle = win32gui.GetForegroundWindow()
+            if handle:
+                pid = win32process.GetWindowThreadProcessId(handle)[1]
+                try:
+                    if Process(pid).name().casefold() == 'olk.exe' and win32gui.GetWindowText(handle):
+                        return {'opened': 'New Outlook', 'process': 'olk.exe',
+                                'window_id': f'{pid}:{handle}', 'foreground': True}
+                except ProcessError:
+                    pass
+            sleep(0.25)
+        raise RuntimeError('New Outlook activation was requested but its foreground window was not confirmed. '
+                           'Check ListWindows with process_name="olk.exe" before any further action.')
 
     key = r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE'
     try:
@@ -191,8 +217,8 @@ def register_semantic_tools(server):
         return await run_uia_affine(read)
 
     @server.tool(name='OpenOutlook')
-    def open_outlook(edition: Literal['classic', 'new'] = 'classic') -> dict:
-        """Request the installed Outlook desktop app. Plain Outlook means Classic Outlook here. Use new only for an explicit New Outlook request."""
+    def open_outlook(edition: Literal['new', 'classic'] = 'new') -> dict:
+        """Open Outlook (New Outlook, olk.exe) and return its foreground window ID. Choose classic only if explicitly requested."""
         return launch_outlook(edition)
 
     @server.tool(name='OpenApp')
