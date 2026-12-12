@@ -8,13 +8,10 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-import subprocess
 import secrets
 import sys
 from time import monotonic, sleep
-from typing import Literal
 from urllib.request import ProxyHandler, Request, build_opener
-import winreg
 
 from fastmcp.server.middleware import Middleware
 from fastmcp.utilities.types import Image as ToolImage
@@ -30,9 +27,9 @@ from windows_mcp.desktop import control_overlay
 from windows_mcp.desktop.overlay_bitmap import premultiplied_bgra
 from windows_mcp.desktop.utils import resolve_known_folder_guid_path
 from windows_mcp.infrastructure import run_uia_affine
+from windows_mcp.infrastructure.thread_affinity import uia_worker_status
 
 
-NEW_OUTLOOK_APP_ID = 'Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows'
 
 
 class PointerLayer(control_overlay._Layer):
@@ -180,53 +177,24 @@ def foreground_window(title):
     return window
 
 
-def new_outlook_windows():
-    matches = []
-
-    def collect(handle, _):
-        if win32gui.IsWindowVisible(handle) and win32gui.GetWindowText(handle):
-            pid = win32process.GetWindowThreadProcessId(handle)[1]
-            try:
-                if Process(pid).name().casefold() == 'olk.exe':
-                    matches.append({'process': 'olk.exe', 'window_id': f'{pid}:{handle}',
-                                    'foreground': handle == win32gui.GetForegroundWindow()})
-            except ProcessError:
-                pass
-        return True
-
-    win32gui.EnumWindows(collect, None)
-    return matches
-
-
-def launch_outlook(edition):
-    if edition == 'new':
-        matches = new_outlook_windows()
-        if not matches:
-            os.startfile(f'shell:AppsFolder\\{NEW_OUTLOOK_APP_ID}')
-        deadline = monotonic() + 15
-        while not matches and monotonic() < deadline:
-            sleep(0.25)
-            matches = new_outlook_windows()
-        if not matches:
-            raise RuntimeError('No New Outlook window appeared within 15 seconds.')
-        if len(matches) > 1:
-            return {'windows': matches, 'instruction': 'Use ListWindows with process_name="olk.exe" to identify the target.'}
-        return {'opened': 'New Outlook', **matches[0]}
-
-    key = r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE'
-    try:
-        executable = Path(winreg.QueryValue(winreg.HKEY_LOCAL_MACHINE, key))
-    except FileNotFoundError as error:
-        raise ValueError('Classic Outlook is not registered on this PC.') from error
-    if not executable.is_absolute() or executable.name.casefold() != 'outlook.exe' or not executable.is_file():
-        raise ValueError('The registered Classic Outlook executable is unavailable.')
-    process = subprocess.Popen([str(executable)], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return {'requested': 'Classic Outlook', 'executable': str(executable), 'pid': process.pid}
-
-
 def register_semantic_tools(server):
     frames = {}
+
+    # The bundled status tool describes exclusive input ownership, which this profile never requests.
+    server._local_provider.remove_tool('ControlStatus')
+
+    @server.tool(name='ControlStatus')
+    def control_status(release: bool = False) -> dict:
+        """Report window-scoped desktop tools. No exclusive input lease is required. release is accepted for older callers."""
+        return {
+            'mode': 'window-scoped',
+            'available': ['accessibility', 'window capture', 'virtual pointer', 'app launch'],
+            'physical_input_owner': 'user',
+            'ui_busy': uia_worker_status()['busy'],
+            'next': 'No exclusive lease to release.' if release else
+                    'Proceed with ListWindows or OpenApp. Use InspectWindow or ViewWindow on the target.',
+        }
+
     def window_for(window_id):
         try:
             process_id, handle = map(int, window_id.split(':'))
@@ -316,11 +284,6 @@ def register_semantic_tools(server):
 
         return await run_uia_affine(read)
 
-    @server.tool(name='OpenOutlook')
-    def open_outlook(edition: Literal['new', 'classic'] = 'new') -> dict:
-        """Find or open New Outlook (olk.exe), including background windows. Choose classic only if explicitly requested."""
-        return launch_outlook(edition)
-
     def visual_targets(window_id):
         window = window_for(window_id)
         handle = window.NativeWindowHandle
@@ -399,10 +362,8 @@ def register_semantic_tools(server):
 
     @server.tool(name='OpenApp')
     def open_app(start_menu_name: str) -> dict:
-        """Open an installed application by its exact Start Menu name. For Outlook, use OpenOutlook."""
+        """Open an installed application by its exact Start Menu name."""
         name = start_menu_name.strip().lower()
-        if 'outlook' in name:
-            raise ValueError('Use OpenOutlook to select the correct Outlook edition.')
         desktop = windows_cli._get_desktop()
         app_id = desktop.get_apps_from_start_menu().get(name)
         if not app_id:
@@ -465,6 +426,11 @@ def register_semantic_tools(server):
 if __name__ == '__main__':
     control_overlay._Layer = PointerLayer
     control_overlay._notice_bitmap = notice_bitmap
+    windows_cli.instructions = (
+        'Use window-scoped desktop tools directly. The user retains the physical mouse and keyboard. '
+        'Start with ListWindows or OpenApp. Use InspectWindow for controls and ViewWindow for visual tasks. '
+        'Verify each action in the target window. Respect tool permissions and user interruptions.'
+    )
     server = windows_cli._build_mcp()
     server.add_middleware(ActivityIndicator())
     register_semantic_tools(server)

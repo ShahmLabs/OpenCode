@@ -90,7 +90,6 @@
     { "action": "windows-mcp_MovePointer", "resource": "*", "effect": "allow" },
     { "action": "windows-mcp_SelectTab", "resource": "*", "effect": "allow" },
     { "action": "windows-mcp_FocusWindow", "resource": "*", "effect": "allow" },
-    { "action": "windows-mcp_OpenOutlook", "resource": "*", "effect": "allow" },
     { "action": "windows-mcp_OpenApp", "resource": "*", "effect": "allow" },
     { "action": "awac_*", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_list_libraries", "resource": "*", "effect": "allow" },
@@ -149,7 +148,7 @@
           "--transport",
           "stdio",
           "--tools",
-          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,OpenOutlook,ViewWindow,MovePointer,VirtualMouse,SelectTab"
+          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,ViewWindow,MovePointer,VirtualMouse,SelectTab"
         ],
         "type": "local"
       }
