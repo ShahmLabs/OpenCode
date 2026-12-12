@@ -117,7 +117,7 @@
       },
       "browse": {
         "type": "local",
-        "codemode": false,
+        "codemode": true,
         "command": ["{env:USERPROFILE}/.local/bin/browse.exe", "mcp"],
           "environment": {
             "XDG_DATA_HOME": "{env:USERPROFILE}/.local/share"
