@@ -11,6 +11,7 @@
   },
   "providers": {
     "ollama": {
+      "package": "@opencode/ai/providers/openai-compatible",
       "settings": {
         "baseURL": "http://127.0.0.1:11434/v1"
       },
@@ -20,6 +21,8 @@
     }
   },
   "permissions": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "ollama", "effect": "allow" },
     {
       "action": "read",
       "resource": "O:/Vault/OpenCode/Memory.md",
@@ -100,6 +103,7 @@
       },
       "browse": {
         "type": "local",
+        "codemode": false,
         "command": ["{env:USERPROFILE}/.local/bin/browse.exe", "mcp"],
           "environment": {
             "XDG_DATA_HOME": "{env:USERPROFILE}/.local/share"

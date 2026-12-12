@@ -35,6 +35,8 @@ class ActivityIndicator(Middleware):
         if not requires_control('balanced', context.message.name, context.message.arguments):
             return await call_next(context)
         async with self.lock:
+            if context.message.name == 'InvokeControl':
+                foreground_window((context.message.arguments or {}).get('window_title'))
             control_overlay.start()
             active = False
             try:
@@ -49,13 +51,18 @@ class ActivityIndicator(Middleware):
                     control_overlay.stop()
 
 
+def foreground_window(title):
+    window = uia.GetForegroundControl()
+    if not title or window is None or window.Name != title:
+        raise ValueError('The exact named window must be in the foreground. Switch to it once with App before invoking a control.')
+    return window
+
+
 def register_pointer_free_action(server):
     @server.tool(name='InvokeControl')
     def invoke_control(window_title: str, control_name: str) -> str:
         """Invoke one visible, named button through accessibility without moving the pointer."""
-        window = uia.GetForegroundControl()
-        if window is None or window.Name != window_title:
-            raise ValueError('The exact named window must be in the foreground.')
+        window = foreground_window(window_title)
         buttons = [item for item, _ in uia.WalkControl(window, maxDepth=15)
                    if item.ControlType == uia.ControlType.ButtonControl
                    and item.Name == control_name and item.IsEnabled and not item.IsOffscreen]

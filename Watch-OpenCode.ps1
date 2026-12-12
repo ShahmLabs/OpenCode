@@ -6,6 +6,26 @@ $contextSync = Join-Path $PSScriptRoot 'sync-awac-context.mjs'
 $log = Join-Path $profileRoot 'watchdog.log'
 $port = 28894
 $failures = 0
+$interactiveSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
+$checkInteractiveListener = $interactiveSession -gt 0
+
+function Test-OpenCodeIdle($ProfileRoot, $Port) {
+    $service = Get-Content -Raw -LiteralPath "$ProfileRoot/config/opencode/service.json" -ErrorAction Stop |
+        ConvertFrom-Json -ErrorAction Stop
+    if (!$service.password) { return $false }
+    $credential = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("opencode:$($service.password)"))
+    foreach ($path in 'session/active', 'permission/request', 'form') {
+        $reply = Invoke-RestMethod -UseBasicParsing -Uri "http://127.0.0.1:$Port/api/$path" `
+            -Headers @{ Authorization = "Basic $credential" } -TimeoutSec 3 -MaximumRedirection 0 -ErrorAction Stop
+        if ($null -eq $reply.data) { return $false }
+        if ($reply.data -is [array]) {
+            if ($reply.data.Count) { return $false }
+        } elseif (@($reply.data.PSObject.Properties | Where-Object Name).Count) {
+            return $false
+        }
+    }
+    return $true
+}
 
 function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelper) {
     $source = Get-Content -Raw -LiteralPath $SourceProfile -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
@@ -41,6 +61,7 @@ while ($true) {
         $failures = 0
     } catch {
         $failures++
+        $checkInteractiveListener = $interactiveSession -gt 0
         $listener = Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $port -ErrorAction SilentlyContinue
         $command = $null
         if (!$listener) {
@@ -64,6 +85,22 @@ while ($true) {
         }
     }
     if ($failures -eq 0) {
+        if ($checkInteractiveListener) {
+            try {
+                $listener = Get-NetTCPConnection -State Listen -LocalAddress '127.0.0.1' -LocalPort $port -ErrorAction Stop
+                $process = Get-Process -Id $listener.OwningProcess -ErrorAction Stop
+                if ($process.SessionId -eq $interactiveSession) {
+                    $checkInteractiveListener = $false
+                } elseif ($process.SessionId -eq 0 -and $process.ProcessName -in @('opencode', 'opencode-cli') -and
+                          (Test-OpenCodeIdle $profileRoot $port)) {
+                    $checkInteractiveListener = $false
+                    & $launcher service restart *> $null
+                    Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) interactive service handoff exited $LASTEXITCODE"
+                }
+            } catch {
+                # Retry on a later healthy iteration without interrupting active work.
+            }
+        }
         try {
             $updated = Sync-OpenCodeResidentContext $sourceProfile $activeProfile $contextSync
             if ($updated) { Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) profile context updated to $updated" }
