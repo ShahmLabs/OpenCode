@@ -3,6 +3,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(sys.argv.pop(1)).resolve()))
 from residency_requests import LargeLoadRolledBack, ResidencyRequests
@@ -26,12 +27,51 @@ class PressureRecoveryTest(unittest.TestCase):
             raise error
         return {'profile': profile}
 
-    def sample(self, at, *, pressured=False, reserve=1024):
+    def sample(self, at, *, pressured=False, reserve=1024, busy=False, ram=938):
         return self.requests.observe_pressure(
-            1200 if pressured else 6000, 2048 if pressured else 10240,
-            large_alive=pressured, now=at,
+            ram if pressured else 6000, 1143 if pressured else 10240,
+            large_alive=pressured, large_busy=busy, now=at,
             resident_vram=(16000 if pressured else 7000) * MIB, reserve=reserve,
         )
+
+    def test_stream_and_tool_gap_reset_idle_pressure_timer(self):
+        from native_endpoint import NativeChatEndpoints, NativeEndpoint
+        from residency_control import MODEL_27B, ResidencyControl
+
+        control = ResidencyControl(bytes(32))
+        control.backend = Mock(return_value='rtx-27b')
+        endpoints = NativeChatEndpoints(control, {'rtx-27b': NativeEndpoint(1, 'a' * 64, 131072)},
+                                        large_requested=lambda: True)
+        with patch('native_endpoint.time.monotonic', return_value=310):
+            with endpoints.route(MODEL_27B):
+                for at in range(0, 311, 10):
+                    self.assertIsNone(self.sample(at, pressured=True, busy=endpoints.large_busy(at)))
+        for at in range(320, 670, 10):
+            self.assertIsNone(self.sample(at, pressured=True, busy=endpoints.large_busy(at)))
+        self.sample(670, pressured=True, busy=endpoints.large_busy(670)).result(timeout=2)
+        self.assertEqual(self.handoffs, ['large', 'normal'])
+
+    def test_critical_pressure_still_releases_busy_model(self):
+        for at in range(0, 300, 10):
+            self.assertIsNone(self.sample(at, pressured=True, busy=True, ram=400))
+        self.sample(300, pressured=True, busy=True, ram=400).result(timeout=2)
+        self.assertTrue(self.requests.status()['pressure_hold'])
+
+    def test_failed_pressure_handoff_does_not_immediately_restage_rtx(self):
+        def fail(profile, progress):
+            progress('load:rtx-4b')
+            raise RuntimeError('Windows signaled low physical memory')
+
+        self.requests.handoff = fail
+        with patch('residency_requests.time.monotonic', return_value=300) as clock:
+            with self.assertRaisesRegex(RuntimeError, 'low physical memory'):
+                self.pause_for_pressure()
+            recover = Mock(return_value={'profile': 'normal'})
+            clock.return_value = 389
+            self.assertIsNone(self.requests.watch(lambda _: True, recover))
+            clock.return_value = 390
+            self.requests.watch(lambda _: True, recover).result(timeout=2)
+            self.assertEqual(self.requests.status()['state'], 'unloaded')
 
     def pause_for_pressure(self):
         for at in range(0, 300, 10):
