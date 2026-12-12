@@ -133,8 +133,8 @@
           "serve",
           "--transport",
           "stdio",
-          "--exclude-tools",
-          "PowerShell,Registry,FileSystem"
+          "--tools",
+          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,OpenOutlook"
         ],
         "type": "local"
       }
