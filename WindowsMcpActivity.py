@@ -28,7 +28,8 @@ from windows_mcp.desktop import control_overlay
 from windows_mcp.desktop.overlay_bitmap import premultiplied_bgra
 from windows_mcp.desktop.utils import resolve_known_folder_guid_path
 from windows_mcp.infrastructure import run_uia_affine
-from windows_mcp.infrastructure.thread_affinity import uia_worker_status
+from windows_mcp.infrastructure.thread_affinity import UIAWorkerBusyError, uia_worker_status
+from windows_mcp.tree.service import _excluded_process_names
 
 
 
@@ -283,7 +284,7 @@ def register_semantic_tools(server, activity):
                     'Proceed with ListWindows or OpenApp. Use InspectWindow or ViewWindow on the target.',
         }
 
-    def window_for(window_id):
+    def window_handle(window_id):
         try:
             process_id, handle = map(int, window_id.split(':'))
         except ValueError as error:
@@ -291,13 +292,19 @@ def register_semantic_tools(server, activity):
         if (handle <= 0 or not win32gui.IsWindowVisible(handle)
                 or win32process.GetWindowThreadProcessId(handle)[1] != process_id):
             raise ValueError('The selected window is no longer available. List open windows again.')
-        return uia.ControlFromHandle(handle)
+        return handle
+
+    def window_for(window_id):
+        return uia.ControlFromHandle(window_handle(window_id))
 
     def element_key(element):
         return '.'.join(map(str, element.GetRuntimeId() or []))
 
     def observed_elements(window):
+        deadline = monotonic() + 4
         for element, _ in uia.WalkControl(window, maxDepth=45):
+            if monotonic() >= deadline:
+                raise TimeoutError('Control scan exceeded four seconds. Use ViewWindow instead of retrying.')
             if not element.IsOffscreen and not element.IsPassword and (key := element_key(element)):
                 yield key, element
 
@@ -312,32 +319,37 @@ def register_semantic_tools(server, activity):
         """Find a target window by title text or exact executable name. Use its returned window_id with the other tools."""
         def read():
             foreground = win32gui.GetForegroundWindow()
-            windows, _ = windows_cli._get_desktop().get_windows()
+            excluded = _excluded_process_names()
             result = []
-            for window in windows:
-                if not window.name or title_contains.casefold() not in window.name.casefold():
+            for handle in windows_cli._get_desktop().get_controls_handles():
+                try:
+                    title = win32gui.GetWindowText(handle)
+                    pid = win32process.GetWindowThreadProcessId(handle)[1]
+                except win32gui.error:
+                    continue  # Window closed during enumeration.
+                if not title or 'Overlay' in title or title_contains.casefold() not in title.casefold():
                     continue
                 try:
-                    app = Process(window.process_id).name()
+                    app = Process(pid).name()
                 except ProcessError:
                     app = None
-                if process_name and (app or '').casefold() != process_name.casefold():
+                name = (app or '').casefold()
+                if name in excluded or (process_name and name != process_name.casefold()):
                     continue
-                result.append({'window_id': f'{window.process_id}:{window.handle}', 'title': window.name,
-                               'process': app, 'foreground': window.handle == foreground})
+                result.append({'window_id': f'{pid}:{handle}', 'title': title,
+                               'process': app, 'foreground': handle == foreground})
                 if len(result) == 40:
                     break
             return result
 
-        return await run_uia_affine(read)
+        return await asyncio.to_thread(read)
 
     @server.tool(name='FocusWindow')
     async def focus_window(window_id: str) -> str:
         """Bring the selected window into view if needed. InspectWindow and accessibility actions usually work without this."""
         def focus():
-            window = window_for(window_id)
+            handle = window_handle(window_id)
             desktop = windows_cli._get_desktop()
-            handle = window.NativeWindowHandle
             if win32gui.GetForegroundWindow() != handle:
                 desktop.bring_window_to_top(handle)
                 deadline = monotonic() + 1
@@ -345,9 +357,9 @@ def register_semantic_tools(server, activity):
                     if monotonic() >= deadline:
                         raise ValueError('Windows did not move focus to the named window.')
                     sleep(0.05)
-            return f'Focused {window.Name}.'
+            return f'Focused {win32gui.GetWindowText(handle)}.'
 
-        return await run_uia_affine(focus)
+        return await asyncio.to_thread(focus)
 
     @server.tool(name='InspectWindow')
     async def inspect_window(window_id: str, name_contains: str = '') -> dict:
@@ -370,7 +382,11 @@ def register_semantic_tools(server, activity):
                         break
             return {'window': window.Name, 'elements': elements[:60], 'truncated': len(elements) > 60}
 
-        return await run_uia_affine(read)
+        try:
+            return await asyncio.wait_for(run_uia_affine(read), timeout=5)
+        except (TimeoutError, UIAWorkerBusyError):
+            return {'elements': [], 'truncated': True,
+                    'next': 'Accessibility scan unavailable. Use ViewWindow with the same window_id. Do not repeat the scan.'}
 
     def visual_targets(window_id, name_contains):
         window = window_for(window_id)
@@ -391,12 +407,16 @@ def register_semantic_tools(server, activity):
                 targets.append((element.Name[:60], x, y))
             if len(targets) > 40:
                 break
-        return handle, targets
+        return targets
 
     @server.tool(name='ViewWindow')
     async def view_window(window_id: str, full_size: bool = False, name_contains: str = '') -> list:
         """Get a visual frame. Filter control centers by name_contains to locate tools or colors. Use full_size for fine detail."""
-        handle, targets = await run_uia_affine(visual_targets, window_id, name_contains)
+        try:
+            targets = await asyncio.wait_for(run_uia_affine(visual_targets, window_id, name_contains), timeout=5)
+        except (TimeoutError, UIAWorkerBusyError):
+            targets = None
+        handle = window_handle(window_id)
         image = await asyncio.to_thread(client_image, handle)
         native_size = image.size
         signature = (window_id, native_size, sha256(image.tobytes()).digest(), full_size)
@@ -407,7 +427,10 @@ def register_semantic_tools(server, activity):
             frames.pop(next(iter(frames)))
         frames[frame_id] = (window_id, native_size, monotonic(), image.size)
         header = f'Frame {frame_id}, {image.width}x{image.height}.'
-        if len(targets) > 40:
+        if targets is None:
+            header += ' Control centers unavailable. Use the image.'
+            targets = []
+        elif len(targets) > 40:
             header += ' First 40 centers only. Filter by name_contains for more.'
         unchanged = not full_size and signature == activity.last_view
         if unchanged and not name_contains:
@@ -426,7 +449,7 @@ def register_semantic_tools(server, activity):
         frame = frames.get(frame_id)
         if not frame or frame[0] != window_id or monotonic() - frame[2] > 90:
             raise ValueError('Obtain a fresh ViewWindow frame for this window.')
-        handle = await run_uia_affine(lambda: window_for(window_id).NativeWindowHandle)
+        handle = window_handle(window_id)
         width, height = frame[3]
         if win32gui.IsIconic(handle) or win32gui.GetClientRect(handle)[2:] != frame[1]:
             raise ValueError('Window geometry changed. Refresh ViewWindow.')
