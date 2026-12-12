@@ -180,23 +180,38 @@ def foreground_window(title):
     return window
 
 
+def new_outlook_windows():
+    matches = []
+
+    def collect(handle, _):
+        if win32gui.IsWindowVisible(handle) and win32gui.GetWindowText(handle):
+            pid = win32process.GetWindowThreadProcessId(handle)[1]
+            try:
+                if Process(pid).name().casefold() == 'olk.exe':
+                    matches.append({'process': 'olk.exe', 'window_id': f'{pid}:{handle}',
+                                    'foreground': handle == win32gui.GetForegroundWindow()})
+            except ProcessError:
+                pass
+        return True
+
+    win32gui.EnumWindows(collect, None)
+    return matches
+
+
 def launch_outlook(edition):
     if edition == 'new':
-        os.startfile(f'shell:AppsFolder\\{NEW_OUTLOOK_APP_ID}')
+        matches = new_outlook_windows()
+        if not matches:
+            os.startfile(f'shell:AppsFolder\\{NEW_OUTLOOK_APP_ID}')
         deadline = monotonic() + 15
-        while monotonic() < deadline:
-            handle = win32gui.GetForegroundWindow()
-            if handle:
-                pid = win32process.GetWindowThreadProcessId(handle)[1]
-                try:
-                    if Process(pid).name().casefold() == 'olk.exe' and win32gui.GetWindowText(handle):
-                        return {'opened': 'New Outlook', 'process': 'olk.exe',
-                                'window_id': f'{pid}:{handle}', 'foreground': True}
-                except ProcessError:
-                    pass
+        while not matches and monotonic() < deadline:
             sleep(0.25)
-        raise RuntimeError('New Outlook activation was requested but its foreground window was not confirmed. '
-                           'Check ListWindows with process_name="olk.exe" before any further action.')
+            matches = new_outlook_windows()
+        if not matches:
+            raise RuntimeError('No New Outlook window appeared within 15 seconds.')
+        if len(matches) > 1:
+            return {'windows': matches, 'instruction': 'Use ListWindows with process_name="olk.exe" to identify the target.'}
+        return {'opened': 'New Outlook', **matches[0]}
 
     key = r'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE'
     try:
@@ -226,7 +241,7 @@ def register_semantic_tools(server):
         return '.'.join(map(str, element.GetRuntimeId() or []))
 
     def observed_elements(window):
-        for element, _ in uia.WalkControl(window, maxDepth=15):
+        for element, _ in uia.WalkControl(window, maxDepth=45):
             if not element.IsOffscreen and not element.IsPassword and (key := element_key(element)):
                 yield key, element
 
@@ -280,7 +295,7 @@ def register_semantic_tools(server):
 
     @server.tool(name='InspectWindow')
     async def inspect_window(window_id: str, name_contains: str = '') -> dict:
-        """Read the selected window's accessibility elements without changing focus. Return element IDs for one action followed by a fresh inspection."""
+        """Read window controls. Filter by name_contains for nested folders. Use InvokeControl only on items with action invoke or select."""
         def read():
             window = window_for(window_id)
             elements = []
@@ -288,7 +303,13 @@ def register_semantic_tools(server):
                 name = element.Name
                 role = element.ControlTypeName.removesuffix('Control')
                 if (name or role == 'Edit') and name_contains.casefold() in name.casefold():
-                    elements.append({'element_id': key, 'name': name[:300], 'role': role, 'enabled': element.IsEnabled})
+                    item = {'element_id': key, 'name': name[:300], 'role': role, 'enabled': element.IsEnabled}
+                    selection = element.GetPattern(uia.PatternId.SelectionItemPattern)
+                    if selection is not None:
+                        item.update(action='select', selected=selection.IsSelected)
+                    elif element.GetPattern(uia.PatternId.InvokePattern) is not None:
+                        item['action'] = 'invoke'
+                    elements.append(item)
                     if len(elements) > 60:
                         break
             return {'window': window.Name, 'elements': elements[:60], 'truncated': len(elements) > 60}
@@ -297,7 +318,7 @@ def register_semantic_tools(server):
 
     @server.tool(name='OpenOutlook')
     def open_outlook(edition: Literal['new', 'classic'] = 'new') -> dict:
-        """Open Outlook (New Outlook, olk.exe) and return its foreground window ID. Choose classic only if explicitly requested."""
+        """Find or open New Outlook (olk.exe), including background windows. Choose classic only if explicitly requested."""
         return launch_outlook(edition)
 
     def visual_targets(window_id):
@@ -394,7 +415,7 @@ def register_semantic_tools(server):
     @server.tool(name='InvokeControl')
     async def invoke_control(window_id: str = '', element_id: str = '',
                              window_title: str = '', control_name: str = '') -> str:
-        """Invoke one element from the latest InspectWindow result using window_id and element_id. Inspect again to verify the outcome."""
+        """Invoke or select an actionable element from InspectWindow, including a folder tree item. Inspect again to verify."""
         def invoke():
             if window_id:
                 window = window_for(window_id)
@@ -407,9 +428,16 @@ def register_semantic_tools(server):
                 if len(buttons) != 1 or not uia.ControlsAreSame(window, uia.GetForegroundControl()):
                     raise ValueError('Expected exactly one visible, enabled button in the named foreground window.')
                 element = buttons[0]
+            selection = element.GetPattern(uia.PatternId.SelectionItemPattern)
+            if selection is not None:
+                if not selection.IsSelected:
+                    point_at(element)
+                    if not selection.Select() or not selection.IsSelected:
+                        raise RuntimeError('Could not verify selection. Inspect the window again.')
+                return 'The requested item is selected.'
             action = element.GetPattern(uia.PatternId.InvokePattern)
             if action is None:
-                raise ValueError('The selected control does not expose an accessibility invoke action.')
+                raise ValueError('This item has no action. Inspect for an actionable child or use ViewWindow.')
             name, title = element.Name, window.Name
             point_at(element)
             if not action.Invoke():
