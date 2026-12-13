@@ -219,6 +219,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
     release = parser.add_mutually_exclusive_group()
+    release.add_argument("--ram-2g", action="store_true")
     release.add_argument("--effort-27b", action="store_true")
     release.add_argument("--renewal-diagnostics", action="store_true")
     release.add_argument("--gateway-challenge-retry", action="store_true")
@@ -241,17 +242,30 @@ def main():
     from activate_native_fenced import install_reviewed_controller_sources, installed, prepare_reviewed_controller_sources, wait_for
     from win_pipe import client
 
+    if args.ram_2g or args.effort_27b:
+        import activate_native_fenced as awac
+        # Match the immutable relay verified by the installed Gemma controller.
+        awac.IMAGE_MANIFEST_PIN = "0EAC0D59947299289BEEB25C28ECE90C73778198A19B299F654692B85C4DB08C"
+        awac.verify(awac.IMAGE_MANIFEST_PIN, native=True, immutable=True)
+
     earlier = 1 if args.rollback or args.preview_rollback else 0
     later = 1 - earlier
     repair_projector = args.mtp_128k and earlier == 0 and digest(LAUNCHER.read_bytes()) == (
         "A1617186EFC7C7B848EE5EFE4ACD7E8DF1A0FD3D2E1A5397670327DA54D4E0AF"
     )
-    if args.effort_27b:
+    if args.ram_2g:
+        module = ROOT / "state/native-residency/code-rp-gemma4-12b-v1/residency_runtime.py"
+        pins = ("275B41EE601F56F120656C921728E3C1F357F5A8F6235DA4010A3236F97EA92E",
+                "2D871F2DBDE8DC3A53D27B0872877EFAF064D44E2B8294EB47AE41BF1C748612")
+        launcher_pins = ("3363024D4A23B8A86F3A92AD42AFFCBCCC494724AFB3ABCAB92916B3EFCFBAE7",
+                         "FEF21894D3271C4BE7C832E6888C19F6FE2D2B640834B4EEB55507191C00ED88")
+        pin_count, change = 1, "ram-2g-residency_runtime"
+    elif args.effort_27b:
         module = ROOT / "state/native-residency/code-rp-gemma4-12b-v1/gateway.py"
         pins = ("2B34C002301E279D181BFDC5CE1350C6662948BB80EAC24EF8E78C4F8FB724E2",
                 "277BA004222D72EB9C92696E356E3A960D5DE6C3F682EC1D799C19EEAB191741")
-        launcher_pins = ("3363024D4A23B8A86F3A92AD42AFFCBCCC494724AFB3ABCAB92916B3EFCFBAE7",
-                         "E37322787FFA38EC037295EE23F214229A0BB0CA449920E2F88B6439013F0E61")
+        launcher_pins = ("FEF21894D3271C4BE7C832E6888C19F6FE2D2B640834B4EEB55507191C00ED88",
+                         "D5DC166C729B8B960BCA1C71B037DAC8ED5350BEBE6DB0DC04AC897E253988B4")
         pin_count, change = 1, "27b-effort"
     elif args.renewal_diagnostics:
         module, pins, launcher_pins = ROOT / "renewal.py", RENEWAL_PINS, RENEWAL_LAUNCHER_PINS
@@ -327,6 +341,12 @@ def main():
                else project_patch(original, earlier == 1, module.name,
                                   f"{change}-{module.stem}" if args.mtp_128k and not repair_projector else change))
     sources = [(module, updated, pins[earlier], pins[later], pin_count)]
+    if args.ram_2g:
+        factory = module.with_name("production_native_factory.py")
+        factory_pins = ("993F49E1A6C25EF39999450DF4621CA96F175489930E9B6A37B4AA34B3F9B6A9",
+                        "616339BEC3929FDEB48D041135D2AE4F7B102CB5BFE1D8153FEE9E2C4563CB2E")
+        candidate = project_patch(factory.read_bytes(), earlier == 1, factory.name, "ram-2g-production_native_factory")
+        sources.append((factory, candidate, factory_pins[earlier], factory_pins[later], 1))
     if args.training_recovery:
         state_source = MODULE.read_bytes()
         state_pins = TRAINING_RECOVERY_STATE_PINS
