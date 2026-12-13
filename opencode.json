@@ -1,6 +1,10 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "model": "ollama/DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs",
+  "tool_output": {
+    "max_lines": 300,
+    "max_bytes": 12288
+  },
   "compaction": {
     "auto": true,
     "background": false,
