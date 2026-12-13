@@ -220,6 +220,7 @@ def main():
     parser.add_argument("awac_candidate", type=Path)
     release = parser.add_mutually_exclusive_group()
     release.add_argument("--ram-2g", action="store_true")
+    release.add_argument("--auto-effort", action="store_true")
     release.add_argument("--effort-27b", action="store_true")
     release.add_argument("--renewal-diagnostics", action="store_true")
     release.add_argument("--gateway-challenge-retry", action="store_true")
@@ -242,7 +243,7 @@ def main():
     from activate_native_fenced import install_reviewed_controller_sources, installed, prepare_reviewed_controller_sources, wait_for
     from win_pipe import client
 
-    if args.ram_2g or args.effort_27b:
+    if args.ram_2g or args.effort_27b or args.auto_effort:
         import activate_native_fenced as awac
         # Match the immutable relay verified by the installed Gemma controller.
         awac.IMAGE_MANIFEST_PIN = "0EAC0D59947299289BEEB25C28ECE90C73778198A19B299F654692B85C4DB08C"
@@ -260,6 +261,13 @@ def main():
         launcher_pins = ("3363024D4A23B8A86F3A92AD42AFFCBCCC494724AFB3ABCAB92916B3EFCFBAE7",
                          "FEF21894D3271C4BE7C832E6888C19F6FE2D2B640834B4EEB55507191C00ED88")
         pin_count, change = 1, "ram-2g-residency_runtime"
+    elif args.auto_effort:
+        module = ROOT / "state/native-residency/code-rp-gemma4-12b-v1/gateway.py"
+        pins = ("277BA004222D72EB9C92696E356E3A960D5DE6C3F682EC1D799C19EEAB191741",
+                "3166E181DAEA9364E755885F9497886DF54BBFE8AB939AA2F044CD55B761FEEF")
+        launcher_pins = ("D5DC166C729B8B960BCA1C71B037DAC8ED5350BEBE6DB0DC04AC897E253988B4",
+                         "F09C2F1B8C142FD5720099CCCD96D3F1FFF266CB4DCB5002EDE943F1F95BCF72")
+        pin_count, change = 1, "27b-auto"
     elif args.effort_27b:
         module = ROOT / "state/native-residency/code-rp-gemma4-12b-v1/gateway.py"
         pins = ("2B34C002301E279D181BFDC5CE1350C6662948BB80EAC24EF8E78C4F8FB724E2",
