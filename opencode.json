@@ -20,6 +20,15 @@
         "baseURL": "http://127.0.0.1:11434/v1"
       },
       "models": {
+        "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs": {
+          "variants": [
+            { "id": "medium" },
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } },
+            { "id": "xhigh", "body": { "reasoning_effort": "xhigh" } },
+            { "id": "ultra", "body": { "reasoning_effort": "ultra" } }
+          ]
+        },
         "qwen3.5:4b-q4_K_M": { "disabled": true }
       }
     }

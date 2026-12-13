@@ -2,3 +2,4 @@ DesktopDenialPolicy.mjs text eol=lf
 acceptance/held-out/** text eol=lf
 acceptance/awac-pressure-recovery-retry.patch text eol=lf
 acceptance/awac-mcp-wait-fast-rollback.patch text eol=lf
+acceptance/awac-27b-effort.patch text eol=lf

@@ -219,6 +219,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("awac_candidate", type=Path)
     release = parser.add_mutually_exclusive_group()
+    release.add_argument("--effort-27b", action="store_true")
     release.add_argument("--renewal-diagnostics", action="store_true")
     release.add_argument("--gateway-challenge-retry", action="store_true")
     release.add_argument("--docker-inventory-retry", action="store_true")
@@ -245,7 +246,14 @@ def main():
     repair_projector = args.mtp_128k and earlier == 0 and digest(LAUNCHER.read_bytes()) == (
         "A1617186EFC7C7B848EE5EFE4ACD7E8DF1A0FD3D2E1A5397670327DA54D4E0AF"
     )
-    if args.renewal_diagnostics:
+    if args.effort_27b:
+        module = ROOT / "state/native-residency/code-rp-gemma4-12b-v1/gateway.py"
+        pins = ("2B34C002301E279D181BFDC5CE1350C6662948BB80EAC24EF8E78C4F8FB724E2",
+                "277BA004222D72EB9C92696E356E3A960D5DE6C3F682EC1D799C19EEAB191741")
+        launcher_pins = ("3363024D4A23B8A86F3A92AD42AFFCBCCC494724AFB3ABCAB92916B3EFCFBAE7",
+                         "E37322787FFA38EC037295EE23F214229A0BB0CA449920E2F88B6439013F0E61")
+        pin_count, change = 1, "27b-effort"
+    elif args.renewal_diagnostics:
         module, pins, launcher_pins = ROOT / "renewal.py", RENEWAL_PINS, RENEWAL_LAUNCHER_PINS
         pin_count, change = 1, "renewal-diagnostics"
     elif args.gateway_challenge_retry:
