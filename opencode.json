@@ -106,6 +106,8 @@
     { "action": "windows-mcp_FocusWindow", "resource": "*", "effect": "allow" },
     { "action": "windows-mcp_OpenApp", "resource": "*", "effect": "allow" },
     { "action": "awac_*", "resource": "*", "effect": "allow" },
+    { "action": "homelab_*", "resource": "*", "effect": "ask" },
+    { "action": "homelab_homelab_status", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_list_libraries", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_search_docs", "resource": "*", "effect": "allow" },
     { "action": "browse_status", "resource": "*", "effect": "allow" },
@@ -121,6 +123,16 @@
           "-B",
           "D:/AI/AWAC-MCP/server.py",
           "--opencode-read-only"
+        ],
+        "timeout": 250000
+      },
+      "homelab": {
+        "type": "local",
+        "command": [
+          "{env:LOCALAPPDATA}/HomelabVisualizer/mcp-runtime/Scripts/pythonw.exe",
+          "-I",
+          "-B",
+          "D:/AI/OpenCode-Local27B/Start-HomelabMcp.pyw"
         ],
         "timeout": 250000
       },
