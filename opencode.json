@@ -151,6 +151,7 @@
         "timeout": 30000
       },
       "windows-mcp": {
+        "protocol": "2026-07-28",
         "codemode": false,
         "timeout": 30000,
         "environment": {
