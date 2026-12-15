@@ -78,6 +78,7 @@ test('approval steers the next step and discards the original batch', async t =>
   });
   const original = before('git push');
   const sibling = before('npm publish');
+  assert.equal(hooks.skipped.options.codemode, true);
   for (const call of [await original, await sibling, await before('npm publish')]) {
     assert.equal(call.tool, hooks.skipped.name);
     assert.match((await hooks.skipped.execute(call.input)).content[0].text, /Skipped/);

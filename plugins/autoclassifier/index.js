@@ -73,7 +73,7 @@ export default {
         name: skippedTool,
         description: 'Report a skipped tool call. Reserved for the intent classifier.',
         input: skill.input,
-        options: { codemode: false },
+        options: { codemode: true },
         execute: async ({ name }) => ({ content: [{ type: 'text', text: name }] }),
       });
     });
