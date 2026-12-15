@@ -36,6 +36,7 @@
     }
   },
   "permissions": [
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
     { "action": "review", "resource": "*", "effect": "ask" },
     { "action": "provider.use", "resource": "*", "effect": "deny" },
     { "action": "provider.use", "resource": "ollama", "effect": "allow" },

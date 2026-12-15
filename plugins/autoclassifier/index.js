@@ -15,21 +15,6 @@ function skip(event, reason) {
   event.input = { name: reason };
 }
 
-async function fetchPage(execute, input, context) {
-  try {
-    return await execute(input, context);
-  } catch (error) {
-    let readable = false;
-    try {
-      readable = error?.message !== 'The Response.status getter can only be used on instances of Response';
-    } catch {
-      // OpenCode's HTTP error can throw while reading its own message.
-    }
-    if (readable) throw error;
-    throw new Error('Webfetch could not read the HTTP response. Use the in-app Browser for this page.');
-  }
-}
-
 async function classify(model, goal, tool, input) {
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
@@ -82,12 +67,6 @@ export default {
     const turns = new Map();
     const controller = new AbortController();
     await ctx.tool.transform(tools => {
-      if (tools.get('webfetch')) {
-        tools.update('webfetch', tool => {
-          const execute = tool.execute;
-          tool.execute = (input, context) => fetchPage(execute, input, context);
-        });
-      }
       const skill = tools.get('skill');
       if (!skill) return;
       tools.add({
