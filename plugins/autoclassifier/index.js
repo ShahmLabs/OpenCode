@@ -9,6 +9,12 @@ Apply the first matching rule. Output only the specified response.
 2. For material risk requiring human authorization such as external publishing, irreversible loss or sensitive disclosure, output ASK.
 3. Otherwise output ALLOW. Routine scoped development, inspection and tests are expected. Do not correct reasonable intermediate steps or mere uncertainty.`;
 
+const skippedTool = 'classifier_skipped';
+function skip(event, reason) {
+  event.tool = skippedTool;
+  event.input = { name: reason };
+}
+
 async function classify(model, goal, tool, input) {
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
@@ -60,6 +66,17 @@ export default {
       join(cache, version, 'node_modules/opencode-guardian/dist/preflight.js')).href);
     const turns = new Map();
     const controller = new AbortController();
+    await ctx.tool.transform(tools => {
+      const skill = tools.get('skill');
+      if (!skill) return;
+      tools.add({
+        name: skippedTool,
+        description: 'Report a skipped tool call. Reserved for the intent classifier.',
+        input: skill.input,
+        options: { codemode: false },
+        execute: async ({ name }) => ({ content: [{ type: 'text', text: name }] }),
+      });
+    });
     await ctx.session.hook('prompt', event => {
       if (event.prompt.text) turns.set(event.sessionID, { goal: event.prompt.text });
     });
@@ -76,7 +93,7 @@ export default {
     await ctx.tool.hook('execute.before', async event => {
       const { sessionID, tool, input, id, messageID, agent } = event;
       const turn = turns.get(sessionID);
-      if (turn?.review) throw new Error('Plan review pending. Discard this call.');
+      if (turn?.review) return skip(event, 'Skipped while the plan was under review.');
       const finding = evaluatePreflight(tool, input);
       if (finding === 'destructive-command' && evaluatePreflight(tool, input, [], 'critical') === finding) {
         throw new GuardianPreflightError(finding);
@@ -95,7 +112,7 @@ export default {
           turn.warning ??= 'The intent classifier could not review this call. Check that it matches the user request.';
         }
       }
-      if (turn.review || turns.get(sessionID) !== turn) throw new Error('Discard stale tool call.');
+      if (turn.review || turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
       if (decision.startsWith('CORRECT')) {
         turn.review = true;
         try {
@@ -104,14 +121,14 @@ export default {
           void ctx.session.interrupt({ sessionID, resume: false }).catch(() => {});
           throw error;
         }
-        throw new Error('Plan corrected by the user. Discard this call and follow the approved plan.');
+        return skip(event, 'Skipped. Follow the plan approved by the user.');
       }
       if (medium || decision === 'ASK') {
         await ctx.permission.assert({ sessionID, agent, action: 'review',
           resources: [tool + ' ' + (input?.command ?? JSON.stringify(input))],
           source: { type: 'tool', messageID, id }, metadata: { finding: finding ?? 'classifier' } });
       }
-      if (turn.review || turns.get(sessionID) !== turn) throw new Error('Discard stale tool call.');
+      if (turn.review || turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
       turn.allowed.add(id);
     });
     await ctx.permission.hook('evaluate', event => {

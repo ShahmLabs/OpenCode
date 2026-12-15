@@ -15,7 +15,10 @@ async function setup(t, answer, state) {
     return Response.json({ message: { content: answer } });
   });
   t.after(await classifier.setup({
-    tool: { hook },
+    tool: { hook, transform: async transform => transform({
+      get: () => ({ input: {} }),
+      add: tool => { hooks.skipped = tool; },
+    }) },
     permission: { hook, assert: async request => calls.push(request.action) },
     session: {
       hook,
@@ -32,7 +35,11 @@ async function setup(t, answer, state) {
   const context = { sessionID, model: { id: 'active-model' }, system: [],
     messages: [{ role: 'user', content: [{ type: 'text', text: 'unrelated history' }] }] };
   hooks.context(context);
-  const before = command => hooks['execute.before']({ sessionID, tool: 'shell', input: { command }, id: 'call' });
+  const before = async command => {
+    const event = { sessionID, tool: 'shell', input: { command }, id: 'call' };
+    await hooks['execute.before'](event);
+    return event;
+  };
   return { hooks, calls, before, context };
 }
 
@@ -66,12 +73,16 @@ test('the classifier can request native approval', async t => {
 });
 
 test('approval steers the next step and discards the original batch', async t => {
-  const { before, calls } = await setup(t, 'CORRECT Run tests locally', {
+  const { hooks, before, calls } = await setup(t, 'CORRECT Run tests locally', {
     status: 'answered', answer: { plan: 'Run only unit tests' },
   });
-  await assert.rejects(before('git push'), /Plan corrected/);
-  await assert.rejects(before('npm publish'), /review pending/);
-  assert.deepEqual(calls.slice(1), ['Run tests locally', 'Run only unit tests']);
+  const original = before('git push');
+  const sibling = before('npm publish');
+  for (const call of [await original, await sibling, await before('npm publish')]) {
+    assert.equal(call.tool, hooks.skipped.name);
+    assert.match((await hooks.skipped.execute(call.input)).content[0].text, /Skipped/);
+  }
+  assert.deepEqual(calls.filter(call => typeof call === 'string'), ['Run tests locally', 'Run only unit tests']);
 });
 
 test('cancelling a correction stops the session', async t => {
