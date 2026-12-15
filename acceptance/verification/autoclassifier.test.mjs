@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
 
-async function setup(t, answer, state) {
-  const hooks = {};
+async function setup(t, answer, state, webfetch) {
+  const hooks = { webfetch };
   const hook = async (name, fn) => { hooks[name] = fn; };
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_, options) => {
@@ -16,8 +16,9 @@ async function setup(t, answer, state) {
   });
   t.after(await classifier.setup({
     tool: { hook, transform: async transform => transform({
-      get: () => ({ input: {} }),
+      get: name => name === 'webfetch' ? hooks.webfetch : { input: {} },
       add: tool => { hooks.skipped = tool; },
+      update: (name, update) => update(hooks[name]),
     }) },
     permission: { hook, assert: async request => calls.push(request.action) },
     session: {
@@ -64,6 +65,23 @@ test('only the classified call is allowed, preserving denials and Guardian escal
   await before('rm old.txt');
   assert.equal(calls.at(-1), 'review');
   await assert.rejects(before('git reset --hard HEAD'), /destructive/);
+});
+
+test('webfetch turns a broken HTTP error formatter into a recoverable tool error', async t => {
+  const brokenMessage = Object.getOwnPropertyDescriptor(Response.prototype, 'status').get;
+  const denied = new Error('Permission denied');
+  const output = { content: [{ type: 'text', text: 'Page content' }] };
+  const tool = {
+    execute: async ({ failure }) => {
+      if (failure) throw failure;
+      return output;
+    },
+  };
+  const { hooks } = await setup(t, 'ALLOW', undefined, tool);
+  assert.equal(await hooks.webfetch.execute({}), output);
+  await assert.rejects(hooks.webfetch.execute({ failure: { get message() { return brokenMessage.call({}); } } }),
+    /Webfetch could not read the HTTP response/);
+  await assert.rejects(hooks.webfetch.execute({ failure: denied }), error => error === denied);
 });
 
 test('the classifier can request native approval', async t => {
