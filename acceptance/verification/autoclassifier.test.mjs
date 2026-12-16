@@ -100,6 +100,9 @@ test('reports check labels, exact observed URLs, inconsistent fields and the han
   const previous = new Map();
   assert.deepEqual(reportIssues(report, sources, previous), []);
   assert.match(reportIssues(report.replace('May', 'June'), sources, previous).join(), /correction/);
+  const range = report.replace('https://example.org/info', 'policy.js:64-65 (tab limit)');
+  assert.deepEqual(reportIssues(range, new Set(['policy.js:64', 'policy.js:65'])), []);
+  assert.match(reportIssues(range, new Set(['policy.js:64'])).join(), /path:line/);
 });
 
 test('numeric substring matches prompt one correction and cannot stand in for file citations', async () => {

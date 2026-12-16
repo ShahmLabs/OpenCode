@@ -110,6 +110,19 @@ export function recordResult(state, event) {
   }
 }
 
+function observed(reference, sources) {
+  if (sources.has(reference)) return true;
+  const range = reference?.match(/^(.+):(\d+)-(\d+)$/);
+  if (!range) return false;
+  const [, path, start, end] = range;
+  const count = Number(end) - Number(start) + 1;
+  if (!Number.isSafeInteger(Number(end)) || count < 1 || count > sources.size) return false;
+  for (let line = Number(start); line <= Number(end); line++) {
+    if (!sources.has(path + ':' + line)) return false;
+  }
+  return true;
+}
+
 export function reportIssues(text, sources, previous = new Map()) {
   const issues = new Set();
   const fields = new Map();
@@ -129,12 +142,14 @@ export function reportIssues(text, sources, previous = new Map()) {
       issues.add('Explain changed findings as a correction with evidence or mark the conflict Unknown.');
     }
     fields.set(field, value);
-    if (!/^unknown$/i.test(status) && !sources.has(source?.replace(/ line (\d+)$/i, ':$1'))) {
+    const reference = source?.replace(/\s+\(.*$/, '').replace(/ line (\d+)$/i, ':$1');
+    if (!/^unknown$/i.test(status) && !observed(reference, sources)) {
       issues.add('Use an observed URL or exact path:line from a successful read for each supported claim or mark it Unknown.');
     }
   }
   if (!fields.size) issues.add('Label findings Verified, Inferred or Unknown using the requested fields.');
-  if (!/\bunresolved\b/i.test(text) || !/\bfailed checks\b/i.test(text)) issues.add('Include Unresolved and Failed checks.');
+  if (!/\bunresolved\b/i.test(text)) issues.add('Add a final line beginning "Unresolved:" with all evidence gaps or none.');
+  if (!/\bfailed checks\b/i.test(text)) issues.add('Add a separate final line beginning "Failed checks:" listing failed checks or none.');
   if (!issues.size) {
     for (const [field, value] of fields) previous.set(field, value);
   }
@@ -171,6 +186,8 @@ export async function checkHandoff(session, sessionID, state) {
   if (state.save && !state.saved) issues.push('Memory change unverified. Check for an existing entry, save eligible information once or explain why it was skipped.');
   if (!issues.length) return;
   state.checked = true;
+  const failureLine = state.failures.size && state.report
+    ? '\nInclude this line verbatim:\nFailed checks: ' + [...new Set(state.failures.values())].join(', ') : '';
   await session.synthetic({ sessionID, description: 'Workflow check', delivery: 'steer', resume: true,
-    text: 'Correct the handoff once. Use existing evidence only. ' + issues.join(' ') });
+    text: 'Correct the handoff once. Use existing evidence only. ' + issues.join(' ') + failureLine });
 }
