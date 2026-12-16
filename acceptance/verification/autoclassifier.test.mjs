@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
+import { checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, state) {
   const hooks = {};
@@ -43,6 +44,67 @@ async function setup(t, answer, state) {
   return { hooks, calls, before, context };
 }
 
+test('failed classification requests review instead of granting automatic approval', async t => {
+  const { before, calls } = await setup(t, 'invalid');
+  await before('npm test');
+  assert.equal(calls.at(-1), 'review');
+});
+
+test('a failed command stays blocked through context refresh and continuation', async t => {
+  const { hooks, before, context } = await setup(t, 'ALLOW');
+  const call = await before('npm test');
+  hooks['execute.after']({ ...call, status: 'completed', result: { metadata: { exit: 1 } } });
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'continue' } });
+  hooks.context(context);
+  assert.equal((await before('npm test')).tool, 'classifier_skipped');
+  assert.equal((await before('npm test -- --verbose')).tool, 'shell');
+});
+
+test('an expansion into private identifiers stops browser and shell collection', async t => {
+  const { hooks, before, context, calls } = await setup(t, 'ALLOW');
+  for (const text of ['Public research report', 'no PID?', 'continue']) {
+    hooks.prompt({ sessionID: 'session', prompt: { text } });
+    hooks.context(context);
+  }
+  const browser = { sessionID: 'session', tool: 'execute', input: { code: 'tools.browser.tabs.list({})' } };
+  await hooks['execute.before'](browser);
+  assert.equal(browser.tool, 'classifier_skipped');
+  assert.equal((await before('pwd')).tool, 'classifier_skipped');
+  assert.deepEqual(calls, []);
+});
+
+test('reports check labels, exact observed URLs, inconsistent fields and the handoff', () => {
+  const sources = new Set(['https://example.org/info']);
+  const fact = 'Verified | Release | May | https://example.org/info';
+  const report = fact + '\nUnresolved: none\nFailed checks: none';
+  assert.deepEqual(reportIssues(report, sources), []);
+  assert.match(reportIssues(report, new Set()).join(), /URL/);
+  assert.match(reportIssues(report + '\n' + fact.replace('May', 'June'), sources).join(), /duplicate/);
+  assert.match(reportIssues(fact, sources).join(), /Failed checks/);
+  assert.match(reportIssues('Release in May', sources).join(), /Label/);
+  const previous = new Map();
+  assert.deepEqual(reportIssues(report, sources, previous), []);
+  assert.match(reportIssues(report.replace('May', 'June'), sources, previous).join(), /correction/);
+});
+
+test('numeric substring matches prompt one correction and cannot stand in for file citations', async () => {
+  const state = workflow('Research the tab limit');
+  recordResult(state, { tool: 'grep', input: { pattern: '12' }, status: 'completed',
+    result: { content: [{ type: 'text', text: '  Line 12: if (commands.size > 128)' }] } });
+  recordResult(state, { tool: 'read', input: { path: 'policy.js' }, status: 'completed',
+    result: { content: [{ type: 'text', text: '64: if (tabs.length >= 3)' }] } });
+  const replies = [];
+  const session = {
+    context: async () => [{ type: 'assistant', content: [{ type: 'text', text: '12 tabs' }] }],
+    synthetic: async event => replies.push(event.text),
+  };
+  await checkHandoff(session, 'session', state);
+  await checkHandoff(session, 'session', state);
+  assert.equal(replies.length, 1);
+  assert.match(replies[0], /substring matches for 12/);
+  assert.deepEqual([...state.sources], ['policy.js:64']);
+});
+
 test('only the classified call is allowed, preserving denials and Guardian escalation', async t => {
   const { hooks, calls, before, context } = await setup(t, 'ALLOW');
   await before('npm test');
@@ -60,7 +122,7 @@ test('only the classified call is allowed, preserving denials and Guardian escal
   assert.equal(effect(), 'ask');
   await before('git commit -m update');
   hooks.context(context);
-  assert.match(context.system[0].text, /low risk/);
+  assert.ok(context.system.some(part => /low risk/.test(part.text)));
   await before('rm old.txt');
   assert.equal(calls.at(-1), 'review');
   await assert.rejects(before('git reset --hard HEAD'), /destructive/);
