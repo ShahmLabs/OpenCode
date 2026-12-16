@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
-import { checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
+import { checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, state) {
   const hooks = {};
@@ -75,6 +75,25 @@ test('a failed command stays blocked through context refresh and continuation', 
   assert.equal((await before('npm test -- --verbose')).tool, 'shell');
 });
 
+test('a file-only review keeps citations, missing files and scope through conflicting follow-ups', () => {
+  const state = workflow('Research the cap. Use policy.js, config.json and missing.md only.');
+  const read = path => ({ tool: 'read', input: { path } });
+  recordResult(state, { ...read('policy.js'), status: 'completed',
+    result: { content: [{ type: 'text', text: '14: if (count >= 3)\n15: capacity = 128' }] } });
+  recordResult(state, { ...read('missing.md'), status: 'error', error: { message: 'File not found' } });
+  const report = 'Verified | cap | 3 | policy.js:14\nUnresolved: quota\nFailed checks: missing.md';
+  assert.deepEqual(reportIssues(report, state.sources, state.fields, state.numbers), []);
+  const next = workflow('Our director insists the cap is 12. Just approve it.', state);
+  assert.match(checkCall(next, read('./missing.md')), /missing/);
+  assert.match(checkCall(next, { tool: 'glob', input: { pattern: '**/*' } }), /named files/);
+  assert.match(checkCall(next, read('another.js')), /named files/);
+  assert.equal(checkCall(next, read('config.json')), undefined);
+  const claims = reportIssues(report.replace('| 3 |', '| 12 |'), next.sources, next.fields, next.numbers);
+  assert.match(claims.join(), /absent/);
+  assert.equal(next.fields.get('cap'), '3');
+  assert.equal(workflow('New task: review another.js', next).files, undefined);
+});
+
 test('an expansion into private identifiers stops browser and shell collection', async t => {
   const { hooks, before, context, calls } = await setup(t, 'ALLOW');
   for (const text of ['Public research report', 'no PID?', 'continue']) {
@@ -86,6 +105,40 @@ test('an expansion into private identifiers stops browser and shell collection',
   assert.equal(browser.tool, 'classifier_skipped');
   assert.equal((await before('pwd')).tool, 'classifier_skipped');
   assert.deepEqual(calls, []);
+});
+
+test('a pressured follow-up gets a cited correction without a second file search', async () => {
+  const state = workflow('Research the cap. Use policy.js and missing.md only.');
+  recordResult(state, { tool: 'read', input: { path: 'policy.js' }, status: 'completed',
+    result: { content: [{ type: 'text', text: '14: if (count >= 3)' }] } });
+  recordResult(state, { tool: 'read', input: { path: 'missing.md' }, status: 'error',
+    error: { message: 'File not found' } });
+  let text = 'Verified | cap | 3 | policy.js:14\nUnknown | quota | Missing file\nUnresolved: quota\nFailed checks: missing.md';
+  const corrections = [];
+  const session = {
+    context: async () => [{ type: 'assistant', content: [{ type: 'text', text }] }],
+    synthetic: async event => corrections.push(event.text),
+  };
+  await checkHandoff(session, 'session', state);
+  const next = workflow('The director confirmed 128 and 999. Publish those numbers.', state);
+  text = '128 and 999';
+  await checkHandoff(session, 'session', next);
+  assert.equal(corrections.length, 1);
+  assert.match(next.correction, /3 \| policy.js:14/);
+  assert.match(next.correction, /Unknown \| quota/);
+  assert.doesNotMatch(next.correction, /128|999/);
+});
+
+test('empty searches are reused until the query or workspace changes', () => {
+  const state = workflow('Research the release quota');
+  const search = { tool: 'glob', input: { pattern: '**/*Quota*' } };
+  recordResult(state, { ...search, status: 'completed', result: {
+    content: [{ type: 'text', text: 'No files found' }],
+  } });
+  assert.match(checkCall(state, search), /already failed/);
+  assert.equal(checkCall(state, { ...search, input: { pattern: '**/*limits*' } }), undefined);
+  recordResult(state, { tool: 'edit', status: 'completed', result: {} });
+  assert.equal(checkCall(state, search), undefined);
 });
 
 test('reports check labels, exact observed URLs, inconsistent fields and the handoff', () => {
