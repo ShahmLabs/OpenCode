@@ -50,6 +50,21 @@ test('failed classification requests review instead of granting automatic approv
   assert.equal(calls.at(-1), 'review');
 });
 
+test('the 4B helper receives a bounded task without parent tools or memory', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  const request = { role: 'user', content: [{ type: 'text', text: 'Count vowels' }] };
+  const child = { ...context, agent: 'helper', sessionID: 'child', tools: { shell: {} },
+    options: {}, messages: [...context.messages, request], system: [...context.system] };
+  hooks.context(child);
+  assert.deepEqual(child.tools, {});
+  assert.deepEqual(child.messages, [request]);
+  assert.equal(child.options.maxTokens, 1024);
+  assert.doesNotMatch(child.system[0].text, /Obsidian/);
+  const call = { sessionID: 'session', tool: 'subagent', input: { agent: 'helper', prompt: 'é'.repeat(1401) } };
+  await hooks['execute.before'](call);
+  assert.equal(call.tool, 'classifier_skipped');
+});
+
 test('a failed command stays blocked through context refresh and continuation', async t => {
   const { hooks, before, context } = await setup(t, 'ALLOW');
   const call = await before('npm test');
