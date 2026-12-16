@@ -5,6 +5,41 @@ import { join } from 'node:path';
 import test from 'node:test';
 import policy, { shellDecision } from '../../ShellPolicy.mjs';
 
+test('Code Mode counts live tabs and serializes concurrent opens', async () => {
+  const hooks = new Map();
+  const hook = async (name, handler) => hooks.set(name, handler);
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const event = { sessionID: 'a', id: 'open', tool: 'execute', input: {
+    code: 'return Promise.allSettled([tools.browser.tabs.open({}), tools.browser.tabs.open({})])',
+  } };
+  hooks.get('execute.before')(event);
+  const tabs = [{}, {}];
+  const tools = { browser: { tabs: {
+    list: async () => ({ tabs: [...tabs] }),
+    open: async () => tabs.push({}),
+  } } };
+  const AsyncFunction = (async () => {}).constructor;
+  const results = await new AsyncFunction('tools', event.input.code)(tools);
+  assert.deepEqual(results.map(result => result.status), ['fulfilled', 'rejected']);
+  assert.equal(tabs.length, 3);
+  hooks.get('execute.after')(event);
+});
+
+test('running background shells count against the two-shell budget', async () => {
+  const hooks = new Map();
+  const hook = async (name, handler) => hooks.set(name, handler);
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const shell = id => ({ sessionID: 'b', id, tool: 'shell', input: { command: 'pwd', background: true } });
+  const first = shell('first');
+  hooks.get('execute.before')(first);
+  assert.equal(first.input.timeout, 300000);
+  hooks.get('execute.after')({ ...first, result: { output: { shellID: 'running', pid: process.pid } } });
+  hooks.get('execute.before')(shell('second'));
+  assert.throws(() => hooks.get('execute.before')(shell('third')), /Two shells/);
+  hooks.get('execute.after')(shell('second'));
+  hooks.get('execute.before')(shell('third'));
+});
+
 test('only a complete recognized inspection gains automatic approval', () => {
   const safe = 'Get-Location';
   assert.equal(shellDecision(safe, [safe]), 'allow');

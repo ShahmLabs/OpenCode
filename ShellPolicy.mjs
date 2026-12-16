@@ -1,4 +1,5 @@
 import { lstatSync } from 'node:fs';
+import { freemem } from 'node:os';
 import { isAbsolute, join, parse, relative, sep } from 'node:path';
 
 const locationInspection = /^(?:pwd|Get-Location)$/i;
@@ -52,13 +53,55 @@ export function shellDecision(command, resources, cwd) {
     ? 'allow' : 'ask';
 }
 
+// Code Mode runs browser operations inside a single execute call. Count live
+// tabs before each open so user-closed tabs immediately free a slot.
+function limitedTools(tools) {
+  const tabs = tools.browser.tabs;
+  let opening = Promise.resolve();
+  function open(input) {
+    const result = opening.then(async () => {
+      const state = await tabs.list({});
+      if (state.tabs.length >= 3) {
+        throw new Error('Three browser tabs are open. Reuse a tab or close a task-owned tab first.');
+      }
+      return tabs.open(input);
+    });
+    opening = result.catch(() => {});
+    return result;
+  }
+  const limitedTabs = Object.create(tabs, { open: { value: open } });
+  const browser = Object.create(tools.browser, { tabs: { value: limitedTabs } });
+  return Object.create(tools, { browser: { value: browser } });
+}
+
 export default {
   id: 'local-shell-policy',
   async setup(ctx) {
     const commands = new Map();
+    const browserCalls = new Map();
+    const shells = new Map();
     const key = (session, tool) => `${session}:${tool}`;
     await ctx.tool.hook('execute.before', event => {
+      if (event.tool === 'execute' && typeof event.input?.code === 'string' &&
+          /\bbrowser\b/.test(event.input.code)) {
+        if (browserCalls.has(event.sessionID)) throw new Error('Wait for this session’s browser operation to finish.');
+        browserCalls.set(event.sessionID, event.id);
+        event.input.code = 'return await (async (tools) => {\n' + event.input.code +
+          '\n})((' + limitedTools.toString() + ')(tools));';
+      }
       if (event.tool !== 'shell' || !event.id || typeof event.input?.command !== 'string') return;
+      for (const [id, pid] of shells) {
+        if (!pid) continue;
+        try { process.kill(pid, 0); } catch (error) {
+          if (error.code === 'ESRCH') shells.delete(id);
+        }
+      }
+      if (shells.size >= 2) throw new Error('Two shells are running. Wait for one to finish.');
+      if (freemem() < 2 * 1024 ** 3) throw new Error('Shell paused: less than 2 GiB of system memory available.');
+      if (event.input.background === true) {
+        event.input.timeout = Math.min(event.input.timeout ?? 300000, 300000);
+      }
+      shells.set(key(event.sessionID, event.id), null);
       const { command, cwd, workdir } = event.input;
       const location = ctx.location?.directory;
       const requested = cwd !== undefined && workdir !== undefined && cwd !== workdir
@@ -71,7 +114,15 @@ export default {
       if (commands.size > 128) commands.delete(commands.keys().next().value);
     });
     await ctx.tool.hook('execute.after', event => {
-      if (event.tool === 'shell') commands.delete(key(event.sessionID, event.id));
+      if (event.tool === 'execute' && browserCalls.get(event.sessionID) === event.id) {
+        browserCalls.delete(event.sessionID);
+      }
+      if (event.tool !== 'shell') return;
+      const id = key(event.sessionID, event.id);
+      commands.delete(id);
+      const output = event.result?.output;
+      if (output?.shellID && Number.isSafeInteger(output.pid) && output.pid > 0) shells.set(id, output.pid);
+      else shells.delete(id);
     });
     await ctx.permission.hook('evaluate', event => {
       if (event.action !== 'shell' || event.effect === 'deny') return;
