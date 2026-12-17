@@ -219,6 +219,27 @@ test('approval steers the next step and discards the original batch', async t =>
   assert.deepEqual(calls.filter(call => typeof call === 'string'), ['Run tests locally', 'Run only unit tests']);
 });
 
+test('a status question preserves the original classifier goal', async t => {
+  const { hooks, before, calls, context } = await setup(t, 'ALLOW');
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'what are you doing right now?' } });
+  hooks.context(context);
+  await before('npm test');
+  assert.equal(calls[0].goal, 'Test locally');
+  assert.ok(context.system.some(part => part.text.includes('Answer the status question')));
+});
+
+test('punctuation in a correction form does not approve or repeat the call', async t => {
+  const { hooks, before, calls, context } = await setup(t, 'CORRECT Run tests locally', {
+    status: 'answered', answer: { plan: '?' },
+  });
+  const call = await before('npm publish');
+  assert.equal(call.tool, hooks.skipped.name);
+  assert.match(call.input.id, /No correction was approved/);
+  assert.ok(!calls.includes('?'));
+  hooks.context(context);
+  assert.deepEqual(context.tools, {});
+});
+
 test('cancelling a correction stops the session', async t => {
   const { before, calls } = await setup(t, 'CORRECT Run tests locally', { status: 'cancelled' });
   await assert.rejects(before('git push'), /cancelled/);

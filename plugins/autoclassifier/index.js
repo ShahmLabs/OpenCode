@@ -76,6 +76,10 @@ async function reviewPlan(ctx, turn, sessionID, correction, signal) {
     if (state.status !== 'pending') {
       const plan = state.answer?.plan?.trim();
       if (!plan) throw new Error('Plan review cancelled');
+      if (!/[\p{L}\p{N}]/u.test(plan)) {
+        turn.clarify = true;
+        return;
+      }
       await ctx.session.synthetic({ sessionID, text: plan, description: 'User-approved correction',
         delivery: 'steer', resume: true });
       turn.goal = plan;
@@ -116,6 +120,12 @@ export default {
       const goal = event.prompt.text;
       if (!goal) return;
       const previous = turns.get(event.sessionID);
+      if (/^(?:\?+|status|progress|any updates?|what are you doing(?: right now)?|are you stuck)[?!. ]*$/i.test(goal.trim())) {
+        const turn = previous ?? { goal, state: workflow(goal), clarify: true };
+        turn.statusRequested = true;
+        turns.set(event.sessionID, turn);
+        return;
+      }
       const state = workflow(goal, previous?.state, ctx.location?.directory);
       turns.set(event.sessionID, { goal: state.goal, state });
     });
@@ -133,9 +143,11 @@ export default {
       const user = event.messages.findLast(message => message.role === 'user');
       const goal = previous?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
       if (previous?.warning) event.system.push({ type: 'text', text: previous.warning });
+      if (previous?.statusRequested) event.system.push({ type: 'text', text:
+        'Answer the status question first using the latest observed result and any blocker. Keep the existing task and its constraints. This question grants no new permissions.' });
       const state = previous?.state ?? workflow(goal ?? '', undefined, ctx.location?.directory);
       addContext(state, event.system);
-      if (state.restricted || state.repeats >= 2 || (state.checked && state.report && !state.save) ||
+      if (previous?.clarify || state.restricted || state.repeats >= 2 || (state.checked && state.report && !state.save) ||
           (state.findings && unchanged(state))) {
         event.tools = {};
       } else if (state.files && event.tools) {
@@ -190,6 +202,7 @@ export default {
           void ctx.session.interrupt({ sessionID, resume: false }).catch(() => {});
           throw error;
         }
+        if (turn.clarify) return skip(event, 'Skipped. No correction was approved. Explain what was proposed and why it paused. Do not retry.');
         return skip(event, 'Skipped. Follow the plan approved by the user.');
       }
       if (medium || decision === 'ASK') {
