@@ -4,7 +4,6 @@ $sourceProfile = Join-Path $PSScriptRoot 'opencode.json'
 $activeProfile = Join-Path $profileRoot 'config/opencode/opencode.json'
 $contextSync = Join-Path $PSScriptRoot 'sync-awac-context.mjs'
 $log = Join-Path $profileRoot 'watchdog.log'
-$activity = Join-Path $profileRoot 'activity\OpenCodeActivity.exe'
 $port = 28894
 $failures = 0
 $interactiveSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
@@ -57,15 +56,6 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
 }
 
 while ($true) {
-    if ($interactiveSession -gt 0 -and (Test-Path -LiteralPath $activity)) {
-        $desktop = Get-Process -Name opencode-desktop -ErrorAction SilentlyContinue |
-            Where-Object SessionId -eq $interactiveSession
-        $display = Get-Process -Name OpenCodeActivity -ErrorAction SilentlyContinue |
-            Where-Object SessionId -eq $interactiveSession
-        if ($desktop -and !$display) {
-            Start-Process -FilePath $activity -WindowStyle Hidden
-        }
-    }
     try {
         $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/" -TimeoutSec 3
         $failures = 0
