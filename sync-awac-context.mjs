@@ -42,6 +42,8 @@ if (context === undefined) {
 }
 
 const model = ollama.models[modelId] ?? {};
+// Keep long local turns near the 64K profile's prompt size when cache reuse is low.
+if (context === 131072) config.compaction.buffer = '50%';
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
 const deferredTitle = new URL('./plugins/deferred-title/', import.meta.url).href;
 const classifier = new URL('./plugins/autoclassifier/', import.meta.url).href;
