@@ -6,6 +6,12 @@ Load one workflow per task. Use Ponytail Lite or Karpathy for routine coding, Ma
 
 Launch the native Windows app from Start, the taskbar, or `opencode desktop`. This PC's standard OpenCode config, data, cache, and state directories are junctions to the private profile, so direct Desktop launches can find the same service as the web and mobile clients on port 28894.
 
+The interactive watchdog starts OpenCodeActivity alongside the desktop app. It reads the foreground timeline and local session database to show tool details and time since the last recorded update. It lives outside the app installation. If a release changes the timeline identifiers or database schema, check the display with `dotnet "$env:LOCALAPPDATA\OpenCode-Local27B\activity\OpenCodeActivity.dll" --check`. To install from source with the .NET 8 SDK, run the following from the repository root with the helper stopped.
+
+```powershell
+dotnet publish DesktopActivity -c Release --artifacts-path "$env:LOCALAPPDATA\OpenCode-Local27B\activity-build" -o "$env:LOCALAPPDATA\OpenCode-Local27B\activity"
+```
+
 Pair Android over the tailnet with `opencode pair --url https://pc.example.invalid:8443`. Tailscale Serve proxies port 8443 to OpenCode on loopback. Port 443 is reserved for the existing Nginx Proxy Manager routes.
 
 The hidden `OpenCode Watchdog (Boot)` Windows task starts at boot or sign-in under the user's non-interactive S4U identity. At sign-in, the hidden `OpenCode Watchdog` task can restart the shared service in the desktop session so Windows-MCP can reach the user's windows. It waits for active sessions, permission requests, and forms to clear before handing over. The watchdog checks the shared HTTP endpoint every ten seconds and records recovery attempts in `%LOCALAPPDATA%\OpenCode-Local27B\watchdog.log`. `Register-OpenCodeWatchdog.ps1` registers the boot task from an elevated shell with `-User DOMAIN\Username`.
