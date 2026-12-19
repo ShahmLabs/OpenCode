@@ -205,6 +205,15 @@ test('the classifier can request native approval', async t => {
   assert.equal(calls.at(-1), 'review');
 });
 
+test('a safe inspection leaves native permission evaluation intact without a second inference', async t => {
+  const { before, calls, hooks } = await setup(t, 'ALLOW');
+  await before('git branch --show-current');
+  assert.deepEqual(calls, []);
+  const request = { action: 'shell', effect: 'ask', sessionID: 'session', source: { type: 'tool', id: 'call' } };
+  hooks.evaluate(request);
+  assert.equal(request.effect, 'ask');
+});
+
 test('approval steers the next step and discards the original batch', async t => {
   const { hooks, before, calls } = await setup(t, 'CORRECT Run tests locally', {
     status: 'answered', answer: { plan: 'Run only unit tests' },

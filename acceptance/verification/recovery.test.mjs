@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { checkCall, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
+import { outcome, start, recoveryContext, restore } from '../../plugins/autoclassifier/recovery.js';
+
+const shell = command => ({ tool: 'shell', input: { command }, status: 'completed', result: {
+  metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
+} });
+
+test('equivalent dependency failures stop across languages and survive resumption', () => {
+  const state = workflow('Check a local dependency');
+  for (const cmd of ['python -c "import bcrypt"', 'php -r "password_hash(...)"']) {
+    const event = shell(cmd);
+    assert.equal(checkCall(state, event), undefined);
+    assert.equal(outcome(event), 'failed');
+    recordResult(state, event);
+  }
+  const resumed = restore(null, { goal: state.goal, recovery: JSON.parse(JSON.stringify(state.recovery)),
+    failures: [...state.failures] }, 'continue');
+  for (const cmd of ["node -e \"require('bcrypt')\"", 'bcrypt', 'npm install bcrypt']) {
+    assert.match(checkCall(resumed, shell(cmd)), /failed twice/);
+  }
+  assert.equal(checkCall(resumed, shell('git status')), undefined);
+});
+
+test('pending and interrupted work cannot be resubmitted or mistaken for success', () => {
+  const state = workflow('Build locally');
+  const call = shell('npm run build');
+  start(state, call);
+  assert.match(checkCall(state, call), /pending/);
+  recordResult(state, { ...call, status: 'error', error: { message: 'interrupted' } });
+  assert.equal(state.recovery.last.status, 'interrupted');
+  Object.values(state.recovery.pending)[0].since -= 91000;
+  const messages = [];
+  recoveryContext(state, messages);
+  assert.match(messages[0].text, /unverified/);
+  assert.match(checkCall(state, shell('rtk npm run build')), /unverified/);
+  assert.equal(outcome({ ...call, result: { content: [{ type: 'text', text: 'Skipped. No action.' }] } }), 'skipped');
+});
+
+test('four unchanged results trigger reassessment, distinct reads still work', () => {
+  const state = workflow('Inspect the repository');
+  const read = { tool: 'read', input: { path: 'README.md' }, status: 'completed' };
+  for (let i = 0; i < 5; i++) recordResult(state, read);
+  assert.match(checkCall(state, read), /unchanged/);
+  assert.equal(checkCall(state, { ...read, input: { path: 'package.json' } }), undefined);
+});
+
+test('a matching job result reconciles pending work and a correction retains the objective', () => {
+  const state = workflow('Build locally');
+  const build = shell('npm run build');
+  recordResult(state, { ...build, result: { output: { shellID: 'job1' } } });
+  const next = workflow('also check the output', state);
+  assert.match(next.goal, /Build locally/);
+  assert.match(checkCall(next, build), /pending/);
+  recordResult(next, { tool: 'shell_output', input: { shellID: 'job1' }, status: 'completed', result: { output: { exit: 0 } } });
+  assert.deepEqual(next.recovery.pending, {});
+});
+
+test('denied operations stay denied under another tool and exit zero can still fail', () => {
+  const state = workflow('Run a check');
+  recordResult(state, { ...shell('curl https://example.org/check'), status: 'denied' });
+  assert.match(checkCall(state, { tool: 'execute', input: { code: 'fetch("https://example.org/check")' } }), /denied/);
+  assert.equal(outcome({ ...shell('test'), result: { structuredContent: { success: false }, metadata: { exit: 0 } } }), 'failed');
+});

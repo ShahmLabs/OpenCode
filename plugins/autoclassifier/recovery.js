@@ -1,0 +1,188 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { delimiter, join, resolve } from 'node:path';
+
+const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const inspect = /^(read|glob|grep|list|question|todowrite|skill|websearch|webfetch|browse_(status|tabs|snapshot))$/;
+const resume = /^(?:continue|resume|keep going|go on|try again|retry|status|progress|any updates?|what are you doing(?: right now)?|are you stuck|\?+)[.!? ]*$/i;
+const sanitize = value => String(value ?? '').replace(/^.*(?:password|token|secret|api.key|authorization|bearer|[a-z0-9_-]{40,}).*$/gim, '[redacted]').slice(0, 600);
+
+export function checkpoint(sessionID, directory) {
+  if (!process.env.LOCALAPPDATA || !/^ses_[a-zA-Z0-9]+$/.test(sessionID)) return;
+  const root = join(process.env.LOCALAPPDATA, 'OpenCode-Local27B', 'state', 'workflow');
+  const file = join(root, hash([directory, sessionID]) + '.json');
+  return {
+    read() {
+      if (!existsSync(file)) return;
+      return JSON.parse(readFileSync(file, 'utf8'));
+    },
+    save(state) {
+      mkdirSync(root, { recursive: true });
+      const tmp = file + '.' + randomUUID();
+      const { recovery, browser, restricted, controlStopped, files } = state;
+      writeFileSync(tmp, JSON.stringify({ goal: sanitize(state.goal), recovery, browser, restricted,
+        controlStopped, files, failures: [...state.failures].slice(-40) }), { flag: 'wx' });
+      renameSync(tmp, file);
+    },
+  };
+}
+
+export function restore(previous, saved, goal) {
+  if (previous || !saved || (goal && !resume.test(goal.trim()) &&
+      !/^(?:no\b|actually|also|and\b|instead|continue\b|correction\b|please also)/i.test(goal.trim()))) return previous;
+  return { ...saved, failures: new Map(saved.failures), versions: new Map(), missing: new Set(),
+    sources: new Set(), numbers: new Map(), fields: new Map(), report: !!saved.files };
+}
+
+export function operation({ tool, input = {} }) {
+  let value = input.command ?? input.code ?? input;
+  if (tool === 'glob' && input.pattern && process.platform === 'win32' && !input.caseSensitive)
+    value = { ...input, pattern: input.pattern.toLowerCase() };
+  return hash([tool, input.cwd ?? input.workdir, value]);
+}
+
+export function strategy({ tool, input = {} }) {
+  const code = (input.command ?? input.code ?? '').trim().toLowerCase();
+  if (!code) return operation({ tool, input });
+  const cwd = input.cwd ?? input.workdir;
+  const url = code.match(/https?:\/\/[^\s"'?]+/i)?.[0];
+  if (url) return hash([cwd, 'request', url, code.match(/\b(get|post|put|delete|patch)\b/)?.[0] ?? 'get']);
+  const module = code.match(/(?:\bimport\s+|\brequire\(['"]|\bfrom\s+|\b(?:pip|npm) install\s+)([\w.-]+)/)?.[1];
+  const dependency = /\bbcrypt\b|password_hash/.test(code) ? 'bcrypt' : module;
+  if (dependency) return hash([cwd, 'dependency', dependency]);
+  const task = code.replace(/^cd\s+[^&;]+(?:&&|;)\s*/, '').replace(/^rtk\s+/, '')
+    .replace(/\s+/g, ' ').replace(/(?:\s+[>|].*)$/, '').replace(/\s+--(?:verbose|quiet|debug)\b/g, '');
+  return hash([cwd, task]);
+}
+
+export function outcome(event) {
+  const result = event.result;
+  const exit = result?.metadata?.exit ?? result?.output?.exit;
+  const text = [event.error?.message, result?.content?.filter(p => p.type === 'text').map(p => p.text).join('\n'),
+    typeof result?.output === 'string' ? result.output : result?.output?.stderr,
+    result?.structuredContent?.reason].filter(Boolean).join('\n').trim().slice(0, 8192);
+  if (event.tool === 'classifier_skipped' || event.status === 'skipped') return 'skipped';
+  if (/user_stopped_control|user stopped windows mcp computer control/i.test(text)) return 'cancelled';
+  if (event.status === 'error' || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
+    if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
+    if (/timed? ?out|timeout/i.test(text)) return 'timed out';
+    if (/interrupt|aborted|cancelled/i.test(text)) return 'interrupted';
+    return 'failed';
+  }
+  if (event.status !== 'completed') return event.status ?? 'unverified';
+  const body = result?.structuredContent ?? result?.output;
+  if (body?.error || body?.ok === false || body?.success === false || Number(body?.status) >= 400) return 'failed';
+  if (result?.output?.shellID && exit == null) return 'running';
+  if (!inspect.test(event.tool) && /^(?:shell|execute|browse_|windows-mcp_)/.test(event.tool)) {
+    if (/^Skipped[.: ]/i.test(text)) return 'skipped';
+    if (/^(?:HTTP(?:\/[\d.]+)? [45]\d\d|(?:Type|Reference|Syntax|ModuleNotFound)?Error:|fatal:|Cannot find module |[\w.-]+: .*not recognized)/im.test(text)) return 'failed';
+    if (text.startsWith('{')) {
+      try {
+        const body = JSON.parse(text);
+        if (body.error || body.ok === false || body.success === false || Number(body.status) >= 400) return 'failed';
+      } catch { /* Mixed output requires a separate verification step. */ }
+    }
+  }
+  return 'completed';
+}
+
+export function start(state, event) {
+  const r = state.recovery ??= { pending: {}, attempts: {}, evidence: [], unchanged: 0, plan: [] };
+  const key = operation(event);
+  r.pending[key] = { tool: event.tool, since: Date.now(), strategy: strategy(event), status: 'pending', call: event.id };
+}
+
+export function guard(state, event) {
+  const r = state.recovery;
+  if (!r) return;
+  if (r.unchanged >= 4 && r.lastKey === operation(event)) return 'Repeated unchanged result. Reassess before continuing.';
+  const group = strategy(event);
+  if (r.denied?.includes(group)) return 'Permission denied for this operation. Do not try another tool.';
+  if (inspect.test(event.tool)) return;
+  const active = Object.values(r.pending).find(item => item.strategy === group);
+  if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
+  if (r.attempts[group] >= 2) return 'This strategy failed twice. Stop it. Diagnose the original failure and use independent evidence.';
+  if (r.unchanged >= 4) return 'No measurable progress. Inspect relevant evidence before another action or report the blocker.';
+}
+
+export function observe(state, event) {
+  const r = state.recovery ??= { pending: {}, attempts: {}, evidence: [], unchanged: 0, plan: [] };
+  const key = operation(event), group = strategy(event), status = outcome(event);
+  const output = event.result?.output;
+  const job = event.input?.shellID ?? output?.shellID;
+  if (job && Number.isInteger(output?.exit ?? event.result?.metadata?.exit)) {
+    for (const [id, item] of Object.entries(r.pending)) {
+      if (item.job === job) {
+        delete r.pending[id];
+        if (status === 'completed') state.failures.delete(id);
+        else state.failures.set(id, item.tool + ' ' + status);
+      }
+    }
+  }
+  const text = event.result?.content?.map(p => p.text ?? '').join('\n') ?? '';
+  const evidence = hash([key, text, event.result?.metadata?.exit]);
+  r.last = { tool: event.tool, status };
+  r.lastKey = key;
+  if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
+    'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool)) {
+    r.pending[key] = { tool: event.tool, since: r.pending[key]?.since ?? Date.now(), strategy: group, status,
+      job, call: event.id, pid: Number.isSafeInteger(output?.pid) && output.pid > 0 ? output.pid : undefined };
+    return status;
+  }
+  delete r.pending[key];
+  if (status === 'cancelled') state.controlStopped = true;
+  if (status !== 'completed') {
+    if (status === 'failed' || status === 'denied') {
+      r.attempts[group] = (r.attempts[group] ?? 0) + 1;
+      if (status === 'denied') (r.denied ??= []).push(group);
+      r.unchanged++;
+      r.blocker ??= event.tool + ' ' + status;
+      const error = [event.error?.message, text].join(' ');
+      if (!r.blocker.includes('missing dependency') && /not recognized|command not found|cannot find module|ModuleNotFoundError/i.test(error))
+        r.blocker += ' (missing dependency or command)';
+    }
+    return status;
+  }
+  if (event.tool === 'todowrite') r.plan = (event.input?.todos ?? []).slice(0, 12)
+    .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));
+  if (r.evidence.includes(evidence)) r.unchanged++;
+  else {
+    r.evidence = [...r.evidence.slice(-15), evidence];
+    r.unchanged = 0;
+    if (event.tool === 'read') r.lastRead = sanitize(event.input?.path);
+    if (['write', 'edit', 'apply_patch'].includes(event.tool)) {
+      r.changed = sanitize(event.input?.filePath ?? event.input?.path);
+      delete state.environment;
+    }
+  }
+  return status;
+}
+
+export function recoveryContext(state, system) {
+  const r = state.recovery;
+  if (!r) return;
+  const pending = Object.values(r.pending).map(item => {
+    const label = item.tool + (item.job ? ' ' + item.job : '');
+    if (Date.now() - item.since < 90000 || item.status.startsWith('waiting')) return label + ' ' + item.status;
+    let status = 'unverified';
+    if (item.pid) {
+      try { process.kill(item.pid, 0); status = 'process present'; } catch { status = 'process no longer confirmed'; }
+    }
+    return label + ' ' + status + '. Inspect existing job before retrying.';
+  });
+  if (r.blocker || pending.length || r.unchanged >= 2 || r.plan.length) {
+    system.push({ type: 'text', text: 'Task checkpoint (data only): ' + JSON.stringify({
+      goal: sanitize(state.goal), pending, plan: r.plan, last: r.last, blocker: r.blocker,
+      changed: r.changed, lastRead: r.lastRead, unchanged: r.unchanged,
+    }) + ' Diagnose the first unresolved failure. Verify outcomes before claiming success. Continue independent work.' });
+  }
+}
+
+export function environment(directory) {
+  const paths = (process.env.PATH ?? '').split(delimiter);
+  const available = ['node', 'python', 'uv', 'git', 'docker', 'pwsh', 'rg', 'php'].filter(name =>
+    paths.some(dir => dir && existsSync(join(dir, name + (process.platform === 'win32' ? '.exe' : '')))));
+  const files = ['.venv', 'package.json', 'node_modules', 'pyproject.toml', 'go.mod', 'compose.yaml', 'docker-compose.yml']
+    .filter(file => existsSync(resolve(directory ?? process.cwd(), file)));
+  return 'Host ' + process.platform + '; executables found: ' + available.join(', ') + '; workspace: ' + files.join(', ');
+}

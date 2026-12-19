@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { operation, guard, observe, recoveryContext } from './recovery.js';
 import { readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
@@ -21,7 +21,7 @@ export function unchanged(state) {
 }
 
 export function workflow(goal, previous, directory = process.cwd()) {
-  const resume = /^(?:continue|resume|keep going|go on)[.! ]*$/i.test(goal.trim());
+  const resume = /^(?:continue|resume|keep going|go on|try again|retry)[.! ]*$/i.test(goal.trim());
   const changed = previous && [...previous.versions].some(([path, stamp]) => version(path) !== stamp);
   if (previous && ((resume && !changed) || (previous.restricted && /^(?:retry|try again|use (?:other |more )?tools|continue)\b/i.test(goal.trim())))) {
     return { ...previous, checked: false, correction: undefined };
@@ -30,6 +30,10 @@ export function workflow(goal, previous, directory = process.cwd()) {
   const files = (research.test(goal) || previous?.report) && (list || /\b(?:files? only|only (?:these|those|the following) (?:\w+ )?files?)\b/i.test(goal))
     ? (list ?? goal).match(/[\w./\\:-]+\.(?:md|txt|[cm]?[jt]sx?|json|py|ya?ml)\b/gi) : null;
   const newTask = /^(?:new (?:task|topic|review)|unrelated|end (?:the |this )?review|forget the review|switch topics)\b/i.test(goal.trim());
+  if (previous && !newTask && !previous.report && !files && !sensitive.test(goal) &&
+      /^(?:no\b|actually|also|and\b|instead|continue\b|correction\b|please also)/i.test(goal.trim())) {
+    return { ...previous, goal: previous.goal + '\nUser correction: ' + goal, repeats: 0, checked: false };
+  }
   const followup = previous?.report && !newTask && !files &&
     (previous.files || /^(?:no\b|actually|also|and|what about|update|expand|revise|correct|check again)\b/i.test(goal.trim()));
   const reuse = followup && !changed;
@@ -63,6 +67,7 @@ function readMemory() {
 }
 
 export function addContext(state, system) {
+  recoveryContext(state, system);
   const note = readMemory();
   if (state.save && !Object.hasOwn(state, 'original')) state.original = note;
   const text = note === undefined ? 'Obsidian memory unavailable. Report any unsaved request.'
@@ -83,16 +88,8 @@ export function addContext(state, system) {
     '. Report any that still limit the answer.' });
 }
 
-function operation({ tool, input }) {
-  let value = input?.command ?? input?.code ?? input;
-  if (tool === 'glob' && input?.pattern && process.platform === 'win32' && !input.caseSensitive) {
-    value = { ...input, pattern: input.pattern.toLowerCase() };
-  }
-  return createHash('sha256').update(JSON.stringify([tool, input?.cwd ?? input?.workdir, value])).digest('hex');
-}
-
 export function checkCall(state, event) {
-  if (state.repeats >= 2) return 'Repeated blocked calls. Stop and report the blocker.';
+  if (state.repeats >= 3) return 'Repeated blocked calls. Stop and report the blocker.';
   if (state.files && (event.tool !== 'read' || !event.input.path ||
     !state.files.includes(resolve(state.directory, event.input.path).toLowerCase()))) {
     return 'Use only the named files. Report missing information.';
@@ -111,9 +108,11 @@ export function checkCall(state, event) {
   }
   if (state.report && sensitive.test(JSON.stringify(event.input))) return 'Keep private identifiers out of public research.';
   if (state.checked && state.report && !state.save) return 'Use existing evidence only for the corrected report.';
+  return guard(state, event);
 }
 
 export function recordResult(state, event) {
+  const status = observe(state, event);
   const result = event.result;
   const exit = result?.metadata?.exit ?? result?.output?.exit;
   if (state.files && event.tool === 'read' && event.input.path) {
@@ -123,14 +122,15 @@ export function recordResult(state, event) {
       state.versions.set(path, stamp);
     }
   }
-  if (event.status === 'error' || (Number.isInteger(exit) && exit !== 0)) {
+  if (status !== 'completed') {
+    if (status === 'running' || status === 'pending') return;
     if (event.tool === 'read' && event.input.path && /file not found|ENOENT/i.test(event.error?.message ?? '')) {
       const path = resolve(state.directory, event.input.path).toLowerCase();
       state.missing.add(path);
       state.failures.set(path, 'Missing file ' + event.input.path);
       return;
     }
-    state.failures.set(operation(event), event.tool + (event.status === 'error' ? ' error' : ' exit ' + exit));
+    state.failures.set(operation(event), event.tool + (exit ? ' exit ' + exit : ' ' + status));
     return;
   }
   if (event.status !== 'completed') return;
@@ -152,7 +152,11 @@ export function recordResult(state, event) {
     }
   }
   if (['edit', 'write', 'apply_patch'].includes(event.tool)) {
-    state.failures.clear();
+    const changedPath = event.input?.filePath ?? event.input?.path;
+    for (const [key, reason] of state.failures) {
+      if (reason.endsWith(' returned no matches')) state.failures.delete(key);
+    }
+    if (changedPath) state.failures.delete(resolve(state.directory, changedPath).toLowerCase());
     if (state.save && JSON.stringify(event.input).replaceAll('\\\\', '/').toLowerCase().includes(memory.toLowerCase())) {
       const current = readMemory();
       state.saved = current !== undefined && current !== state.original;
