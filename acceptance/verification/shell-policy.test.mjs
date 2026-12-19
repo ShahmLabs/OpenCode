@@ -25,6 +25,26 @@ test('Code Mode counts live tabs and serializes concurrent opens', async () => {
   hooks.get('execute.after')(event);
 });
 
+test('missing browser, abort and unrelated scripts do not poison later calls', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const controller = new AbortController();
+  function run(code, tools, id, signal) {
+    const event = { tool: 'execute', input: { code }, sessionID: 'test', id, signal };
+    hooks['execute.before'](event);
+    return new (async () => {}).constructor('tools', event.input.code)(tools);
+  }
+  assert.equal(await run('return "browser"', {}, 'plain'), 'browser');
+  const code = 'return tools.browser.tabs.open({})';
+  await assert.rejects(run(code, {}, 'first', controller.signal), /Built-in browser unavailable/);
+  controller.abort();
+  const tabs = Object.freeze({ list() { return []; }, open() { return this === tabs; } });
+  assert.equal(await run(code, { browser: { tabs } }, 'second'), true);
+  hooks['execute.after']({ tool: 'execute', sessionID: 'test', id: 'second', status: 'error' });
+  assert.equal(await run(code, { browser: { tabs } }, 'third'), true);
+});
+
 test('running background shells count against the two-shell budget', async () => {
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);

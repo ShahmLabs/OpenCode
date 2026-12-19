@@ -56,12 +56,18 @@ export function shellDecision(command, resources, cwd) {
 // Code Mode runs browser operations inside a single execute call. Count live
 // tabs before each open so user-closed tabs immediately free a slot.
 function limitedTools(tools) {
-  const tabs = tools.browser.tabs;
+  const browser = tools?.browser;
+  const tabs = browser?.tabs;
+  if (typeof tabs?.list !== 'function' || typeof tabs?.open !== 'function') {
+    throw new Error('Built-in browser unavailable: missing tabs.list or tabs.open. Use the next compatible integration.');
+  }
   let opening = Promise.resolve();
   function open(input) {
     const result = opening.then(async () => {
       const state = await tabs.list({});
-      if (state.tabs.length >= 3) {
+      const live = Array.isArray(state) ? state : state?.tabs;
+      if (!Array.isArray(live)) throw new Error('Built-in browser returned an unknown tab inventory.');
+      if (live.length >= 3) {
         throw new Error('Three browser tabs are open. Reuse a tab or close a task-owned tab first.');
       }
       return tabs.open(input);
@@ -69,9 +75,16 @@ function limitedTools(tools) {
     opening = result.catch(() => {});
     return result;
   }
-  const limitedTabs = Object.create(tabs, { open: { value: open } });
-  const browser = Object.create(tools.browser, { tabs: { value: limitedTabs } });
-  return Object.create(tools, { browser: { value: browser } });
+  function override(target, key, replacement) {
+    return new Proxy({}, {
+      get(_, name) {
+        if (name === key) return replacement;
+        const value = target[name];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+  }
+  return override(tools, 'browser', override(browser, 'tabs', override(tabs, 'open', open)));
 }
 
 export default {
@@ -83,9 +96,16 @@ export default {
     const key = (session, tool) => `${session}:${tool}`;
     await ctx.tool.hook('execute.before', event => {
       if (event.tool === 'execute' && typeof event.input?.code === 'string' &&
-          /\bbrowser\b/.test(event.input.code)) {
+          /\btools\s*(?:\??\.\s*browser\b|\[\s*['"]browser['"]\s*\])/.test(event.input.code)) {
         if (browserCalls.has(event.sessionID)) throw new Error('Wait for this session’s browser operation to finish.');
-        browserCalls.set(event.sessionID, event.id);
+        const release = () => {
+          if (browserCalls.get(event.sessionID) === release) browserCalls.delete(event.sessionID);
+          event.signal?.removeEventListener('abort', release);
+        };
+        release.id = event.id;
+        event.signal?.throwIfAborted();
+        browserCalls.set(event.sessionID, release);
+        event.signal?.addEventListener('abort', release, { once: true });
         event.input.code = 'return await (async (tools) => {\n' + event.input.code +
           '\n})((' + limitedTools.toString() + ')(tools));';
       }
@@ -114,8 +134,8 @@ export default {
       if (commands.size > 128) commands.delete(commands.keys().next().value);
     });
     await ctx.tool.hook('execute.after', event => {
-      if (event.tool === 'execute' && browserCalls.get(event.sessionID) === event.id) {
-        browserCalls.delete(event.sessionID);
+      if (event.tool === 'execute' && browserCalls.get(event.sessionID)?.id === event.id) {
+        browserCalls.get(event.sessionID)?.();
       }
       if (event.tool !== 'shell') return;
       const id = key(event.sessionID, event.id);
