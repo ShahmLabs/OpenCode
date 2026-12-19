@@ -38,7 +38,11 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
         $_.digest -ceq 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b'
     } | Select-Object -First 1
     $context = $resident.context_length
-    if ($context -notin 65536, 131072) { return }
+    if ($context -le 0) { return }
+    $limits = $source.providers.ollama.models.$model.limit
+    foreach ($cap in @($limits.context, $limits.input)) {
+        if ($cap -gt 0 -and $cap -lt $context) { $context = $cap }
+    }
     if (Test-Path -LiteralPath $ActiveProfile -PathType Leaf) {
         $activeText = Get-Content -Raw -LiteralPath $ActiveProfile -ErrorAction Stop
         try {
@@ -48,7 +52,8 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
             $active = $null
         }
         $limit = $active.providers.ollama.models.$model.limit
-        if ($limit.context -eq $context -and $limit.input -eq $context) { return }
+        if ($limit.context -eq $context -and $limit.input -eq $context -and
+            $active.compaction.auto -eq $true -and $active.compaction.buffer -eq '5%') { return }
     }
     $written = & node $SyncHelper $SourceProfile $ActiveProfile --resident-only
     if ($LASTEXITCODE -ne 0) { throw "Context sync exited $LASTEXITCODE" }

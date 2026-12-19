@@ -40,9 +40,13 @@ def verify(executable, profile, workspace, watchdog):
     with TemporaryDirectory(prefix="opencode-context-") as directory:
         root = Path(directory)
         config_root = root / "config"
-        shutil.copytree(profile, config_root / "opencode")
         config_file = config_root / "opencode/opencode.json"
+        config_file.parent.mkdir(parents=True)
+        shutil.copyfile(profile / "opencode.json", config_file)
         config = json.loads(config_file.read_text(encoding="utf-8-sig"))
+        config["mcp"] = {"servers": {}}
+        config["plugins"] = []
+        config_file.write_text(json.dumps(config), encoding="utf-8")
         model = config["model"].removeprefix("ollama/")
         source = root / "profile.json"
         limit = config["providers"]["ollama"]["models"][model]["limit"]
@@ -115,10 +119,13 @@ def verify(executable, profile, workspace, watchdog):
                     mock_thread = Thread(target=mock.serve_forever, daemon=True)
                     mock_thread.start()
                     config["providers"]["ollama"]["settings"]["baseURL"] = f"http://127.0.0.1:{mock.server_port}/v1"
+                    del config["providers"]["ollama"]["models"][model]["limit"]
                     source.write_text(json.dumps(config), encoding="utf-8")
                     try:
-                        original = config_file.read_bytes()
                         resident["context_length"] = 131072
+                        synchronize(watchdog, source, config_file)
+                        original = config_file.read_bytes()
+                        assert json.loads(original)["compaction"]["buffer"] == "5%"
                         synchronize(watchdog, source, config_file)
                         if config_file.read_bytes() != original:
                             raise RuntimeError("The matching context unexpectedly rewrote the profile.")
@@ -160,7 +167,7 @@ def verify(executable, profile, workspace, watchdog):
                             raise RuntimeError("The watchdog did not recover a damaged profile at the resident limit.")
                         print("Scoped recovery passed for both startup and a verified runner.", flush=True)
                         print("Matching and unverified contexts did not write the profile.", flush=True)
-                        for context in (65536, 131072):
+                        for context in (32768, 65536, 196608, 262144, 131072):
                             resident["context_length"] = context
                             started = time.monotonic()
                             synchronize(watchdog, source, config_file)
@@ -174,6 +181,7 @@ def verify(executable, profile, workspace, watchdog):
                                 time.sleep(.4)
                             matched = bool(observed and observed.get("context") == observed.get("input") == context)
                             written = json.loads(config_file.read_text(encoding="utf-8-sig"))
+                            assert written["compaction"]["buffer"] == "5%"
                             compaction = any(isinstance(url, str) and url.endswith("/plugins/compaction-64k/")
                                              for url in written.get("plugins", []))
                             if compaction != (context == 65536):

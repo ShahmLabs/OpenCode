@@ -17,7 +17,7 @@
   "compaction": {
     "auto": true,
     "background": false,
-    "buffer": "10%"
+    "buffer": "5%"
   },
   "experimental": {
     "location_idle_timeout": "15 minutes"

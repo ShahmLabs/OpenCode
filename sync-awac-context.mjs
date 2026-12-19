@@ -14,6 +14,9 @@ try {
   if (error.code !== 'ENOENT') throw error;
 }
 
+const model = ollama.models[modelId] ?? {};
+const capacity = Math.min(model.limit?.context ?? Infinity, model.limit?.input ?? Infinity);
+const valid = value => Number.isSafeInteger(value) && value > 0;
 let context;
 try {
   const response = await fetch(statusUrl, { redirect: 'error', signal: AbortSignal.timeout(1500) });
@@ -21,7 +24,7 @@ try {
     const { models } = await response.json();
     const resident = models.find(({ name, device, digest }) =>
       name === modelId && device === 'CUDA0' && digest === 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b');
-    if ([65536, 131072].includes(resident?.context_length)) context = resident.context_length;
+    if (valid(resident?.context_length)) context = resident.context_length;
   }
 } catch {
   // AWAC may be starting or the model may have been unloaded.
@@ -38,12 +41,11 @@ if (context === undefined) {
     }
   }
   const lastContext = lastConfig?.providers?.ollama?.models?.[modelId]?.limit?.context;
-  context = [65536, 131072].includes(lastContext) ? lastContext : 65536;
+  context = valid(lastContext) ? lastContext : 65536;
 }
 
-const model = ollama.models[modelId] ?? {};
-// Keep long local turns near the 64K profile's prompt size when cache reuse is low.
-if (context === 131072) config.compaction.buffer = '50%';
+context = Math.min(context, capacity);
+config.compaction.buffer = '5%';
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
 const deferredTitle = new URL('./plugins/deferred-title/', import.meta.url).href;
 const classifier = new URL('./plugins/autoclassifier/', import.meta.url).href;
