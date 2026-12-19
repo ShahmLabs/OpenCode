@@ -15,6 +15,11 @@ test('select the requested browser context and preserve personal sessions', () =
   }
   assert.equal(integration({ tool: 'execute', input: { code: 'tools.browser.tabs.list({})' } }), 'builtin');
   assert.equal(integration({ tool: 'browse_tabs' }), 'opera');
+  assert.deepEqual(route('Read https://example.org in my browser').order, ['opera', 'builtin', 'desktop']);
+  assert.deepEqual(route('Read https://example.org in my logged-in account').order, ['opera']);
+  const standalone = route('test the website');
+  failure(standalone, 'builtin', "Unknown tool 'browser.tabs.list'");
+  assert.equal(standalone.order[0], 'opera');
   assert.equal(integration({ tool: 'windows-mcp_OpenApp' }), 'desktop');
 });
 

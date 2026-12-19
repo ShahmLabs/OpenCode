@@ -11,13 +11,16 @@ const web = /\b(?:browse|browser|website|webpage|research|documentation|web sear
 export function route(goal) {
   if (/\b(?:windows[ -]mcp|native windows app)\b/i.test(goal)) return { order: ['desktop'] };
   if (/\b(?:built[- ]in|in[- ]app) browser\b/i.test(goal)) return { order: ['builtin'] };
-  if (personal.test(goal)) return { order: ['opera'] };
+  if (personal.test(goal)) {
+    const portable = /https?:\/\//i.test(goal) && !/\b(?:opera|extension|account|session|tab|logged|only)\b/i.test(goal);
+    return { order: portable ? ['opera', 'builtin', 'desktop'] : ['opera'] };
+  }
   if (web.test(goal)) return { order: ['builtin', 'opera', 'desktop'] };
 }
 
 export function integration({ tool, input }) {
   const code = tool === 'execute' ? input?.code ?? '' : '';
-  if (/\btools\.browser\b/.test(code)) return 'builtin';
+  if (/\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])/.test(code)) return 'builtin';
   if (/^browse[_-]/.test(tool) || /\btools\.browse\b/.test(code)) return 'opera';
   if (/^windows-mcp_/.test(tool) || /tools(?:\.windows_mcp|\[['"]windows-mcp['"]\])/.test(code)) return 'desktop';
 }
@@ -26,9 +29,9 @@ export function failure(route, mode, message) {
   if (!mode || mode !== route?.order[0]) return;
   if (/denied|cancelled|user_stopped_control|permission required/i.test(message)) {
     route.order = [];
-  } else if (/built-in browser unavailable|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
+  } else if (/built-in browser unavailable|unknown tool (?:namespace )?['"]browser\.|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
     route.failures = (route.failures ?? 0) + 1;
-    if (route.failures >= 2 || /unavailable|unsupported|prototype/i.test(message)) {
+    if (route.failures >= 2 || /unknown tool|unavailable|unsupported|prototype/i.test(message)) {
       route.order.shift();
       route.failures = 0;
     }

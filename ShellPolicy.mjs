@@ -55,7 +55,7 @@ export function shellDecision(command, resources, cwd) {
 
 // Code Mode runs browser operations inside a single execute call. Count live
 // tabs before each open so user-closed tabs immediately free a slot.
-function limitedTools(tools) {
+function limitedOpen(tools) {
   const browser = tools?.browser;
   const tabs = browser?.tabs;
   if (typeof tabs?.list !== 'function' || typeof tabs?.open !== 'function') {
@@ -67,6 +67,9 @@ function limitedTools(tools) {
       const state = await tabs.list({});
       const live = Array.isArray(state) ? state : state?.tabs;
       if (!Array.isArray(live)) throw new Error('Built-in browser returned an unknown tab inventory.');
+      if (input?.url && live.some(tab => tab.url === input.url)) {
+        throw new Error('This URL is already open. Reuse the matching tab from tabs.list.');
+      }
       if (live.length >= 3) {
         throw new Error('Three browser tabs are open. Reuse a tab or close a task-owned tab first.');
       }
@@ -75,16 +78,7 @@ function limitedTools(tools) {
     opening = result.catch(() => {});
     return result;
   }
-  function override(target, key, replacement) {
-    return new Proxy({}, {
-      get(_, name) {
-        if (name === key) return replacement;
-        const value = target[name];
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
-  }
-  return override(tools, 'browser', override(browser, 'tabs', override(tabs, 'open', open)));
+  return open;
 }
 
 export default {
@@ -106,8 +100,13 @@ export default {
         event.signal?.throwIfAborted();
         browserCalls.set(event.sessionID, release);
         event.signal?.addEventListener('abort', release, { once: true });
-        event.input.code = 'return await (async (tools) => {\n' + event.input.code +
-          '\n})((' + limitedTools.toString() + ')(tools));';
+        // Code Mode namespaces are host functions. Leave their bindings intact.
+        const code = event.input.code.replace(
+          /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])\s*(?:\??\.\s*tabs\b|\[['"]tabs['"]\])\s*(?:\??\.\s*open\b|\[['"]open['"]\]))/g,
+          (match, call) => call ? '__openTab' : match);
+        if (code !== event.input.code) {
+          event.input.code = 'const __openTab = (' + limitedOpen.toString() + ')(tools);\n' + code;
+        }
       }
       if (event.tool !== 'shell' || !event.id || typeof event.input?.command !== 'string') return;
       for (const [id, pid] of shells) {
