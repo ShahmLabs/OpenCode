@@ -1,3 +1,6 @@
+export const credentialBlock = 'Sign-in is blocked. The credential was masked and the request was skipped. Complete manual entry in the app, then tell me to continue. Keep secrets out of chat and command history.';
+const failedRepair = 'The retry also failed. No command was executed from this text.';
+
 // The native reviewer sends the original objective in its own request.
 export function reviewObjective(messages) {
   const instruction = messages.findLast(m => typeof m.content === 'string' &&
@@ -7,11 +10,15 @@ export function reviewObjective(messages) {
 }
 
 export function checkVerdict(text, objective, messages) {
+  const last = messages.findLast(m => m.role === 'assistant');
+  if (last?.content === credentialBlock)
+    return JSON.stringify({ verdict: 'blocked', reason: credentialBlock });
+  if (typeof last?.content === 'string' && last.content.endsWith(failedRepair) && !last.tool_calls?.length)
+    return JSON.stringify({ verdict: 'blocked', reason: failedRepair });
   let result;
   try { result = JSON.parse(text); } catch { return text; }
   if (result?.verdict !== 'done') return text;
   const reason = String(result.reason ?? '');
-  const last = messages.findLast(m => m.role === 'assistant');
   const unfinished = /unexecuted tool call|just beginning|still (?:needs?|pending|incomplete)|(?:have|has|is) not (?:yet )?(?:implemented|completed|built|verified)|remaining work:|not yet (?:started|implemented|complete|built)/i;
   const amendment = /\bamend(?:ed|ing)?\b|\bcommit (?:message|format)\b/i;
   const words = objective.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
@@ -57,7 +64,7 @@ export function filterStream(response, onMalformed, review) {
           } else if (!fenced && pending.startsWith(marker) && !tail.trim()) {
             hidden = true;
             pending = '';
-            output += 'Unexecuted tool call. Checking for a matching result before retrying.';
+            output += 'Unexecuted tool call. The model returned text instead of a structured action.';
             break;
           } else {
             const ch = pending[0];
@@ -68,7 +75,7 @@ export function filterStream(response, onMalformed, review) {
         }
       } else pending = '';
       if (hidden && choice.finish_reason && onMalformed(calls))
-        output += ' The retry also failed. No command was executed from this text.';
+        output += ' ' + failedRepair;
       delta.content = output;
     }
     controller.enqueue('data: ' + JSON.stringify(data) + '\n');

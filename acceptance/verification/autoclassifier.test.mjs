@@ -94,12 +94,27 @@ test('masked source edits fail visibly without asking for login or submitting pl
 });
 
 test('masked credentials are skipped before approval and cannot look successful', async t => {
-  const { hooks, before, calls } = await setup(t, 'ALLOW');
+  const { hooks, before, calls, context } = await setup(t, 'ALLOW');
   const event = await before('app login --password "[REDACTED]"');
   assert.equal(event.tool, 'classifier_skipped');
   assert.equal((await hooks.skipped.execute(event.input)).isError, true);
   assert.match(event.input.id, /manual entry/);
+  const write = { sessionID: 'session', id: 'file', tool: 'write', input: { path: 'temp.json', content: '{}' } };
+  await hooks['execute.before'](write);
+  assert.equal(write.tool, 'classifier_skipped');
+  assert.equal((await before('app login --file temp.json')).tool, 'classifier_skipped');
+  context.tools = { shell: {}, write: {} };
+  await hooks.context(context);
+  assert.deepEqual(context.tools, {});
+  const request = { sessionID: 'session', kind: 'primary', model: context.model };
+  await hooks['http.request'](request);
+  const message = JSON.parse((await request.response.text()).split('\n')[0].slice(6)).choices[0].delta;
+  assert.match(message.content, /manual entry/);
+  assert.equal(JSON.parse(checkVerdict('{"verdict":"continue"}', 'Sign in', [message])).verdict, 'blocked');
+  await hooks['experimental.idle']({ sessionID: 'session', background: [] });
   assert.deepEqual(calls, []);
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'Signed in manually. Continue.' } });
+  await hooks.context(context);
   assert.equal((await before('echo "[REDACTED]"')).tool, 'shell');
 });
 
@@ -141,7 +156,12 @@ test('split tool markup gets one repair, fenced examples and real calls do not t
     await hooks['http.response'](event);
     const text = await event.response.text();
     assert.doesNotMatch(text, /oops|function=shell/);
-    if (i) assert.match(text, /retry also failed/);
+    if (i) {
+      assert.match(text, /retry also failed/);
+      const content = text.split('\n').filter(line => line.startsWith('data: {'))
+        .map(line => JSON.parse(line.slice(6)).choices[0].delta.content).join('');
+      assert.equal(JSON.parse(checkVerdict('{"verdict":"continue"}', 'Check app', [{ role: 'assistant', content }])).verdict, 'blocked');
+    }
     await hooks['experimental.idle']({ sessionID: 'session', background: [] });
   }
   assert.equal(calls.filter(s => s.includes('Tool syntax')).length, 1);
