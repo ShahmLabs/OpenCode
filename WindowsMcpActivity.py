@@ -11,10 +11,12 @@ import os
 from pathlib import Path
 import secrets
 import sys
+import threading
 from time import monotonic, sleep
 from urllib.request import ProxyHandler, Request, build_opener
 
 from fastmcp.server.middleware import Middleware
+from fastmcp.tools import ToolResult
 from fastmcp.utilities.types import Image as ToolImage
 from PIL import Image, ImageDraw, ImageFont
 from psutil import Error as ProcessError, Process
@@ -32,6 +34,88 @@ from windows_mcp.infrastructure.thread_affinity import UIAWorkerBusyError, uia_w
 from windows_mcp.tree.service import _excluded_process_names
 
 
+
+
+STOPPED = {'status': 'cancelled', 'reason': 'user_stopped_control',
+           'message': 'The user stopped Windows MCP computer control.'}
+stopped = threading.Event()
+
+
+def check_stop():
+    if stopped.is_set():
+        raise InterruptedError(STOPPED['message'])
+
+
+class StopButton(control_overlay._Layer):
+    """Only the X receives input. The notice and cursor remain click-through."""
+    def __init__(self, notice, cancel):
+        size = notice.height
+        self.cancel = cancel
+        self.hover = False
+        self.images = []
+        for color in ('#0b264a', '#27558a'):
+            image = Image.new('RGBA', (size, size))
+            pen = ImageDraw.Draw(image)
+            pen.rounded_rectangle((0, 0, size-1, size-1), size//2, fill=color)
+            a, b = size//3, size - size//3 - 1
+            pen.line((a, a, b, b), 'white', 2)
+            pen.line((b, a, a, b), 'white', 2)
+            self.images.append(premultiplied_bgra(image, 1.0))
+        super().__init__(notice.x + notice.width + 6, notice.y, size, size,
+                         self.images[0], 'stop', breathes=False)
+        style = win32gui.GetWindowLong(self.hwnd, win32con.GWL_EXSTYLE)
+        win32gui.SetWindowLong(self.hwnd, win32con.GWL_EXSTYLE, style & ~win32con.WS_EX_TRANSPARENT)
+        self.original = win32gui.SetWindowLong(self.hwnd, win32con.GWL_WNDPROC, self.message)
+        # A native tooltip tracks this HWND without a second input surface.
+        class ToolInfo(ctypes.Structure):
+            _fields_ = [('size', wintypes.UINT), ('flags', wintypes.UINT), ('owner', wintypes.HWND),
+                        ('target', ctypes.c_size_t), ('rect', wintypes.RECT), ('instance', wintypes.HINSTANCE),
+                        ('text', wintypes.LPWSTR), ('data', wintypes.LPARAM), ('reserved', ctypes.c_void_p)]
+        self.info = ToolInfo(ctypes.sizeof(ToolInfo), 0x11, self.hwnd, self.hwnd,
+                             text='Stop computer control')
+        self.tip = win32gui.CreateWindowEx(win32con.WS_EX_TOPMOST, 'tooltips_class32', '',
+                                           win32con.WS_POPUP | 3, 0, 0, 0, 0, self.hwnd, 0, 0, None)
+        win32gui.SendMessage(self.tip, win32con.WM_USER + 50, 0, ctypes.addressof(self.info))
+
+    def message(self, hwnd, msg, wparam, lparam):
+        if msg == win32con.WM_LBUTTONDOWN:
+            self.cancel()
+            return 0
+        if msg in (win32con.WM_MOUSEMOVE, 0x02A3):
+            hover = msg == win32con.WM_MOUSEMOVE
+            if hover != self.hover:
+                self.hover = hover
+                self.draw(self.images[hover], self.x, self.y)
+                if hover:
+                    class Tracking(ctypes.Structure):
+                        _fields_ = [('size', wintypes.DWORD), ('flags', wintypes.DWORD),
+                                    ('window', wintypes.HWND), ('timeout', wintypes.DWORD)]
+                    ctypes.windll.user32.TrackMouseEvent(ctypes.byref(Tracking(ctypes.sizeof(Tracking), 2, hwnd, 0)))
+        return win32gui.CallWindowProc(self.original, hwnd, msg, wparam, lparam)
+
+    def close(self):
+        if getattr(self, 'tip', None) and win32gui.IsWindow(self.tip):
+            win32gui.DestroyWindow(self.tip)
+        super().close()
+
+
+def install_indicator(activity):
+    build = control_overlay._build_layers
+    def with_stop(*args, **kwargs):
+        layers, ring = build(*args, **kwargs)
+        try:
+            for layer in list(layers):
+                if '_notice_' in layer.class_name and '_glow_' not in layer.class_name:
+                    layers.append(StopButton(layer, activity.cancel))
+            return layers, ring
+        except BaseException:
+            for layer in reversed(layers):
+                layer.close()
+            ring.close()
+            raise
+    control_overlay._Layer = PointerLayer
+    control_overlay._notice_bitmap = notice_bitmap
+    control_overlay._build_layers = with_stop
 
 
 class PointerLayer(control_overlay._Layer):
@@ -56,6 +140,7 @@ class PointerLayer(control_overlay._Layer):
 
 
 def point_at(element):
+    check_stop()
     rect = element.BoundingRectangle
     PointerLayer.position = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
     control_overlay.ripple(*PointerLayer.position)
@@ -125,6 +210,7 @@ def send_pen(handle, start, path):
             raise ctypes.WinError(ctypes.get_last_error())
 
     def position(point):
+        check_stop()
         target = win32gui.WindowFromPoint(point)
         if (win32gui.GetForegroundWindow() != handle or not target
                 or win32gui.GetAncestor(target, win32con.GA_ROOT) != handle):
@@ -149,6 +235,7 @@ def send_pen(handle, start, path):
 
 
 def send_pointer(handle, x, y, click, end=None, curve=None):
+    check_stop()
     screen = win32gui.ClientToScreen(handle, (x, y))
     target = handle
     while True:
@@ -170,12 +257,15 @@ def send_pointer(handle, x, y, click, end=None, curve=None):
         return
     PointerLayer.position = screen
     packed = win32api.MAKELONG(*local)
+    check_stop()
     win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, 0, packed)
     if click:
         control_overlay.ripple(*screen)
+        check_stop()
         win32gui.PostMessage(target, win32con.WM_LBUTTONDOWN, win32con.MK_LBUTTON, packed)
         try:
             for px, py in path:
+                check_stop()
                 packed = win32api.MAKELONG(local[0] + px - x, local[1] + py - y)
                 PointerLayer.position = screen[0] + px - x, screen[1] + py - y
                 win32gui.PostMessage(target, win32con.WM_MOUSEMOVE, win32con.MK_LBUTTON, packed)
@@ -190,7 +280,7 @@ def notice_bitmap(screen_width):
     font = ImageFont.truetype(str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'Fonts' / 'seguisb.ttf'), 15)
     left, top, right, bottom = font.getbbox(text)
     width, height = right - left + 28, bottom - top + 16
-    if width + 32 > screen_width:
+    if width + 2 * (height + 6) > screen_width:
         return None
     notice = Image.new('RGBA', (width, height))
     draw = ImageDraw.Draw(notice)
@@ -218,6 +308,16 @@ class ActivityIndicator(Middleware):
         self.monitor = None
         self.session = None
         self.last_view = None
+        self.epoch = 0
+        self.running = False
+        self.pending_stop = False
+
+    def cancel(self):
+        stopped.set()
+        self.epoch += 1
+        self.pending_stop = not self.running
+        PointerLayer.position = None
+        threading.Thread(target=control_overlay.set_active, args=(False,), daemon=True).start()
 
     async def clear_when_idle(self, session):
         try:
@@ -238,7 +338,14 @@ class ActivityIndicator(Middleware):
     async def on_call_tool(self, context, call_next):
         if context.message.name == 'ControlStatus':
             return await call_next(context)
+        epoch = self.epoch
+        def cancelled():
+            return ToolResult(content=json.dumps(STOPPED), structured_content=STOPPED, is_error=True)
         async with self.lock:
+            if epoch != self.epoch or self.pending_stop:
+                self.pending_stop = False
+                return cancelled()
+            stopped.clear()
             if context.message.name == 'InvokeControl' and not (context.message.arguments or {}).get('window_id'):
                 foreground_window((context.message.arguments or {}).get('window_title'))
             if self.monitor is None:
@@ -248,15 +355,29 @@ class ActivityIndicator(Middleware):
             else:
                 self.monitor.cancel()
             session = None
+            self.running = True
             try:
                 sessions = await asyncio.to_thread(active_sessions)
                 session = next(iter(sessions)) if len(sessions) == 1 else None
                 if not session or session != self.session:
                     self.last_view = None
                 self.session = session
-                return await call_next(context)
+                check_stop()
+                result = await call_next(context)
+                return cancelled() if stopped.is_set() else result
+            except Exception:
+                if stopped.is_set():
+                    return cancelled()
+                raise
             finally:
-                self.monitor = asyncio.create_task(self.clear_when_idle(session))
+                self.running = False
+                if stopped.is_set():
+                    self.last_view = None
+                    PointerLayer.position = None
+                    control_overlay.set_active(False)
+                    self.monitor = None
+                else:
+                    self.monitor = asyncio.create_task(self.clear_when_idle(session))
 
 
 def foreground_window(title):
@@ -274,14 +395,16 @@ def register_semantic_tools(server, activity):
 
     @server.tool(name='ControlStatus')
     def control_status(release: bool = False) -> dict:
-        """Report window-scoped desktop tools. No exclusive input lease is required. release is accepted for older callers."""
+        """Report window-scoped desktop tools or stop current input."""
+        if release:
+            activity.cancel()
+            return STOPPED
         return {
             'mode': 'window-scoped',
             'available': ['accessibility', 'window capture', 'virtual pointer', 'app launch'],
             'physical_input_owner': 'user',
             'ui_busy': uia_worker_status()['busy'],
-            'next': 'No exclusive lease to release.' if release else
-                    'Proceed with ListWindows or OpenApp. Use InspectWindow or ViewWindow on the target.',
+            'next': 'Proceed with ListWindows or OpenApp. Use InspectWindow or ViewWindow on the target.',
         }
 
     def window_handle(window_id):
@@ -351,6 +474,7 @@ def register_semantic_tools(server, activity):
             handle = window_handle(window_id)
             desktop = windows_cli._get_desktop()
             if win32gui.GetForegroundWindow() != handle:
+                check_stop()
                 desktop.bring_window_to_top(handle)
                 deadline = monotonic() + 1
                 while win32gui.GetForegroundWindow() != handle:
@@ -527,6 +651,7 @@ def register_semantic_tools(server, activity):
             raise ValueError('No installed app matches the exact Start Menu name.')
         target = (resolve_known_folder_guid_path(app_id) if '\\' in app_id or os.path.exists(app_id)
                   else f'shell:AppsFolder\\{app_id}')
+        check_stop()
         os.startfile(target)
         return {'requested': start_menu_name}
 
@@ -581,8 +706,6 @@ def register_semantic_tools(server, activity):
 
 
 if __name__ == '__main__':
-    control_overlay._Layer = PointerLayer
-    control_overlay._notice_bitmap = notice_bitmap
     windows_cli.instructions = (
         'Use window-scoped desktop tools directly. The user retains the physical mouse and keyboard. '
         'Start with ListWindows or OpenApp. Use InspectWindow for controls and ViewWindow for visual tasks. '
@@ -590,6 +713,7 @@ if __name__ == '__main__':
     )
     server = windows_cli._build_mcp()
     activity = ActivityIndicator()
+    install_indicator(activity)
     server.add_middleware(activity)
     register_semantic_tools(server, activity)
     try:

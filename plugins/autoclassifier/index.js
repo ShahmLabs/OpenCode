@@ -186,6 +186,7 @@ export default {
       if (!turn?.model) return;
       const mode = integration(event);
       const browser = turn.state.browser;
+      if (mode && turn.state.controlStopped) return skip(event, 'User stopped control. Do not retry through another tool.');
       if (mode && browser && mode !== browser.order[0]) {
         return skip(event, browser.order.length ? 'Use the selected integration: ' + browser.order[0] :
           'Browser control stopped. Report the blocker without retrying.');
@@ -248,7 +249,12 @@ export default {
       if (!turn?.allowed?.delete(event.id)) return;
       const mode = integration(event);
       if (mode) {
-        const message = event.error?.message ?? event.result?.content?.map(part => part.text).join('\n') ?? '';
+        const message = [event.error?.message, event.result?.structuredContent?.reason,
+          event.result?.content?.map(part => part.text).join('\n')].join('\n');
+        if (/user_stopped_control|user stopped Windows MCP computer control/i.test(message)) {
+          turn.state.controlStopped = true;
+          turn.warning = 'Acknowledge that the user stopped computer control. Continue independent work only.';
+        }
         failure(turn.state.browser, mode, message);
       }
       recordResult(turn.state, event);

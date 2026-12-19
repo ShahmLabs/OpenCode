@@ -240,6 +240,18 @@ test('punctuation in a correction form does not approve or repeat the call', asy
   assert.deepEqual(context.tools, {});
 });
 
+test('stopping desktop control blocks retries through the browser and allows independent work', async t => {
+  const { hooks, context, before } = await setup(t, 'ALLOW');
+  const call = { sessionID: 'session', id: 'win', tool: 'windows-mcp_ListWindows', input: {} };
+  await hooks['execute.before'](call);
+  hooks['execute.after']({ ...call, status: 'error', error: { message: 'user_stopped_control' } });
+  hooks.context(context);
+  const retry = { ...call, id: 'retry', tool: 'browse_tabs' };
+  await hooks['execute.before'](retry);
+  assert.equal(retry.tool, 'classifier_skipped');
+  assert.equal((await before('pwd')).tool, 'shell');
+});
+
 test('cancelling a correction stops the session', async t => {
   const { before, calls } = await setup(t, 'CORRECT Run tests locally', { status: 'cancelled' });
   await assert.rejects(before('git push'), /cancelled/);
