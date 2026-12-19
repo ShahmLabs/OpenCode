@@ -24,7 +24,7 @@ async function setup(t, answer, state) {
     session: {
       hook,
       form: {
-        create: async form => { calls.push(form.fields[0].default); return { id: 'form' }; },
+        create: async form => { calls.push(form.fields[0].title); return { id: 'form' }; },
         get: async () => ({ state }),
       },
       synthetic: async event => calls.push(event.text),
@@ -242,7 +242,22 @@ test('approval steers the next step and discards the original batch', async t =>
     assert.equal(call.tool, hooks.skipped.name);
     assert.match((await hooks.skipped.execute(call.input)).content[0].text, /Skipped/);
   }
-  assert.deepEqual(calls.filter(call => typeof call === 'string'), ['Run tests locally', 'Run only unit tests']);
+  const [visible, correction] = calls.filter(call => typeof call === 'string');
+  assert.match(visible, /Run tests locally/);
+  assert.equal(correction, 'Run only unit tests');
+});
+
+test('a routine mismatch skips the call without requesting a plan or granting approval', async t => {
+  const { before, calls } = await setup(t, 'CORRECT Check the status first');
+  assert.equal((await before('Start-Sleep 1')).tool, 'classifier_skipped');
+  assert.equal(calls.length, 1);
+});
+
+test('yes accepts only the proposal visible in the question', async t => {
+  const { before, calls } = await setup(t, 'CORRECT Run tests locally', { status: 'answered', answer: { plan: 'yes' } });
+  assert.equal((await before('git push')).tool, 'classifier_skipped');
+  assert.match(calls.at(-2), /Run tests locally/);
+  assert.equal(calls.at(-1), 'Run tests locally');
 });
 
 test('a status question preserves the original classifier goal', async t => {
