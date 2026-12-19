@@ -63,7 +63,9 @@ def reviewed_sources(root, launcher, pressure_grace=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('awac_candidate', type=Path)
-    parser.add_argument('--pressure-grace', action='store_true',
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument('--cache-4g', action='store_true')
+    policy.add_argument('--pressure-grace', action='store_true',
                         help='Change the sustained pressure unload delay from 20 to 300 seconds.')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--apply', action='store_true')
@@ -71,7 +73,19 @@ def main():
     args = parser.parse_args()
     root = args.awac_candidate.resolve(strict=True)
     launcher = Path(r'C:\Program Files\AWAC\Start-AWACController.ps1').read_bytes()
-    reviewed, launcher_before, launcher_after = reviewed_sources(root, launcher, args.pressure_grace)
+    if args.cache_4g:
+        name = 'code-direct-27b-v1/runner_profile.py'
+        updated = (root / name).read_bytes()
+        original = updated.replace(b"cache = '4096'", b"cache = '2560'")
+        launcher_before = 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905'
+        launcher_after = '0EF1E05C902FAF7FC458253E43F677B0D27FCD0EA0D78771B0D200A7F3F3F4A4'
+        if (pin(updated) != 'F91ECFE0BF52BE7736819E2EBA09A057C049B74158B487AE8BFAC00C37F9DD08'
+                or pin(original) != 'D965A544ABF53CDE54777B91D3D2ABAF819FE42A8B00225A06475D28D2955D1B'
+                or pin(launcher) not in (launcher_before, launcher_after)):
+            raise RuntimeError('Unexpected cache profile or launcher')
+        reviewed = [(name, original, updated)]
+    else:
+        reviewed, launcher_before, launcher_after = reviewed_sources(root, launcher, args.pressure_grace)
     print(json.dumps({'beforeLauncher': launcher_before, 'afterLauncher': launcher_after,
                       'sources': {name: {'before': pin(original), 'after': pin(candidate)}
                                   for name, original, candidate in reviewed}}), flush=True)
@@ -79,16 +93,31 @@ def main():
         return
     if not ctypes.windll.shell32.IsUserAnAdmin():
         raise RuntimeError('Start this deployment from an administrator PowerShell or elevated SSH session')
+    if args.cache_4g:
+        log = Path.home() / 'AppData/Local/OpenCode-Local27B/awac-deployment.log'
+        log.parent.mkdir(parents=True, exist_ok=True)
+        sys.stdout = sys.stderr = log.open('a', buffering=1)
 
     sys.path.insert(0, str(root))
     from activate_native_fenced import STATE, install_reviewed_controller_sources, installed, prepare_reviewed_controller_sources, wait_for
     from win_pipe import client
+    if args.cache_4g:
+        import activate_native_fenced as awac
+        verifier = STATE / 'code-direct-27b-v1/relay_projection_image.py'
+        if pin(verifier.read_bytes()) != '4C3232EA55F46DE14DC33C7B946EC8B2E9800F7119FDDC56F765C10514BDAE75':
+            raise RuntimeError('Relay verifier differs from the production launcher')
+        sys.path.insert(0, str(verifier.parent))
+        from relay_projection_image import verify
+        awac.IMAGE_MANIFEST_PIN = '31E3D2503025C08E132874D45B166C667C623525948757D67B099E261B065BBE'
+        awac.verify = verify
+        verify(awac.IMAGE_MANIFEST_PIN, native=True, immutable=True)
+        print('Production relay verified')
 
     launcher_pin = launcher_after if args.rollback else launcher_before
     sources = []
     for name, original, candidate in reviewed:
         before, after = (candidate, original) if args.rollback else (original, candidate)
-        sources.append((STATE / 'code' / name, after, pin(before), pin(after), 1))
+        sources.append(((STATE if args.cache_4g else STATE / 'code') / name, after, pin(before), pin(after), 1))
     already_applied = pin(launcher) == (launcher_before if args.rollback else launcher_after)
     if already_applied:
         if any(module.read_bytes() != after for module, after, *_ in sources):
@@ -96,6 +125,8 @@ def main():
     else:
         prepare_reviewed_controller_sources(sources, launcher_pin)
     suffix = '27b-pressure-300s' if args.pressure_grace else '27b-prompt-cache-256-verified'
+    if args.cache_4g:
+        suffix = '27b-cache4096-1220'
     if args.rollback:
         suffix += '-rollback'
     gates = {'photoprism': True, 'hevc': False,
@@ -109,6 +140,7 @@ def main():
             raise RuntimeError(f'AWAC has not committed {mode}')
 
     def change_mode(mode):
+        print('Requesting', mode, flush=True)
         try:
             reply = client('AWAC-Production', {'action': mode}, timeout=180)
         except TimeoutError:
@@ -128,7 +160,15 @@ def main():
         if current == committed('normal'):
             change_mode('maintenance')
         try:
+            if args.cache_4g:
+                status = installed.pipe('native-storage-status')
+                print('Maintenance gates', status['gates'], flush=True)
+                if status['gates'] != {key: {'active': 0, 'closed': value} for key, value in gates.items()}:
+                    raise RuntimeError('Unexpected producer state')
             print(install_reviewed_controller_sources(sources, launcher_pin, suffix, closed_gates=gates), flush=True)
+        except Exception as error:
+            print('Deployment failed', type(error).__name__, str(error)[:300], flush=True)
+            raise
         finally:
             wait_for(lambda: require_mode('maintenance'), 150)
             change_mode('normal')
