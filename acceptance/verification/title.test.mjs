@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { titleFor } from '../../plugins/deferred-title/index.js';
+import plugin, { titleFor } from '../../plugins/deferred-title/index.js';
 
 const offline = async () => { throw new Error('offline'); };
 const prompt = text => [{ role: 'user', content: [{ type: 'text', text }] }];
@@ -27,4 +27,15 @@ test('only the resident helper receives the task, with one bounded duplicate ret
   };
   assert.equal(await titleFor(prompt('Check current stock levels'), previous, request), 'Weekly stock review');
   assert.equal(calls, 2);
+});
+
+test('the first regeneration after restart compares against the saved title', async t => {
+  t.mock.method(globalThis, 'fetch', offline);
+  let handler;
+  const title = 'Check current stock levels';
+  await plugin.setup({ session: { hook: (_, hook) => { handler = hook; }, get: async () => ({ title }) } });
+  const event = { sessionID: 'session', model: { id: 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs' }, messages: prompt(title) };
+  await handler(event);
+  assert.notEqual(event.result, title);
+  assert.match(event.result, /stock/);
 });
