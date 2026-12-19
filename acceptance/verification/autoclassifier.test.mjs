@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
 import { reviewObjective, checkVerdict, filterStream } from '../../plugins/autoclassifier/response.js';
-import { checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
+import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, state) {
   const hooks = {};
@@ -44,6 +44,45 @@ async function setup(t, answer, state) {
   };
   return { hooks, calls, before, context };
 }
+
+test('local app inspection skips classification but form actions still receive risk review', async t => {
+  const { hooks, context, calls } = await setup(t, 'ASK disclosure');
+  const sessionID = 'session';
+  hooks.prompt({ sessionID, prompt: { text: 'test this local app in the browser' } });
+  context.tools = { local_browser: {} };
+  await hooks.context(context);
+  const inspect = { sessionID, id: 'inspect', tool: 'local_browser', input: { url: 'http://127.0.0.1:8000/', steps: [] } };
+  await hooks['execute.before'](inspect);
+  assert.deepEqual(calls, []);
+  await hooks['execute.after']({ ...inspect, status: 'completed', result: { content: [] } });
+  const action = { ...inspect, id: 'click', input: { ...inspect.input, steps: [{ action: 'click', value: 'Send' }] } };
+  await hooks['execute.before'](action);
+  assert.equal(calls.at(-1), 'review');
+  hooks.prompt({ sessionID, prompt: { text: 'use my browser for the app' } });
+  await hooks.context(context);
+  assert.equal(context.tools.local_browser, undefined);
+  await assert.rejects(hooks['execute.before'](action), /not selected/);
+});
+
+test('edited-file checkpoints preserve the model prefix and the original tool result', () => {
+  const state = workflow('Fix a regression');
+  const first = [], second = [];
+  addContext(state, first);
+  recordResult(state, { tool: 'edit', input: { path: 'app.py' }, status: 'completed', result: {} });
+  const tool = { role: 'tool', content: [{ type: 'tool-result', result: { type: 'text', value: 'Edited' } }] };
+  const messages = [tool];
+  addContext(state, second, messages);
+  assert.deepEqual(first, second);
+  assert.equal(tool.content[0].result.value, 'Edited');
+  assert.match(messages[0].content[0].result.value, /Changes are unverified/);
+  const error = { type: 'tool.execution', message: 'Expected text absent' };
+  const failed = [{ role: 'tool', content: [{ type: 'tool-result', result: { type: 'error', value: { error, content: [] } } }] }];
+  const third = [];
+  addContext(state, third, failed, 'Check the failed assertion');
+  assert.deepEqual(third, first);
+  assert.equal(error.message, 'Expected text absent');
+  assert.match(failed[0].content[0].result.value.error.message, /Check the failed assertion/);
+});
 
 test('masked source edits fail visibly without asking for login or submitting placeholders', async t => {
   const { hooks, context, calls } = await setup(t, 'ALLOW');
@@ -332,7 +371,20 @@ test('timeouts explain the review instead of implying that the model flagged a r
   const { before, hooks } = await setup(t, 'ALLOW');
   t.mock.method(globalThis, 'fetch', async () => { throw new DOMException('timeout', 'TimeoutError'); });
   await before('npm test');
-  assert.match(hooks.review.resources[0], /Classifier timed out after 12s/);
+  assert.match(hooks.review.resources[0], /Classifier timed out twice/);
+});
+
+test('an unanswered review retries once and still respects an explicit approval request', async t => {
+  const { before, hooks } = await setup(t, 'ASK scope');
+  const review = globalThis.fetch;
+  let count = 0;
+  t.mock.method(globalThis, 'fetch', async (...args) => {
+    if (!count++) throw new DOMException('timeout', 'TimeoutError');
+    return review(...args);
+  });
+  await before('npm test');
+  assert.equal(count, 2);
+  assert.match(hooks.review.resources[0], /scope is unclear/);
 });
 
 test('a safe inspection leaves native permission evaluation intact without a second inference', async t => {

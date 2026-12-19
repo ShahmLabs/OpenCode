@@ -26,6 +26,14 @@ The profile reserves 5% of the effective context. At 131,072 tokens the nominal 
 
 General web work starts in the built-in browser. Personal browser requests start in Opera GX. A private tab or signed-in task stays there. Browse checks the local Opera installation, default extension connection and tab inventory. If browser consent is required, enable OpenCode Browse in `opera://extensions` and approve pairing in the popup. The × beside the Windows MCP island cancels input. Request Windows MCP again to resume.
 
+When Desktop browser tools are absent, Compose projects can use `local_browser` for requested app tests. Every call launches fresh Chromium and checks Docker's published loopback ports against the current project directory. Keep the full interaction in one call. Use disposable data. The runner blocks requests to other origins and reports visible controls, assertion results and HTTP statuses without cookies or response bodies. For a fresh installation, install the runtime and matching Chromium shell from PowerShell.
+
+```powershell
+$runtime = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B\tools\local-browser'
+npm.cmd install --prefix $runtime --ignore-scripts --save-exact playwright-core@1.65.2
+node "$runtime\node_modules\playwright-core\cli.js" install chromium --only-shell
+```
+
 Task checkpoints live under `%LOCALAPPDATA%\OpenCode-Local27B\state\workflow`. They include a shortened goal, task list, file references, check results and operation fingerprints. Treat these files as private. Recovery checks inactive calls against session history after 90 seconds. Unconfirmed jobs remain blocked. Strategy matching uses normalized inputs and error signatures and can miss new equivalents.
 
 ### Acceptance on 19 December 2026

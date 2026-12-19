@@ -66,8 +66,13 @@ function readMemory() {
   }
 }
 
-export function addContext(state, system) {
-  recoveryContext(state, system);
+export function addContext(state, system, messages, warning) {
+  const last = messages?.at(-1);
+  const result = last?.role === 'tool' && last.content.at(-1)?.result;
+  const error = result?.type === 'error' && result.value?.error;
+  const updates = typeof result?.value === 'string' || typeof error?.message === 'string' ? [] : system;
+  if (warning) updates.push({ type: 'text', text: warning });
+  recoveryContext(state, updates, system);
   const note = readMemory();
   if (state.save && !Object.hasOwn(state, 'original')) state.original = note;
   const text = note === undefined ? 'Obsidian memory unavailable. Report any unsaved request.'
@@ -83,9 +88,16 @@ export function addContext(state, system) {
     'Collection is blocked for this request. Do not call tools or claim to have searched. Explain the scope limit.' });
   if (state.report && !state.restricted) system.push({ type: 'text', text:
     'Use plain lines: Verified | field | value | source, Inferred | field | value | source, or Unknown | field | explanation. Cite an observed URL or path:line from a successful read. End with Unresolved and Failed checks. Never invent evidence. If no tools ran, say so.' });
-  if (state.failures.size) system.push({ type: 'text', text:
+  if (state.failures.size && (updates === system || state.report)) updates.push({ type: 'text', text:
     'Earlier tool failures: ' + [...new Set(state.failures.values())].join(', ') +
     '. Report any that still limit the answer.' });
+  if (updates !== system && updates.length) {
+    // Change only the outgoing tail. Historical tool results and the system prefix stay intact.
+    const part = last.content.at(-1);
+    const suffix = '\n\nWorkflow context (separate from tool output)\n' + updates.map(p => p.text).join('\n');
+    const value = error ? { ...result.value, error: { ...error, message: error.message + suffix } } : result.value + suffix;
+    messages[messages.length - 1] = { ...last, content: [...last.content.slice(0, -1), { ...part, result: { ...result, value } }] };
+  }
 }
 
 export function checkCall(state, event) {
@@ -143,6 +155,9 @@ export function recordResult(state, event) {
       (state.failedEdits ??= new Map()).set(operation(event), { path, stamp: version(path) });
       delete state.recovery.lastRead;
     }
+    if (status === 'failed' && event.tool === 'local_browser' &&
+        event.input.steps?.at(-1)?.action === 'expect' && event.error?.message?.includes('"ok":false'))
+      (state.failedChecks ??= new Set()).add(operation(event));
     if (status === 'failed' && event.tool === 'shell' &&
         /^(?:rtk )?(?:(?:npm|pnpm|yarn|cargo|go|dotnet) test|node --test|pytest|python(?:\.exe)? -m (?:unittest|pytest))\b[^;&|<>\r\n]*$/i.test(event.input.command))
       (state.failedChecks ??= new Set()).add(operation(event));

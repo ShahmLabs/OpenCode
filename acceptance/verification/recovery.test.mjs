@@ -10,10 +10,23 @@ const shell = command => ({ tool: 'shell', input: { command }, status: 'complete
   metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
 } });
 
+test('empty discovery is not a passing test even when the wrapper exits zero', () => {
+  const state = workflow('Repair an app');
+  const run = shell('python -m unittest');
+  run.result.content[0].text = 'Ran 0 tests in 0.00s';
+  recordResult(state, run);
+  assert.equal(state.recovery.discovery, true);
+  assert.equal(state.recovery.verification, undefined);
+  run.result.content[0].text = 'Ran 3 tests in 0.01s\nOK';
+  recordResult(state, run);
+  assert.equal(state.recovery.discovery, undefined);
+  assert.equal(state.recovery.verification.check, 'unittest');
+});
+
 test('an edit invalidates earlier verification even if it repeats an old change', () => {
   const state = workflow('Fix a broken feature');
   const context = () => { const parts = []; recoveryContext(state, parts); return parts.map(p => p.text).join(' '); };
-  assert.match(context(), /smallest reproduction/);
+  assert.match(context(), /Reproduce the reported action/);
   const edit = { tool: 'edit', input: { path: 'app.py' }, status: 'completed', result: {} };
   recordResult(state, edit);
   recordResult(state, { ...shell('npm test'), result: { metadata: { exit: 0 } } });

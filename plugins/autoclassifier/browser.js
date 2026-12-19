@@ -19,11 +19,18 @@ export function route(goal) {
 }
 
 export function integration({ tool, input }) {
+  if (tool === 'local_browser') return 'builtin';
   const code = tool === 'execute' ? input?.code ?? '' : '';
   if (/^browser[_.]/.test(tool)) return 'builtin';
   if (/\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])/.test(code)) return 'builtin';
   if (/^browse[_-]/.test(tool) || /\btools\.browse\b/.test(code)) return 'opera';
   if (/^windows-mcp_/.test(tool) || /tools(?:\.windows_mcp|\[['"]windows-mcp['"]\])/.test(code)) return 'desktop';
+}
+
+export function projectBrowser(goal, selected) {
+  return selected === 'builtin' && !personal.test(goal) &&
+    !/\b(?:built[- ]in|in[- ]app) browser\b|https?:\/\/(?!(?:localhost|127\.0\.0\.1):)/i.test(goal) &&
+    /\b(?:localhost|127\.0\.0\.1|local|run|running|project|app|develop|fix|implement|compose|docker)\b/i.test(goal);
 }
 
 export function browserInspection(tool, input) {

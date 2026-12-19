@@ -1,7 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { route, integration, failure, readyOpera } from '../../plugins/autoclassifier/browser.js';
+import { route, integration, failure, readyOpera, projectBrowser } from '../../plugins/autoclassifier/browser.js';
 import { join } from 'node:path';
+
+test('isolated project checks never replace personal, direct or remote browser selection', () => {
+  for (const goal of ['get this running and check in browser', 'test http://localhost:8000 in browser'])
+    assert.equal(projectBrowser(goal, route(goal).order[0]), true);
+  for (const goal of ['check my browser for this app', 'use the built-in browser for this app', 'fix the app at https://example.com', 'use Opera for the local project'])
+    assert.equal(projectBrowser(goal, route(goal).order[0]), false);
+  assert.equal(projectBrowser('test this app', undefined), false);
+});
 
 test('select the requested browser context and preserve personal sessions', () => {
   for (const prompt of ['research this project', 'test the website', 'read this documentation']) {

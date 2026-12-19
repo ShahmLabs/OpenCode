@@ -4,6 +4,8 @@ import { delimiter, join, resolve } from 'node:path';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const inspect = /^(read|glob|grep|list|question|todowrite|skill|websearch|webfetch|browse_(status|tabs|snapshot))$/;
+const checks = /(?:^|\s)(test|build|check|lint|pytest|unittest|vitest)(?=\s|$)/;
+const emptySuite = /^\s*(?:Ran 0 tests?\b|NO TESTS RAN\b|no tests (?:found|collected)\b)/im;
 const resume = /^(?:continue|resume|keep going|go on|try again|retry|status|progress|any updates?|what are you doing(?: right now)?|are you stuck|\?+)[.!? ]*$/i;
 const sanitize = value => String(value ?? '').replace(/^.*(?:password|token|secret|api.key|authorization|bearer|[a-z0-9_-]{40,}).*$/gim, '[redacted]').slice(0, 600);
 const objective = goal => String(goal ?? '').split('\nUser correction: ').map(sanitize)
@@ -66,6 +68,7 @@ export function outcome(event) {
     typeof result?.output === 'string' ? result.output : result?.output?.stderr,
     result?.structuredContent?.reason].filter(Boolean).join('\n').trim().slice(0, 8192);
   if (event.tool === 'classifier_skipped' || event.status === 'skipped') return 'skipped';
+  if (event.tool === 'shell' && checks.test(event.input?.command) && emptySuite.test(text)) return 'failed';
   if (/user_stopped_control|user stopped windows mcp computer control/i.test(text)) return 'cancelled';
   if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
@@ -164,6 +167,12 @@ export function observe(state, event) {
     }
   }
   const text = event.result?.content?.map(p => p.text ?? '').join('\n') ?? '';
+  const check = event.tool === 'shell' && event.input?.command?.match(checks)?.[1];
+  if (check && status === 'failed') {
+    if (r.verification?.check === check) delete r.verification;
+    if (emptySuite.test(text) || /No module named|can't open file|Failed to import test module/i.test(text))
+      r.discovery = true;
+  }
   const evidence = hash([event.tool === 'execute' ? group : key, text, event.result?.metadata?.exit]);
   r.last = { tool: event.tool, status };
   r.lastKey = key;
@@ -210,8 +219,10 @@ export function observe(state, event) {
     r.evidence = [...r.evidence.slice(-15), evidence];
     r.unchanged = 0;
     if (event.tool === 'read') r.lastRead = sanitize(event.input?.path);
-    if (event.tool === 'shell' && /(?:^|\s)(?:test|build|check|lint|pytest|vitest)(?:\s|$)/.test(event.input?.command ?? ''))
-      r.verification = { check: event.input.command.match(/\b(?:test|build|check|lint|pytest|vitest)\b/)[0], exit: event.result?.metadata?.exit ?? output?.exit };
+    if (check) {
+      r.verification = { check, exit: event.result?.metadata?.exit ?? output?.exit };
+      if (r.verification.exit === 0 && /^(test|pytest|unittest|vitest)$/.test(check)) delete r.discovery;
+    }
     if (['write', 'edit', 'apply_patch'].includes(event.tool)) {
       const path = sanitize(event.input?.filePath ?? event.input?.path);
       const files = Array.isArray(r.changed) ? r.changed : [];
@@ -222,15 +233,24 @@ export function observe(state, event) {
   return status;
 }
 
-export function recoveryContext(state, system) {
+export function recoveryContext(state, system, stable = system) {
   const r = state.recovery;
   if (/\b(?:bug|fix|broken|regression|disappears?|fails?)\b/i.test(state.goal) && !state.report) {
-    if (!r?.changed?.length) system.push({ type: 'text', text:
-      'Debug the reported action first. Run the smallest reproduction before changing code when possible. Trace the input to the first wrong result. Test competing explanations against what the user did. Preserve unrelated behavior.' });
-    else if (!r.verification) system.push({ type: 'text', text:
-      'Changes are unverified. Inspect the diff and rerun the failing behavior on the current build. Check the actual result, including any requested browser interaction, before claiming success.' });
+    stable.push({ type: 'text', text:
+      'Reproduce the reported action. Trace the first wrong result and compare explanations against runtime evidence. A failed assertion proves the symptom only. Before changing another subsystem, identify evidence it failed. Prefer one minimal fix followed by the same check.' });
+    if (r?.changed?.length && !r.verification && (stable === system || /^(edit|write|apply_patch)$/.test(r.last?.tool)))
+      system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
   }
   if (!r) return;
+  if (r.discovery) system.push({ type: 'text', text:
+    'Test discovery failed. Verify the working directory or mounted path and use the documented command. Zero tests do not verify the fix.' });
+  // The live turn already contains the tool history. Keep short hints within the runner's last checkpoint.
+  // Restore the full checkpoint on a new turn, an unresolved job or a control stop.
+  if (stable !== system && !Object.keys(r.pending).length && !state.controlStopped) {
+    if (r.diagnose || r.unchanged >= 2) system.push({ type: 'text', text:
+      r.hypothesis ?? 'No new evidence. Check the earliest failure before retrying.' });
+    return;
+  }
   const pending = Object.values(r.pending).map(item => {
     const label = item.tool + (item.job ? ' ' + item.job : '');
     if (Date.now() - item.since < 90000 || item.status.startsWith('waiting')) return label + ' ' + item.status;

@@ -20,6 +20,20 @@ OpenCode's own browser verification remained incomplete. The standalone run coul
 
 The running 27B retained 131072 tokens with a 2560 MiB prompt cache. Short classifier calls on the primary runner preceded full prompt reevaluations of up to 24 seconds. The bounded Git history check now skips classification, while other commands still require the usual checks.
 
+## Unassisted browser trials — final pass
+
+Rounds 3–7 used the original one-sentence prompt, standalone OpenCode, clean clones of b823742 and separate Compose volumes. No follow-up instructions or approval clicks were supplied.
+
+- Round 3 completed the browser flow but changed authentication unnecessarily and gave an incorrect diagnosis.
+- Round 4 fixed the database write but repeatedly misread string-based button examples. The operator stopped it. Typed browser steps replaced that syntax.
+- Round 5 fixed one line, passed a single-note reload check and recovered from the wrong test directory. A separate two-note attempt raced the first submission. Waiting for browser activity after clicks fixed the two-note replay.
+- Round 6 hit an unattended approval rejection. The operator stopped it. A timed-out classifier request now gets one retry before execution. Explicit verdicts and permission denials never trigger a retry.
+- Round 7 exited successfully. Six reads, one edit, Docker startup and one Chromium run all completed. The only code change was committing the SQLite insert. The agent clicked the demo login, entered “Buy milk”, saved it, asserted its presence, reloaded and asserted its presence again. The server accepted the write with 201 and returned 200 after reload. No handholding, failed tool calls or approval prompts occurred. Independent verification confirmed the blank-note test, anonymous 401 and two fresh notes surviving both reload and a container restart with a fresh login. Test containers were stopped afterward.
+
+The final 27B run retained the 131072-token context and 2560 MiB host cache. For main prompts over 5000 tokens, excluding the first cold request and short reviews, the runner evaluated 18243 of 88876 input tokens across six follow-ups. Five reused context. The last request rebuilt 16029 tokens in 16.7 seconds after the runner evicted a 1540 MiB entry. Round 3 rebuilt 12 of 17 follow-ups. The trajectories differed, so these are observed outcomes rather than a controlled speed comparison.
+
+The isolated Chromium path was exercised on a local loopback Compose project. Desktop and personal Opera selection were covered by routing tests. No personal browser session was used for this benchmark.
+
 ## Separate checks
 
 - Real Git amendment adcb41b in a disposable repository produced continue for creating the game and done for the amendment alone in the verdict filter. The historical goal was left untouched.
