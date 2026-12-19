@@ -63,3 +63,12 @@ test('denied operations stay denied under another tool and exit zero can still f
   assert.match(checkCall(state, { tool: 'execute', input: { code: 'fetch("https://example.org/check")' } }), /denied/);
   assert.equal(outcome({ ...shell('test'), result: { structuredContent: { success: false }, metadata: { exit: 0 } } }), 'failed');
 });
+
+test('rewritten Code Mode scripts returning null from tab inventory exhaust the route', () => {
+  const state = workflow('Check browser tabs');
+  const inventory = name => ({ tool: 'execute', input: { code: 'const ' + name + ' = await tools.browser.tabs.list(); return ' + name + '.length' },
+    status: 'completed', result: { metadata: { toolCalls: [{ tool: 'browser.tabs.list', status: 'completed' }] },
+      content: [{ type: 'text', text: 'null' }] } });
+  for (const name of ['a', 'b']) recordResult(state, inventory(name));
+  assert.match(checkCall(state, inventory('c')), /failed twice/);
+});

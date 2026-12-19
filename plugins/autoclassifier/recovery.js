@@ -45,6 +45,8 @@ export function strategy({ tool, input = {} }) {
   const code = (input.command ?? input.code ?? '').trim().toLowerCase();
   if (!code) return operation({ tool, input });
   const cwd = input.cwd ?? input.workdir;
+  if (/tools\.browser\.tabs\.list\b/.test(code) && !/tools\.browser\.tabs\.(?:open|close|focus)\b/.test(code))
+    return hash([cwd, 'tab inventory', code.match(/tools\.browser\.(?!tabs)\w+/)?.[0]]);
   const url = code.match(/https?:\/\/[^\s"'?]+/i)?.[0];
   if (url) return hash([cwd, 'request', url, code.match(/\b(get|post|put|delete|patch)\b/)?.[0] ?? 'get']);
   const module = code.match(/(?:\bimport\s+|\brequire\(['"]|\bfrom\s+|\b(?:pip|npm) install\s+)([\w.-]+)/)?.[1];
@@ -70,6 +72,9 @@ export function outcome(event) {
     return 'failed';
   }
   if (event.status !== 'completed') return event.status ?? 'unverified';
+  const calls = result?.metadata?.toolCalls;
+  if (calls?.some(call => call.status === 'error' || call.status === 'failed')) return 'failed';
+  if (text === 'null' && calls?.length && calls.every(call => call.tool === 'browser.tabs.list')) return 'failed';
   const body = result?.structuredContent ?? result?.output;
   if (body?.error || body?.ok === false || body?.success === false || Number(body?.status) >= 400) return 'failed';
   if (result?.output?.shellID && exit == null) return 'running';
@@ -120,7 +125,7 @@ export function observe(state, event) {
     }
   }
   const text = event.result?.content?.map(p => p.text ?? '').join('\n') ?? '';
-  const evidence = hash([key, text, event.result?.metadata?.exit]);
+  const evidence = hash([event.tool === 'execute' ? group : key, text, event.result?.metadata?.exit]);
   r.last = { tool: event.tool, status };
   r.lastKey = key;
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',

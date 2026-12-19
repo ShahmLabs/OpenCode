@@ -171,7 +171,7 @@ export default {
       if (state.browser) {
         const next = state.browser.order[0];
         const instruction = {
-          builtin: 'Use the built-in Browser skill and tools.browser first. Check available methods before opening a tab.',
+          builtin: 'Use the built-in Browser skill and tools.browser first. const inventory = await tools.browser.tabs.list({}); const tabs = inventory.tabs ?? inventory; use tabs.length. Reuse a matching tab. Call tools.browser.tabs.open directly, at most three live tabs. Return an explicit result.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
@@ -290,6 +290,11 @@ export default {
       if (mode) {
         const message = [event.error?.message, event.result?.structuredContent?.reason,
           event.result?.content?.map(part => part.text).join('\n')].join('\n');
+        if (mode === 'builtin' && message.trim() === 'null' &&
+            event.result?.metadata?.toolCalls?.every(call => call.tool === 'browser.tabs.list')) {
+          turn.warning = 'No count returned. Use (await tools.browser.tabs.list({})).tabs.length. Do not repeat the same script.';
+          failure(turn.state.browser, mode, 'unknown tab inventory');
+        }
         if (/user_stopped_control|user stopped Windows MCP computer control/i.test(message)) {
           turn.state.controlStopped = true;
           turn.warning = 'Acknowledge that the user stopped computer control. Continue independent work only.';
