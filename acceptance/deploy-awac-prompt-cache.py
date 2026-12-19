@@ -75,7 +75,12 @@ def main():
     launcher = Path(r'C:\Program Files\AWAC\Start-AWACController.ps1').read_bytes()
     if args.cache_4g:
         name = 'code-direct-27b-v1/runner_profile.py'
-        updated = (root / name).read_bytes()
+        # Roll back the pinned installed build even if the development checkout has advanced.
+        if args.rollback:
+            live = (Path(r'C:\Program Files\AWAC\state\native-residency') / name).read_bytes()
+            updated = live.replace(b"cache = '2560'", b"cache = '4096'")
+        else:
+            updated = (root / name).read_bytes()
         original = updated.replace(b"cache = '4096'", b"cache = '2560'")
         launcher_before = 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905'
         launcher_after = '0EF1E05C902FAF7FC458253E43F677B0D27FCD0EA0D78771B0D200A7F3F3F4A4'
