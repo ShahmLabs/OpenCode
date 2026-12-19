@@ -144,6 +144,7 @@ def point_at(element):
     rect = element.BoundingRectangle
     PointerLayer.position = ((rect.left + rect.right) // 2, (rect.top + rect.bottom) // 2)
     control_overlay.ripple(*PointerLayer.position)
+    check_stop()
 
 
 def client_image(handle):
@@ -296,7 +297,7 @@ def active_sessions():
         auth = b64encode(f'opencode:{password}'.encode()).decode()
         request = Request('http://127.0.0.1:28894/api/session/active',
                           headers={'Authorization': f'Basic {auth}'})
-        with build_opener(ProxyHandler({})).open(request, timeout=1) as response:
+        with build_opener(ProxyHandler({})).open(request, timeout=0.6) as response:
             return set(json.load(response)['data'])
     except (OSError, KeyError, TypeError, ValueError):
         return set()
@@ -478,6 +479,7 @@ def register_semantic_tools(server, activity):
                 desktop.bring_window_to_top(handle)
                 deadline = monotonic() + 1
                 while win32gui.GetForegroundWindow() != handle:
+                    check_stop()
                     if monotonic() >= deadline:
                         raise ValueError('Windows did not move focus to the named window.')
                     sleep(0.05)
@@ -618,6 +620,7 @@ def register_semantic_tools(server, activity):
             return [result]
         # Posted mouse events are asynchronous. Let the window paint before sampling it.
         await asyncio.sleep(0.15)
+        check_stop()
         try:
             view = await view_window(window_id)
         except Exception:

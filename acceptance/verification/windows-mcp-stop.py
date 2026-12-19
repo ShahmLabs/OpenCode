@@ -53,6 +53,26 @@ async def main():
         assert events[-1] == const.WM_LBUTTONUP and len(events) < 103
         assert activity.PointerLayer.position is None
         print(f'Cancelled drag and queue in {loop.time()-before:.3f}s on {len(buttons)} display(s)')
+        started.clear()
+        events.clear()
+
+        async def move(_):
+            for x in range(100):
+                activity.send_pointer(42, x, 0, False)
+                started.set()
+                await asyncio.sleep(.01)
+
+        running = asyncio.create_task(indicator.on_call_tool(context, move))
+        await asyncio.wait_for(started.wait(), 4)
+        buttons.clear()
+        gui.EnumWindows(collect, None)
+        before = loop.time()
+        post(buttons[0], const.WM_LBUTTONDOWN, 0, 0)
+        result = await asyncio.wait_for(running, 1)
+        assert result.structured_content == activity.STOPPED
+        assert 0 < len(events) < 100 and set(events) == {const.WM_MOUSEMOVE}
+        assert activity.PointerLayer.position is None
+        print(f'Cancelled movement in {loop.time()-before:.3f}s')
         assert await indicator.on_call_tool(context, lambda _: asyncio.sleep(0, result='new')) == 'new'
 
 
