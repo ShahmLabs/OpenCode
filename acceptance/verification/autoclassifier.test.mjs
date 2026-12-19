@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
+import { reviewObjective, checkVerdict, filterStream } from '../../plugins/autoclassifier/response.js';
 import { checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, state) {
@@ -43,6 +44,75 @@ async function setup(t, answer, state) {
   };
   return { hooks, calls, before, context };
 }
+
+test('masked credentials are skipped before approval and cannot look successful', async t => {
+  const { hooks, before, calls } = await setup(t, 'ALLOW');
+  const event = await before('app login --password "[REDACTED]"');
+  assert.equal(event.tool, 'classifier_skipped');
+  assert.equal((await hooks.skipped.execute(event.input)).isError, true);
+  assert.match(event.input.id, /manual entry/);
+  assert.deepEqual(calls, []);
+  assert.equal((await before('echo "[REDACTED]"')).tool, 'shell');
+});
+
+test('goal context survives steering without duplicating its text', async t => {
+  const { hooks, calls, context, before } = await setup(t, 'ALLOW');
+  const objective = 'Build a playable game';
+  const text = 'A goal is now active for this session.\n<untrusted_objective>' + objective + '</untrusted_objective>';
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'Amend my commit' } });
+  context.messages.unshift({ role: 'user', content: [{ type: 'text', text }] });
+  await hooks.context(context);
+  await hooks.context(context);
+  await before('npm test');
+  assert.equal(calls[0].goal, objective + '\nUser correction: Amend my commit');
+});
+
+test('a side task cannot finish an active development objective', () => {
+  const messages = [{ role: 'tool', content: 'amended commit f5f1722' }, { role: 'user',
+    content: 'Decide whether the goal below has been met\n<untrusted_objective>\nOk implent the PLAN.md and create the game\n</untrusted_objective>\n{"verdict":"done"}' }];
+  const goal = reviewObjective(messages);
+  assert.match(goal, /create the game/);
+  const done = reason => JSON.stringify({ verdict: 'done', reason });
+  const amendment = done('Amended the game commit message.');
+  assert.equal(JSON.parse(checkVerdict(amendment, goal, messages)).verdict, 'continue');
+  assert.equal(checkVerdict(amendment, 'Amend the commit', messages), amendment);
+  const verified = done('Game launched and tests passed.');
+  assert.equal(JSON.parse(checkVerdict(verified, goal, [])).verdict, 'continue');
+  messages.unshift({ role: 'tool', content: 'Game launched, tests passed' });
+  assert.equal(checkVerdict(verified, goal, messages), verified);
+});
+
+test('split tool markup gets one repair, fenced examples and real calls do not trigger replays', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const stream = chunks => new Response(chunks.map(delta => 'data: ' + JSON.stringify({
+    choices: [{ delta, finish_reason: delta.content === '' ? 'stop' : null }],
+  }) + '\n\n').join('') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  const broken = [{ content: '<too' }, { content: 'l_call> <function=shell>oops</tool_call>' }, { content: '' }];
+  for (let i = 0; i < 2; i++) {
+    const event = { sessionID: 'session', request: new Request('http://localhost'), response: stream(broken) };
+    await hooks['http.response'](event);
+    const text = await event.response.text();
+    assert.doesNotMatch(text, /oops|function=shell/);
+    if (i) assert.match(text, /retry also failed/);
+    await hooks['experimental.idle']({ sessionID: 'session', background: [] });
+  }
+  assert.equal(calls.filter(s => s.includes('Tool syntax')).length, 1);
+  let retry = false;
+  const mixed = stream([{ tool_calls: [{ index: 0 }] }, ...broken]);
+  assert.match(await filterStream(mixed, value => { retry = !value; }).text(), /tool_calls/);
+  const sample = stream([{ content: '~~~\n' }, ...broken]);
+  assert.match(await filterStream(sample, () => { retry = true; }).text(), /oops/);
+  assert.equal(retry, false);
+});
+
+test('only failed checks become repeatable after an edit', () => {
+  const state = workflow('Fix the tests');
+  const check = { tool: 'shell', input: { command: 'npm test' } };
+  recordResult(state, { ...check, status: 'completed', result: { output: { exit: 1 } } });
+  assert.match(checkCall(state, check), /already failed/);
+  recordResult(state, { tool: 'edit', input: { path: 'index.js' }, status: 'completed', result: {} });
+  assert.equal(checkCall(state, check), undefined);
+});
 
 test('failed classification requests review instead of granting automatic approval', async t => {
   const { before, calls, hooks } = await setup(t, 'invalid');

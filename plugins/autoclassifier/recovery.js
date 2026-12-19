@@ -67,7 +67,7 @@ export function outcome(event) {
     result?.structuredContent?.reason].filter(Boolean).join('\n').trim().slice(0, 8192);
   if (event.tool === 'classifier_skipped' || event.status === 'skipped') return 'skipped';
   if (/user_stopped_control|user stopped windows mcp computer control/i.test(text)) return 'cancelled';
-  if (event.status === 'error' || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
+  if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
     if (/timed? ?out|timeout/i.test(text)) return 'timed out';
     if (/interrupt|aborted|cancelled/i.test(text)) return 'interrupted';
@@ -144,7 +144,7 @@ export function guard(state, event) {
   if (inspect.test(event.tool)) return;
   const active = Object.values(r.pending).find(item => item.strategy === group);
   if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
-  if (r.attempts[group] >= 2) return 'This strategy failed twice. Stop it. Diagnose the original failure and use independent evidence.';
+  if (r.attempts[group] >= 2 && !r.reassessed) return 'This strategy failed twice. Inspect new evidence before trying a corrected approach.';
   if (r.diagnose && r.diagnose === group) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
   if (r.unchanged >= 4) return 'No measurable progress. Inspect relevant evidence before another action or report the blocker.';
 }
@@ -200,9 +200,12 @@ export function observe(state, event) {
   if (r.evidence.includes(evidence)) r.unchanged++;
   else {
     if (inspect.test(event.tool) && !['todowrite', 'question'].includes(event.tool)) {
-      if (r.unchanged >= 4 || r.diagnose) r.reassessed = true;
+      if (r.unchanged >= 2 || r.diagnose) r.reassessed = true;
       delete r.diagnose;
-    } else if (!inspect.test(event.tool)) delete r.reassessed;
+    } else if (!inspect.test(event.tool)) {
+      delete r.reassessed;
+      delete r.attempts[group];
+    }
     r.evidence = [...r.evidence.slice(-15), evidence];
     r.unchanged = 0;
     if (event.tool === 'read') r.lastRead = sanitize(event.input?.path);

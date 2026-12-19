@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import policy, { shellDecision } from '../../ShellPolicy.mjs';
+
+test.beforeEach(t => t.mock.method(os, 'freemem', () => 4 * 1024 ** 3));
 
 test('Code Mode counts live tabs and serializes concurrent opens', async () => {
   const hooks = new Map();
@@ -68,7 +70,20 @@ test('classifier redirects release the original shell and browser reservations',
   hooks['execute.before']({ ...script, id: 'next' });
 });
 
-test('running background shells count against the two-shell budget', async () => {
+test('under pressure only one foreground command runs and idle frees an abandoned slot', async () => {
+  const hooks = {};
+  const hook = async (key, fn) => { hooks[key] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook }, session: { hook } });
+  os.freemem.mock.mockImplementation(() => 1.65 * 1024 ** 3);
+  const event = { sessionID: 'low', tool: 'shell', input: { command: 'pwd' } };
+  assert.equal(hooks['execute.before']({ ...event, id: 'one' }), undefined);
+  const next = hooks['execute.before']({ ...event, id: 'two' });
+  assert.ok(next instanceof Promise);
+  hooks['experimental.idle']({ sessionID: 'low', background: [] });
+  await next;
+});
+
+test('a sixth shell waits for cancellation while background jobs retain slots', async () => {
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);
   await policy.setup({ tool: { hook }, permission: { hook } });
@@ -78,9 +93,20 @@ test('running background shells count against the two-shell budget', async () =>
   assert.equal(first.input.timeout, 300000);
   hooks.get('execute.after')({ ...first, result: { output: { shellID: 'running', pid: process.pid } } });
   hooks.get('execute.before')(shell('second'));
-  assert.throws(() => hooks.get('execute.before')(shell('third')), /Two shells/);
+  const controller = new AbortController();
+  hooks.get('execute.before')({ ...shell('third'), signal: controller.signal });
+  for (const id of ['fourth','fifth']) hooks.get('execute.before')(shell(id));
+  const sixth = hooks.get('execute.before')(shell('sixth'));
+  assert.ok(sixth instanceof Promise);
+  controller.abort();
+  await sixth;
+  assert.throws(() => hooks.get('execute.before')({ ...first, input: { command: 'git commit --amend -m "updates"' } }), /Conventional Commit/);
   hooks.get('execute.after')(shell('second'));
-  hooks.get('execute.before')(shell('third'));
+  await hooks.get('execute.before')({ ...shell('amend'), input: { command: 'git commit --amend -m "fix(ui): restore focus"' } });
+  os.freemem.mock.mockImplementation(() => 1.5 * 1024 ** 3);
+  assert.throws(() => hooks.get('execute.before')(shell('low')), /foreground/);
+  os.freemem.mock.mockImplementation(() => 0.8 * 1024 ** 3);
+  assert.throws(() => hooks.get('execute.before')({ ...shell('critical'), input: { command: 'pwd' } }), /critical memory/);
 });
 
 test('only a complete recognized inspection gains automatic approval', () => {

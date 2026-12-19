@@ -102,7 +102,15 @@ export function checkCall(state, event) {
       state.failures.delete(path);
     }
   }
-  if (state.failures.has(operation(event))) return 'This call already failed. Change the relevant input or report the blocker.';
+  const key = operation(event);
+  if (state.failures.has(key)) {
+    const prior = state.failedEdits?.get(key);
+    const current = prior && version(prior.path);
+    if (!prior || !current || current === prior.stamp || state.recovery?.lastRead !== event.input.path)
+      return 'This call already failed. Change the relevant input or report the blocker.';
+    state.failedEdits.delete(key);
+    state.failures.delete(key);
+  }
   if (state.restricted && !['question', 'todowrite'].includes(event.tool)) {
     return 'Sensitive collection is outside public research scope. Stop collection and clarify the permitted task.';
   }
@@ -130,10 +138,22 @@ export function recordResult(state, event) {
       state.failures.set(path, 'Missing file ' + event.input.path);
       return;
     }
+    if (status === 'failed' && event.tool === 'edit' && event.input.path) {
+      const path = resolve(state.directory, event.input.path);
+      (state.failedEdits ??= new Map()).set(operation(event), { path, stamp: version(path) });
+      delete state.recovery.lastRead;
+    }
+    if (status === 'failed' && event.tool === 'shell' &&
+        /^(?:rtk )?(?:(?:npm|pnpm|yarn|cargo|go|dotnet) test|node --test|pytest|python(?:\.exe)? -m (?:unittest|pytest))\b[^;&|<>\r\n]*$/i.test(event.input.command))
+      (state.failedChecks ??= new Set()).add(operation(event));
     state.failures.set(operation(event), event.tool + (exit ? ' exit ' + exit : ' ' + status));
     return;
   }
   if (event.status !== 'completed') return;
+  if (!state.report && /^(?:edit|write|apply_patch)$/.test(event.tool)) {
+    for (const key of state.failedChecks ?? []) state.failures.delete(key);
+    state.failedChecks?.clear();
+  }
   if (state.report && /^(glob|grep)$/.test(event.tool) &&
       result.content?.some(part => /^No (?:files|matches) found\b/i.test(part.text))) {
     state.failures.set(operation(event), event.tool + ' returned no matches');

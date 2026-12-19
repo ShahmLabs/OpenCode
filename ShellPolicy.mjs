@@ -1,5 +1,6 @@
 import { lstatSync } from 'node:fs';
-import { freemem } from 'node:os';
+import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute, join, parse, relative, sep } from 'node:path';
 
 const locationInspection = /^(?:pwd|Get-Location)$/i;
@@ -87,6 +88,15 @@ export default {
     const commands = new Map();
     const browserCalls = new Map();
     const shells = new Map();
+    await ctx.session?.hook('experimental.idle', ({ sessionID, background }) => {
+      if (background.length) return;
+      for (const [id, pid] of shells) {
+        if (pid === null && id.startsWith(sessionID + ':')) {
+          shells.delete(id);
+          commands.delete(id);
+        }
+      }
+    });
     const key = (session, tool) => `${session}:${tool}`;
     await ctx.tool.hook('execute.before', event => {
       if (event.tool === 'execute' && typeof event.input?.code === 'string' &&
@@ -109,28 +119,58 @@ export default {
         }
       }
       if (event.tool !== 'shell' || !event.id || typeof event.input?.command !== 'string') return;
-      for (const [id, pid] of shells) {
-        if (!pid) continue;
-        try { process.kill(pid, 0); } catch (error) {
-          if (error.code === 'ESRCH') shells.delete(id);
+      const cmd = event.input.command;
+      if (/(?:^|[;&|\n])\s*(?:rtk\s+)?git(?:\.exe)?\s+(?:-C\s+(?:"[^"]+"|'[^']+'|\S+)\s+)?commit\b/i.test(cmd) &&
+          !/--(?:dry-run|help)\b/.test(cmd)) {
+        const subject = cmd.match(/(?:^|\s)(?:-[a-zA-Z]*m|--message)(?:\s+|=)["']([^'"\r\n]+)/)?.[1];
+        if (!subject || !/^[a-z][a-z0-9-]*(?:\([^)]+\))?!?: \S/.test(subject))
+          throw new Error('Use a literal Conventional Commit subject, e.g. git commit -m "fix(ui): restore focus".');
+      }
+      const reserve = () => {
+        for (const [id, pid] of shells) {
+          if (!pid) continue;
+          try { process.kill(pid, 0); } catch (error) {
+            if (error.code === 'ESRCH') shells.delete(id);
+          }
         }
-      }
-      if (shells.size >= 2) throw new Error('Two shells are running. Wait for one to finish.');
-      if (freemem() < 2 * 1024 ** 3) throw new Error('Shell paused: less than 2 GiB of system memory available.');
-      if (event.input.background === true) {
-        event.input.timeout = Math.min(event.input.timeout ?? 300000, 300000);
-      }
-      shells.set(key(event.sessionID, event.id), null);
-      const { command, cwd, workdir } = event.input;
-      const location = ctx.location?.directory;
-      const requested = cwd !== undefined && workdir !== undefined && cwd !== workdir
-        ? undefined : cwd ?? workdir ?? location;
-      const offset = typeof location === 'string' && typeof requested === 'string'
-        ? relative(location, requested) : undefined;
-      const directory = offset !== undefined && offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset)
-        ? requested : undefined;
-      commands.set(key(event.sessionID, event.id), { command, directory });
-      if (commands.size > 128) commands.delete(commands.keys().next().value);
+        const available = os.freemem();
+        if (available < 1536 * 1024 ** 2) throw new Error('Shell paused under critical memory pressure. Wait for memory recovery.');
+        if (available < 2 * 1024 ** 3) {
+          if (event.input.background) throw new Error('Low memory. Use one foreground command at a time.');
+          return shells.size === 0;
+        }
+        return shells.size < 5;
+      };
+      const acquire = () => {
+        event.signal?.throwIfAborted();
+        if (event.input.background === true) {
+          event.input.timeout = Math.min(event.input.timeout ?? 300000, 300000);
+        }
+        const slot = key(event.sessionID, event.id);
+        shells.set(slot, null);
+        event.signal?.addEventListener('abort', () => {
+          if (shells.get(slot) === null) { shells.delete(slot); commands.delete(slot); }
+        }, { once: true });
+        const { command, cwd, workdir } = event.input;
+        const location = ctx.location?.directory;
+        const requested = cwd !== undefined && workdir !== undefined && cwd !== workdir
+          ? undefined : cwd ?? workdir ?? location;
+        const offset = typeof location === 'string' && typeof requested === 'string'
+          ? relative(location, requested) : undefined;
+        const directory = offset !== undefined && offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset)
+          ? requested : undefined;
+        commands.set(key(event.sessionID, event.id), { command, directory });
+        if (commands.size > 128) commands.delete(commands.keys().next().value);
+      };
+      if (reserve()) return acquire();
+      return (async () => {
+        const deadline = Date.now() + 90000;
+        while (!reserve()) {
+          if (Date.now() >= deadline) throw new Error('No shell capacity available. Inspect running jobs and memory before retrying.');
+          await delay(250, undefined, { signal: event.signal });
+        }
+        acquire();
+      })();
     });
     await ctx.tool.hook('execute.after', event => {
       // A later hook can redirect a reserved call to classifier_skipped.
@@ -140,7 +180,7 @@ export default {
       if (!shells.has(id)) return;
       commands.delete(id);
       const output = event.tool === 'shell' ? event.result?.output : undefined;
-      if (output?.shellID && Number.isSafeInteger(output.pid) && output.pid > 0) shells.set(id, output.pid);
+      if (output?.shellID && output.exit == null && Number.isSafeInteger(output.pid) && output.pid > 0) shells.set(id, output.pid);
       else shells.delete(id);
     });
     await ctx.permission.hook('evaluate', event => {
