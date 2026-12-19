@@ -12,6 +12,14 @@ Independent checks on the resulting files found that the blank-note unit test pa
 
 The revised policy allows a single foreground shell between 1536 and 2048 MiB, up to five above that range and none below it. The regression tests exercise these thresholds. The full development task has not passed on the revised policy.
 
+## Clean repeat after cache rollback — partial pass
+
+The same prompt ran from b823742 in a disposable standalone session. OpenCode added one SQLite commit in save_note and started the app without changing sign-in. The blank-note unit test passed. Independent Chromium verification returned 401 before sign-in and found the fresh note once after reload and once after a container restart and new login.
+
+OpenCode's own browser verification remained incomplete. The standalone run could not accept two approval prompts, guessed unavailable skill IDs and attempted the extension before the built-in browser. It was stopped below 1536 MiB available. The container and temporary login files were cleaned up. The subsequent Windows shell and browser guidance changes were covered by targeted checks only.
+
+The running 27B retained 131072 tokens with a 2560 MiB prompt cache. Short classifier calls on the primary runner preceded full prompt reevaluations of up to 24 seconds. The bounded Git history check now skips classification, while other commands still require the usual checks.
+
 ## Separate checks
 
 - Real Git amendment adcb41b in a disposable repository produced continue for creating the game and done for the amendment alone in the verdict filter. The historical goal was left untouched.

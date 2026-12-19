@@ -197,6 +197,7 @@ export function observe(state, event) {
   }
   if (event.tool === 'todowrite') r.plan = (event.input?.todos ?? []).slice(0, 12)
     .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));
+  if (['write', 'edit', 'apply_patch'].includes(event.tool)) delete r.verification;
   if (r.evidence.includes(evidence)) r.unchanged++;
   else {
     if (inspect.test(event.tool) && !['todowrite', 'question'].includes(event.tool)) {
@@ -223,6 +224,12 @@ export function observe(state, event) {
 
 export function recoveryContext(state, system) {
   const r = state.recovery;
+  if (/\b(?:bug|fix|broken|regression|disappears?|fails?)\b/i.test(state.goal) && !state.report) {
+    if (!r?.changed?.length) system.push({ type: 'text', text:
+      'Debug the reported action first. Run the smallest reproduction before changing code when possible. Trace the input to the first wrong result. Test competing explanations against what the user did. Preserve unrelated behavior.' });
+    else if (!r.verification) system.push({ type: 'text', text:
+      'Changes are unverified. Inspect the diff and rerun the failing behavior on the current build. Check the actual result, including any requested browser interaction, before claiming success.' });
+  }
   if (!r) return;
   const pending = Object.values(r.pending).map(item => {
     const label = item.tool + (item.job ? ' ' + item.job : '');

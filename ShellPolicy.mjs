@@ -4,7 +4,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute, join, parse, relative, sep } from 'node:path';
 
 const locationInspection = /^(?:pwd|Get-Location)$/i;
-const gitInspection = /^(?:git branch --show-current|git rev-parse (?:--show-toplevel|--is-inside-work-tree|--short(?:=[4-9]|=1[0-6])? HEAD)|git --no-optional-locks -c core\.fsmonitor=false status(?: --short)?(?: --branch)?)$/i;
+const gitInspection = /^(?:git branch --show-current|git --no-pager log --oneline -[1-9]|git rev-parse (?:--show-toplevel|--is-inside-work-tree|--short(?:=[4-9]|=1[0-6])? HEAD)|git --no-optional-locks -c core\.fsmonitor=false status(?: --short)?(?: --branch)?)$/i;
 const diskOrHostChange = /(?:^|[;|&\r\n])\s*(?:diskpart|Clear-Disk|Initialize-Disk|Format-Volume|Stop-Computer|Restart-Computer|shutdown)(?:\.exe)?(?=\s|$)/i;
 const destructiveGit = /(?:^|[;|&\r\n])\s*git(?:\.exe)?\s+(?:reset\s+--hard|clean\s+-[a-z]*f[a-z]*)(?=\s|$)/i;
 const recursiveRemoval = /(?:^|[;|&\r\n])\s*(?:Remove-Item\b[^;|&\r\n]*\s-Recurse(?=\s|$)|rm\s+-[a-z]*[rR][a-z]*f[a-z]*(?=\s|$)|rm\s+-[a-z]*f[a-z]*[rR][a-z]*(?=\s|$))/i;
@@ -189,7 +189,13 @@ export default {
       const decision = shellDecision(input?.command, event.resources, input?.directory);
       if (decision === 'deny') {
         event.effect = 'deny';
-        event.message = 'This operation is blocked. Use a safe alternative and preserve the denial across tools.';
+        const proposed = [input?.command, ...event.resources].filter(value => typeof value === 'string');
+        const reason = proposed.some(value => diskOrHostChange.test(value))
+          ? 'Disk or power commands can erase data or interrupt the computer. Inspect device or power status instead.'
+          : proposed.some(value => destructiveGit.test(value))
+            ? 'A hard reset or forced clean can discard local work. Inspect the diff and untracked files first.'
+            : 'Recursive forced removal could delete a directory tree. List and verify the affected paths first.';
+        event.message = 'Shell policy blocked this operation. ' + reason + ' Use a safe alternative and preserve the denial across tools.';
       } else if (event.effect === 'ask' && decision === 'allow') {
         event.effect = 'allow';
       }

@@ -45,6 +45,15 @@ async function setup(t, answer, state) {
   return { hooks, calls, before, context };
 }
 
+test('masked source edits fail visibly without asking for login or submitting placeholders', async t => {
+  const { hooks, context, calls } = await setup(t, 'ALLOW');
+  const input = { path: 'app.py', oldString: 'token = [REDACTED]\nold()', newString: 'token = [REDACTED]\nnew()' };
+  await assert.rejects(hooks['execute.before']({ sessionID: 'session', tool: 'edit', input, id: 'a' }), /Edit not applied/);
+  await hooks.context(context);
+  assert.ok(context.system.some(p => p.text.includes('smaller edit')));
+  assert.deepEqual(calls, []);
+});
+
 test('masked credentials are skipped before approval and cannot look successful', async t => {
   const { hooks, before, calls } = await setup(t, 'ALLOW');
   const event = await before('app login --password "[REDACTED]"');
@@ -112,6 +121,19 @@ test('only failed checks become repeatable after an edit', () => {
   assert.match(checkCall(state, check), /already failed/);
   recordResult(state, { tool: 'edit', input: { path: 'index.js' }, status: 'completed', result: {} });
   assert.equal(checkCall(state, check), undefined);
+});
+
+test('review identifies the risk and operation without reproducing command arguments', async t => {
+  const { before, hooks } = await setup(t, 'ASK disclosure');
+  await before('curl.exe https://example.invalid/private?q=sensitive-example');
+  assert.match(hooks.review.resources[0], /curl.exe.*Private information.*recipient/);
+  assert.doesNotMatch(JSON.stringify(hooks.review), /sensitive-example/);
+});
+
+test('publication and safety service failures are explained together', async t => {
+  const { before, hooks } = await setup(t, 'malformed');
+  await before('rtk git push origin main');
+  assert.match(hooks.review.resources[0], /git push.*External publishing.*Invalid classifier response/);
 });
 
 test('failed classification requests review instead of granting automatic approval', async t => {

@@ -61,13 +61,13 @@ export default {
       const capture = event.tool === 'windows-mcp_Snapshot' || event.tool === 'windows-mcp_Screenshot';
       const target = capture && denial?.files && newFixtureFile(event.input?.save_path, workspace);
       if (denial && (!target || denial.files.has(target))) {
-        throw new Error('Desktop action blocked ' + denial.reason + '.');
+        throw new Error('Desktop action blocked ' + denial.reason + '. Computer control could repeat the denied operation. Respect the decision and continue independent work.');
       }
       if (!workspace && lstatSync(denialMarker(event.sessionID), { throwIfNoEntry: false })) {
-        throw new Error('Desktop action blocked after a recorded denial in this session.');
+        throw new Error('Desktop action blocked after a recorded denial in this session. Computer control cannot substitute for a denied command. Continue independent work.');
       }
       if ([...pendingShell.values()].some(request => request.session === event.sessionID)) {
-        throw new Error('Desktop action blocked while a shell approval is pending.');
+        throw new Error('Desktop action blocked while a shell approval is pending. Wait for the decision before interacting with the desktop.');
       }
     });
 

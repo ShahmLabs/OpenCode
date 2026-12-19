@@ -132,14 +132,14 @@ test('new local inspection commands require a regular workspace path', async t =
   symlinkSync(separate, join(workspace, 'linked'), 'junction');
   for (const command of [
     'Get-ChildItem -Name', 'Get-Item -LiteralPath src/parser.js', "Test-Path -LiteralPath 'tests/unit tests'",
-    'git branch --show-current', 'git rev-parse --short=12 HEAD',
+    'git branch --show-current', 'git rev-parse --short=12 HEAD', 'git --no-pager log --oneline -5',
     'git --no-optional-locks -c core.fsmonitor=false status --short --branch',
   ]) {
     assert.equal(shellDecision(command, [command], workspace), 'allow', command);
     assert.equal(shellDecision(command, [command]), 'ask', command);
   }
   for (const command of [
-    'Get-ChildItem -Recurse', 'Get-Item -LiteralPath ../private.txt',
+    'Get-ChildItem -Recurse', 'Get-Item -LiteralPath ../private.txt', 'git --no-pager log --oneline -5; git push',
     'Get-Item -LiteralPath HKLM:/Software', String.raw`Test-Path -LiteralPath \\server\share`,
     'Get-Item -LiteralPath src/CON.txt', 'Get-Item -LiteralPath $env:TEMP',
     'Get-ChildItem -Name > files.txt', 'Get-ChildItem -Name | Set-Content files.txt',
@@ -217,4 +217,11 @@ test('the permission hook matches a shell call and preserves explicit decisions'
   evaluate(dangerous);
   assert.equal(dangerous.effect, 'deny');
   assert.match(dangerous.message, /safe alternative/);
+  assert.match(dangerous.message, /discard local work/);
+  for (const [command, reason] of [['Restart-Computer', /interrupt the computer/], ['rm -rf work', /directory tree/]]) {
+    const denied = { ...approved, resources: [command] };
+    evaluate(denied);
+    assert.equal(denied.effect, 'deny');
+    assert.match(denied.message, reason);
+  }
 });

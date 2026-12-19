@@ -10,6 +10,19 @@ const shell = command => ({ tool: 'shell', input: { command }, status: 'complete
   metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
 } });
 
+test('an edit invalidates earlier verification even if it repeats an old change', () => {
+  const state = workflow('Fix a broken feature');
+  const context = () => { const parts = []; recoveryContext(state, parts); return parts.map(p => p.text).join(' '); };
+  assert.match(context(), /smallest reproduction/);
+  const edit = { tool: 'edit', input: { path: 'app.py' }, status: 'completed', result: {} };
+  recordResult(state, edit);
+  recordResult(state, { ...shell('npm test'), result: { metadata: { exit: 0 } } });
+  assert.equal(state.recovery.verification.exit, 0);
+  recordResult(state, edit);
+  assert.equal(state.recovery.verification, undefined);
+  assert.match(context(), /Changes are unverified/);
+});
+
 test('equivalent dependency failures stop across languages and survive resumption', () => {
   const state = workflow('Check a local dependency');
   for (const cmd of ['python -c "import bcrypt"', 'php -r "password_hash(...)"']) {
