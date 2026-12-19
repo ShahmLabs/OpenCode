@@ -23,6 +23,12 @@ test('Code Mode counts live tabs and serializes concurrent opens', async () => {
   assert.deepEqual(results.map(result => result.status), ['fulfilled', 'rejected']);
   assert.equal(tabs.length, 3);
   hooks.get('execute.after')(event);
+  tabs.splice(0, 3, { url: 'https://example.org/' });
+  event.input.code = 'return tools.browser.tabs.open({url:"https://example.org/"})';
+  hooks.get('execute.before')(event);
+  await assert.rejects(new AsyncFunction('tools', event.input.code)(tools), /already open/);
+  assert.equal(tabs.length, 1);
+  hooks.get('execute.after')(event);
 });
 
 test('missing browser, abort and unrelated scripts do not poison later calls', async () => {

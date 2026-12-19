@@ -214,6 +214,23 @@ test('a safe inspection leaves native permission evaluation intact without a sec
   assert.equal(request.effect, 'ask');
 });
 
+test('a stopped Windows action cannot migrate to a browser, but inspection and explicit resumption work', async t => {
+  const { hooks, context, before } = await setup(t, 'ALLOW');
+  const control = { sessionID: 'session', id: 'desktop', tool: 'windows-mcp_VirtualMouse', input: {} };
+  await hooks['execute.before'](control);
+  hooks['execute.after']({ ...control, status: 'error', result: { structuredContent: { reason: 'user_stopped_control' } } });
+  await hooks.context(context);
+  const browser = { sessionID: 'session', id: 'web', tool: 'execute', input: { code: 'return tools.browser.tabs.list({})' } };
+  await hooks['execute.before'](browser);
+  assert.equal(browser.tool, 'classifier_skipped');
+  assert.equal((await before('pwd')).tool, 'shell');
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'Resume Windows MCP' } });
+  await hooks.context(context);
+  const next = { ...control, id: 'again' };
+  await hooks['execute.before'](next);
+  assert.equal(next.tool, control.tool);
+});
+
 test('approval steers the next step and discards the original batch', async t => {
   const { hooks, before, calls } = await setup(t, 'CORRECT Run tests locally', {
     status: 'answered', answer: { plan: 'Run only unit tests' },

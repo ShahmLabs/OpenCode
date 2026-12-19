@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkCall, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
-import { outcome, start, recoveryContext, restore, reconcile } from '../../plugins/autoclassifier/recovery.js';
+import { outcome, start, recoveryContext, restore, reconcile, checkpoint } from '../../plugins/autoclassifier/recovery.js';
 
 const shell = command => ({ tool: 'shell', input: { command }, status: 'completed', result: {
   metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
@@ -99,4 +102,28 @@ test('reassessment permits one new recovery and preserves unrelated work', () =>
   recordResult(state, shell('verify'));
   assert.match(checkCall(state, shell('rtk verify')), /failed twice/);
   assert.equal(checkCall(state, shell('git status')), undefined);
+});
+
+test('the disk checkpoint rebuilds task context without the old conversation', t => {
+  const root = mkdtempSync(join(tmpdir(), 'workflow-'));
+  const old = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = root;
+  t.after(() => {
+    process.env.LOCALAPPDATA = old;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const state = workflow('Repair tab selection\npassword=private', undefined, root);
+  recordResult(state, { tool: 'todowrite', input: { todos: [{ content: 'Check inventory', status: 'pending' }] }, status: 'completed' });
+  recordResult(state, { tool: 'edit', input: { path: 'browser.js' }, status: 'completed' });
+  recordResult(state, { ...shell('npm test'), result: { metadata: { exit: 0 } } });
+  recordResult(state, shell('check service'));
+  start(state, shell('npm run build'));
+  checkpoint('ses_abc', root).save(state);
+  const resumed = restore(null, checkpoint('ses_abc', root).read(), 'continue');
+  const system = [];
+  recoveryContext(resumed, system);
+  for (const token of ['Repair tab selection', 'Check inventory', 'browser.js', 'test', 'shell failed', 'shell pending'])
+    assert.ok(system[0].text.includes(token), token);
+  assert.doesNotMatch(system[0].text, /private/);
+  assert.match(checkCall(resumed, shell('npm run build')), /pending/);
 });
