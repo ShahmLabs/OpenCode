@@ -10,6 +10,6 @@ if ($lastRun.LastTaskResult -ne 1) { return }
 if ((Get-Date) -lt $lastRun.LastRunTime.AddMinutes(2)) { return }
 
 $memory = Get-CimInstance Win32_OperatingSystem
-if ($memory.FreePhysicalMemory -lt 2GB / 1KB) { return }
+if ($memory.FreePhysicalMemory -lt 1GB / 1KB) { return }
 
 Start-ScheduledTask -InputObject $controller

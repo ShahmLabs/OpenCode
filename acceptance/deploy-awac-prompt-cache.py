@@ -60,11 +60,48 @@ def reviewed_sources(root, launcher, pressure_grace=False):
     return sources, pin(before_launcher), pin(after_launcher)
 
 
+def coding_memory_sources(launcher, reverse):
+    root = Path(r'C:\Program Files\AWAC\state\native-residency\code-direct-27b-v1')
+    baseline = 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905'
+    before = after = launcher
+    reviewed = []
+    for module, edits in (
+        ('residency_requests.py', (
+            (b'PRESSURE_RAM_MIB = 1536', b'PRESSURE_RAM_MIB = 1024'),
+            (b'PRESSURE_RECOVERY_RAM_MIB = 4608', b'PRESSURE_RECOVERY_RAM_MIB = PRESSURE_RAM_MIB'))),
+        ('production_native_factory.py', (
+            (b"if free_ram() < RP_POLICY['critical']:", b'if free_ram() < 1024:'),
+            (b'Available physical RAM below 2 GiB', b'Available physical RAM below 1 GiB'))),
+        ('residency_diagnostics.py', (
+            (b'Available physical RAM below 2 GiB', b'Available physical RAM below 1 GiB'),
+            (b'Available system RAM fell below 2 GiB.', b'Available system RAM fell below 1 GiB.'))),
+    ):
+        live = candidate = (root / module).read_bytes()
+        for old, new in edits:
+            if reverse:
+                old, new = new, old
+            if candidate.count(old) != 1:
+                raise RuntimeError(f'Unexpected RAM policy in {module}')
+            candidate = candidate.replace(old, new)
+        compile(candidate, module, 'exec')
+        original, updated = (candidate, live) if reverse else (live, candidate)
+        current = pin(live).encode()
+        if launcher.count(current) != 1:
+            raise RuntimeError(f'Unexpected launcher reference for {module}')
+        before = before.replace(current, pin(original).encode())
+        after = after.replace(current, pin(updated).encode())
+        reviewed.append(('code-direct-27b-v1/' + module, original, updated))
+    if pin(before) != baseline:
+        raise RuntimeError('Unexpected baseline launcher or RAM policy')
+    return reviewed, baseline, pin(after)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('awac_candidate', type=Path)
     policy = parser.add_mutually_exclusive_group()
     policy.add_argument('--cache-4g', action='store_true')
+    policy.add_argument('--coding-ram-1g', action='store_true')
     policy.add_argument('--pressure-grace', action='store_true',
                         help='Change the sustained pressure unload delay from 20 to 300 seconds.')
     action = parser.add_mutually_exclusive_group()
@@ -73,7 +110,10 @@ def main():
     args = parser.parse_args()
     root = args.awac_candidate.resolve(strict=True)
     launcher = Path(r'C:\Program Files\AWAC\Start-AWACController.ps1').read_bytes()
-    if args.cache_4g:
+    production = args.cache_4g or args.coding_ram_1g
+    if args.coding_ram_1g:
+        reviewed, launcher_before, launcher_after = coding_memory_sources(launcher, args.rollback)
+    elif args.cache_4g:
         name = 'code-direct-27b-v1/runner_profile.py'
         # Roll back the pinned installed build even if the development checkout has advanced.
         if args.rollback:
@@ -98,7 +138,7 @@ def main():
         return
     if not ctypes.windll.shell32.IsUserAnAdmin():
         raise RuntimeError('Start this deployment from an administrator PowerShell or elevated SSH session')
-    if args.cache_4g:
+    if production:
         log = Path.home() / 'AppData/Local/OpenCode-Local27B/awac-deployment.log'
         log.parent.mkdir(parents=True, exist_ok=True)
         sys.stdout = sys.stderr = log.open('a', buffering=1)
@@ -106,7 +146,7 @@ def main():
     sys.path.insert(0, str(root))
     from activate_native_fenced import STATE, install_reviewed_controller_sources, installed, prepare_reviewed_controller_sources, wait_for
     from win_pipe import client
-    if args.cache_4g:
+    if production:
         import activate_native_fenced as awac
         verifier = STATE / 'code-direct-27b-v1/relay_projection_image.py'
         if pin(verifier.read_bytes()) != '4C3232EA55F46DE14DC33C7B946EC8B2E9800F7119FDDC56F765C10514BDAE75':
@@ -122,7 +162,7 @@ def main():
     sources = []
     for name, original, candidate in reviewed:
         before, after = (candidate, original) if args.rollback else (original, candidate)
-        sources.append(((STATE if args.cache_4g else STATE / 'code') / name, after, pin(before), pin(after), 1))
+        sources.append(((STATE if production else STATE / 'code') / name, after, pin(before), pin(after), 1))
     already_applied = pin(launcher) == (launcher_before if args.rollback else launcher_after)
     if already_applied:
         if any(module.read_bytes() != after for module, after, *_ in sources):
@@ -132,6 +172,8 @@ def main():
     suffix = '27b-pressure-300s' if args.pressure_grace else '27b-prompt-cache-256-verified'
     if args.cache_4g:
         suffix = '27b-cache4096-1220'
+    if args.coding_ram_1g:
+        suffix = '27b-ram1024-1220'
     if args.rollback:
         suffix += '-rollback'
     gates = {'photoprism': True, 'hevc': False,
@@ -165,7 +207,7 @@ def main():
         if current == committed('normal'):
             change_mode('maintenance')
         try:
-            if args.cache_4g:
+            if production:
                 status = installed.pipe('native-storage-status')
                 print('Maintenance gates', status['gates'], flush=True)
                 if status['gates'] != {key: {'active': 0, 'closed': value} for key, value in gates.items()}:

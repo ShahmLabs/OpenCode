@@ -47,7 +47,7 @@ try {
             options = @{temperature = 0; seed = 21; num_predict = 24}
         } | ConvertTo-Json -Depth 5 -Compress
         $sample = Get-MemorySample
-        if ($sample.availableBytes -lt 1536MB) { throw 'Physical memory is below the AWAC pressure floor.' }
+        if ($sample.availableBytes -lt 1GB) { throw 'Physical memory is below the AWAC pressure floor.' }
         $entry = [ordered]@{batch = $batch; samples = [Collections.Generic.List[object]]::new()}
         $entry.samples.Add($sample)
         $records.Add($entry)
