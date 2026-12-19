@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkCall, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
-import { outcome, start, recoveryContext, restore } from '../../plugins/autoclassifier/recovery.js';
+import { outcome, start, recoveryContext, restore, reconcile } from '../../plugins/autoclassifier/recovery.js';
 
 const shell = command => ({ tool: 'shell', input: { command }, status: 'completed', result: {
   metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
@@ -71,4 +71,21 @@ test('rewritten Code Mode scripts returning null from tab inventory exhaust the 
       content: [{ type: 'text', text: 'null' }] } });
   for (const name of ['a', 'b']) recordResult(state, inventory(name));
   assert.match(checkCall(state, inventory('c')), /failed twice/);
+});
+
+test('a delayed acknowledgment is reconciled once from the matching session call', async () => {
+  const state = workflow('Run tests');
+  const event = { ...shell('npm test'), id: 'check' };
+  start(state, event);
+  let reads = 0;
+  const read = async () => {
+    reads++;
+    return [{ content: [{ type: 'tool', id: 'check', state: { status: 'completed', metadata: { exit: 0 } } }] }];
+  };
+  await reconcile(state, read);
+  assert.equal(reads, 0);
+  await reconcile(state, read, Date.now() + 91000);
+  assert.equal(reads, 1);
+  assert.deepEqual(state.recovery.pending, {});
+  assert.equal(state.recovery.last.status, 'completed');
 });
