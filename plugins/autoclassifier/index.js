@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
-import { shellDecision } from '../../ShellPolicy.mjs';
+import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, reviewObjective, checkVerdict } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 
@@ -240,7 +240,8 @@ export default {
         event.system.push({ type: 'text', text: instruction ?? 'Browser control stopped. Explain the blocker without retrying.' });
       }
       addContext(state, event.system, event.messages, previous?.warning);
-      if (previous?.memoryPaused && freemem() < 1536 * 1024 ** 2) {
+      const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
+      if (memoryPaused) {
         event.system.push({ type: 'text', text: 'The host is below its memory floor. Stop and report incomplete work. Do not try alternative scripts or edits.' });
         event.tools = {};
       }
@@ -255,7 +256,7 @@ export default {
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
       turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, allowed: new Set(),
-        memoryPaused: previous?.memoryPaused && freemem() < 1536 * 1024 ** 2 });
+        memoryPaused });
       if (turns.size > 128) turns.delete(turns.keys().next().value);
     }, { providerID: 'ollama' });
 

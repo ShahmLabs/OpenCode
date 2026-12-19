@@ -20,7 +20,7 @@
     "buffer": "5%"
   },
   "experimental": {
-    "location_idle_timeout": "15 minutes"
+    "location_idle_timeout": "3 minutes"
   },
   "providers": {
     "ollama": {

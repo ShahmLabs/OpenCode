@@ -70,14 +70,15 @@ test('classifier redirects release the original shell and browser reservations',
   hooks['execute.before']({ ...script, id: 'next' });
 });
 
-test('under pressure only one foreground command runs and idle frees an abandoned slot', async () => {
+test('five shells fit at the 1 GiB floor and idle frees abandoned slots', async () => {
   const hooks = {};
   const hook = async (key, fn) => { hooks[key] = fn; };
   await policy.setup({ tool: { hook }, permission: { hook }, session: { hook } });
-  os.freemem.mock.mockImplementation(() => 1.65 * 1024 ** 3);
+  os.freemem.mock.mockImplementation(() => 1024 ** 3);
   const event = { sessionID: 'low', tool: 'shell', input: { command: 'pwd' } };
-  assert.equal(hooks['execute.before']({ ...event, id: 'one' }), undefined);
-  const next = hooks['execute.before']({ ...event, id: 'two' });
+  for (let i = 1; i <= 5; i++)
+    assert.equal(hooks['execute.before']({ ...event, id: String(i) }), undefined);
+  const next = hooks['execute.before']({ ...event, id: 'six' });
   assert.ok(next instanceof Promise);
   hooks['experimental.idle']({ sessionID: 'low', background: [] });
   await next;
@@ -103,9 +104,8 @@ test('a sixth shell waits for cancellation while background jobs retain slots', 
   assert.throws(() => hooks.get('execute.before')({ ...first, input: { command: 'git commit --amend -m "updates"' } }), /Conventional Commit/);
   hooks.get('execute.after')(shell('second'));
   await hooks.get('execute.before')({ ...shell('amend'), input: { command: 'git commit --amend -m "fix(ui): restore focus"' } });
-  os.freemem.mock.mockImplementation(() => 1.5 * 1024 ** 3);
-  assert.throws(() => hooks.get('execute.before')(shell('low')), /foreground/);
-  os.freemem.mock.mockImplementation(() => 0.8 * 1024 ** 3);
+  os.freemem.mock.mockImplementation(() => 1024 ** 3 - 1);
+  assert.throws(() => hooks.get('execute.before')(shell('low')), /1 GiB/);
   assert.throws(() => hooks.get('execute.before')({ ...shell('critical'), input: { command: 'pwd' } }), /critical memory/);
 });
 

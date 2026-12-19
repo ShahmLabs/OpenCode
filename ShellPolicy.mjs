@@ -3,6 +3,7 @@ import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute, join, parse, relative, sep } from 'node:path';
 
+export const shellMemoryFloor = 1024 ** 3;
 const locationInspection = /^(?:pwd|Get-Location)$/i;
 const gitInspection = /^(?:git branch --show-current|git --no-pager log --oneline -[1-9]|git rev-parse (?:--show-toplevel|--is-inside-work-tree|--short(?:=[4-9]|=1[0-6])? HEAD)|git --no-optional-locks -c core\.fsmonitor=false status(?: --short)?(?: --branch)?)$/i;
 const diskOrHostChange = /(?:^|[;|&\r\n])\s*(?:diskpart|Clear-Disk|Initialize-Disk|Format-Volume|Stop-Computer|Restart-Computer|shutdown)(?:\.exe)?(?=\s|$)/i;
@@ -85,6 +86,16 @@ function limitedOpen(tools) {
 export default {
   id: 'local-shell-policy',
   async setup(ctx) {
+    if (process.platform === 'win32' && ctx.shell) {
+      await ctx.shell.hook('create.before', event => {
+        if (!isAbsolute(event.shell) || !/\\(?:powershell|pwsh)\.exe$/i.test(event.shell))
+          throw new Error('Shell budget requires a Windows PowerShell or pwsh executable path.');
+        // Keep the command intact for native permission checks and quoting.
+        event.env.OPENCODE_BUDGET_SHELL = event.shell;
+        event.env.OPENCODE_BUDGET_OWNER = String(process.pid);
+        event.shell = join(process.env.LOCALAPPDATA, 'OpenCode-Local27B', 'ShellBudget', 'powershell.exe');
+      });
+    }
     const commands = new Map();
     const browserCalls = new Map();
     const shells = new Map();
@@ -133,12 +144,8 @@ export default {
             if (error.code === 'ESRCH') shells.delete(id);
           }
         }
-        const available = os.freemem();
-        if (available < 1536 * 1024 ** 2) throw new Error('Shell paused under critical memory pressure. Wait for memory recovery.');
-        if (available < 2 * 1024 ** 3) {
-          if (event.input.background) throw new Error('Low memory. Use one foreground command at a time.');
-          return shells.size === 0;
-        }
+        if (os.freemem() < shellMemoryFloor)
+          throw new Error('Shell paused under critical memory pressure. Wait for 1 GiB of available system RAM.');
         return shells.size < 5;
       };
       const acquire = () => {

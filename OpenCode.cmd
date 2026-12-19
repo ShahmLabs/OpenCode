@@ -12,6 +12,9 @@ set "PATH=%LOCALAPPDATA%\OpenCode-Local27B\gates\Scripts;%LOCALAPPDATA%\OpenCode
 set "OPENCODE_EXE=%LOCALAPPDATA%\OpenCode-Local27B\node_modules\@opencode\cli-windows-x64-baseline\bin\opencode.exe"
 set "OPENCODE_PROFILE=%XDG_CONFIG_HOME%\opencode"
 if not exist "%OPENCODE_PROFILE%" mkdir "%OPENCODE_PROFILE%"
+if not exist "%LOCALAPPDATA%\OpenCode-Local27B\ShellBudget\powershell.exe" (
+  call "%~dp0Build-ShellBudget.cmd" || exit /b 1
+)
 if not exist "%OPENCODE_PROFILE%\plugins" (
   mkdir "%OPENCODE_PROFILE%\plugins" || exit /b 1
 )
