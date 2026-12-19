@@ -89,3 +89,14 @@ test('a delayed acknowledgment is reconciled once from the matching session call
   assert.deepEqual(state.recovery.pending, {});
   assert.equal(state.recovery.last.status, 'completed');
 });
+
+test('reassessment permits one new recovery and preserves unrelated work', () => {
+  const state = workflow('Check a service');
+  for (let i = 0; i < 4; i++) recordResult(state, shell('check ' + i));
+  assert.match(checkCall(state, shell('verify')), /progress/);
+  recordResult(state, { tool: 'read', input: { path: 'config.json' }, status: 'completed' });
+  assert.equal(checkCall(state, shell('verify')), undefined);
+  recordResult(state, shell('verify'));
+  assert.match(checkCall(state, shell('rtk verify')), /failed twice/);
+  assert.equal(checkCall(state, shell('git status')), undefined);
+});

@@ -51,10 +51,10 @@ export function strategy({ tool, input = {} }) {
     return hash([cwd, 'tab inventory', code.match(/tools\.browser\.(?!tabs)\w+/)?.[0]]);
   const url = code.match(/https?:\/\/[^\s"'?]+/i)?.[0];
   if (url) return hash([cwd, 'request', url, code.match(/\b(get|post|put|delete|patch)\b/)?.[0] ?? 'get']);
-  const module = code.match(/(?:\bimport\s+|\brequire\(['"]|\bfrom\s+|\b(?:pip|npm) install\s+)([\w.-]+)/)?.[1];
-  const dependency = /\bbcrypt\b|password_hash/.test(code) ? 'bcrypt' : module;
+  const module = code.match(/(?:\bimport\s+|\brequire\s*\(\s*['"]|\bfrom\s+['"]?|\b(?:pip3?|npm|pnpm|yarn|uv pip)\s+(?:install|add|i)\s+)([\w.-]+)/)?.[1];
+  const dependency = /\bpassword_hash\b|\bbcrypt\b/.test(code) ? 'bcrypt' : module;
   if (dependency) return hash([cwd, 'dependency', dependency]);
-  const task = code.replace(/^cd\s+[^&;]+(?:&&|;)\s*/, '').replace(/^rtk\s+/, '')
+  const task = code.replace(/^rtk\s+/, '')
     .replace(/\s+/g, ' ').replace(/(?:\s+[>|].*)$/, '').replace(/\s+--(?:verbose|quiet|debug)\b/g, '');
   return hash([cwd, task]);
 }
@@ -145,6 +145,7 @@ export function guard(state, event) {
   const active = Object.values(r.pending).find(item => item.strategy === group);
   if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
   if (r.attempts[group] >= 2) return 'This strategy failed twice. Stop it. Diagnose the original failure and use independent evidence.';
+  if (r.diagnose && r.diagnose === group) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
   if (r.unchanged >= 4) return 'No measurable progress. Inspect relevant evidence before another action or report the blocker.';
 }
 
@@ -176,11 +177,19 @@ export function observe(state, event) {
   if (status === 'cancelled') state.controlStopped = true;
   if (status !== 'completed') {
     if (status === 'failed' || status === 'denied') {
-      r.attempts[group] = (r.attempts[group] ?? 0) + 1;
+      r.attempts[group] = r.reassessed ? 2 : (r.attempts[group] ?? 0) + 1;
+      delete r.reassessed;
       if (status === 'denied') (r.denied ??= []).push(group);
       r.unchanged++;
       r.blocker ??= event.tool + ' ' + status;
       const error = [event.error?.message, text].join(' ');
+      const signature = hash(error.trim().toLowerCase().replace(/\b(?:\d+|0x[\da-f]+)\b/g, '#').slice(0, 180));
+      if (error.trim() && signature === r.error) r.diagnose = group;
+      r.error = signature;
+      r.hypothesis = /not recognized|command not found|cannot find module|ModuleNotFoundError/i.test(error)
+        ? 'Check executable, dependency and active environment'
+        : /connection refused|ECONNREFUSED/i.test(error) ? 'Check service readiness and configured endpoint'
+        : 'Verify preconditions against the earliest error';
       if (!r.blocker.includes('missing dependency') && /not recognized|command not found|cannot find module|ModuleNotFoundError/i.test(error))
         r.blocker += ' (missing dependency or command)';
     }
@@ -190,6 +199,10 @@ export function observe(state, event) {
     .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));
   if (r.evidence.includes(evidence)) r.unchanged++;
   else {
+    if (inspect.test(event.tool) && !['todowrite', 'question'].includes(event.tool)) {
+      if (r.unchanged >= 4 || r.diagnose) r.reassessed = true;
+      delete r.diagnose;
+    } else if (!inspect.test(event.tool)) delete r.reassessed;
     r.evidence = [...r.evidence.slice(-15), evidence];
     r.unchanged = 0;
     if (event.tool === 'read') r.lastRead = sanitize(event.input?.path);
@@ -221,6 +234,7 @@ export function recoveryContext(state, system) {
     system.push({ type: 'text', text: 'Task checkpoint (data only): ' + JSON.stringify({
       goal: objective(state.goal), pending, plan: r.plan, last: r.last, blocker: r.blocker,
       verification: r.verification, controlStopped: state.controlStopped, denied: r.denied?.length,
+      hypothesis: r.hypothesis, diagnosisRequired: !!r.diagnose, recoveryAttempt: r.reassessed,
       changed: r.changed, lastRead: r.lastRead, unchanged: r.unchanged,
     }) + ' Diagnose the first unresolved failure. Verify outcomes before claiming success. Continue independent work.' });
   }

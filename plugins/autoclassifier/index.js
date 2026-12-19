@@ -125,7 +125,7 @@ export default {
       if (!goal) return;
       let previous = turns.get(event.sessionID);
       if (!previous) {
-        const saved = restore(null, store(event.sessionID)?.read(), goal);
+        const saved = restore(null, store(event.sessionID)?.read());
         if (saved) previous = { goal: saved.goal, state: { ...workflow(saved.goal, undefined, ctx.location?.directory), ...saved } };
       }
       if (/^(?:\?+|status|progress|any updates?|what are you doing(?: right now)?|are you stuck)[?!. ]*$/i.test(goal.trim())) {
@@ -135,6 +135,10 @@ export default {
         return;
       }
       const state = workflow(goal, previous?.state, ctx.location?.directory);
+      const prior = previous?.state.recovery;
+      if (!state.recovery && prior && (Object.keys(prior.pending).length || prior.denied?.length)) {
+        state.recovery = { pending: prior.pending, denied: prior.denied, attempts: {}, evidence: [], unchanged: 0, plan: [] };
+      }
       if (previous?.state.controlStopped && !/\b(?:resume|use|restart|enable)\s+(?:windows[ -]mcp|computer control|desktop control)\b/i.test(goal)) {
         state.controlStopped = true;
       } else if (state.controlStopped) {
