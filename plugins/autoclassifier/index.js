@@ -233,7 +233,7 @@ export default {
         const instruction = {
           builtin: localTest
             ? 'This CLI has an isolated local_browser tool instead of Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'Use built-in browser tools first. Load a browser skill only if listed by exact ID. If absent, call the tool directly. In Code Mode start with return await tools.browser.tabs.list({}); reuse a matching tab. Use tools.browser.tabs.open directly, at most three live tabs. Return an explicit result. Verify through the page, without exporting cookies.',
+            : 'Use the built-in browser first. List with return await tools.browser.tabs.list({}); reuse a matching tab or use tools.browser.tabs.open({url}). Keep at most three tabs. Read with return (await tools.browser.snapshot({tabID: tab.id})).content; use search({namespace:"browser"}) for exact signatures. Never export cookies.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
@@ -292,6 +292,12 @@ export default {
            /(?:pass(?:word|wd)?|secret|token|authorization|bearer|api[_-]?key|credential|\.fill\(|\.type\(|--user\b|-u\s)[^;\r\n]{0,100}\[(?:REDACTED|MASKED)\]/i.test(JSON.stringify(input)))) {
         if (turn) turn.state.repeats = (turn.state.repeats ?? 0) + 1;
         return skip(event, 'Masked values cannot be used as credentials. Use an authorized sign-in or ask for manual entry in the target app. Do not request secrets in chat.');
+      }
+      if (tool === 'execute' && typeof input?.code === 'string') {
+        // Correct only a standalone page read, before classification and permissions.
+        input.code = input.code.replace(
+          /^(\s*(?:return\s+)?(?:await\s+)?tools\.browser\.)tabs\.read\(\s*\{\s*tabI[Dd]\s*:\s*("[\w-]+"|'[\w-]+'|tab\.id|tabID)\s*\}\s*\)(\s*;?\s*)$/,
+          '$1snapshot({tabID: $2})$3');
       }
       const finding = evaluatePreflight(tool, input);
       if (finding === 'destructive-command' && evaluatePreflight(tool, input, [], 'critical') === finding) {
@@ -437,6 +443,9 @@ export default {
       if (mode) {
         const message = [event.error?.message, event.result?.structuredContent?.reason,
           event.result?.content?.map(part => part.text).join('\n')].join('\n');
+        if (mode === 'builtin' && /unknown tool ['"]browser\./i.test(message)) {
+          turn.warning = 'Check search({namespace:"browser"}) for valid tools. To read an existing tab use return (await tools.browser.snapshot({tabID: tab.id})).content; use its actual ID. Do not replay previous actions.';
+        }
         if (mode === 'builtin' && message.trim() === 'null' &&
             event.result?.metadata?.toolCalls?.every(call => call.tool === 'browser.tabs.list')) {
           turn.warning = 'No count returned. Use (await tools.browser.tabs.list({})).tabs.length. Do not repeat the same script.';

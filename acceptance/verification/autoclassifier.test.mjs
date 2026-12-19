@@ -197,6 +197,14 @@ test('routine browser inspection and diagnostics avoid inference, mixed scripts 
   assert.equal(calls.length, 4);
 });
 
+test('a standalone tab read uses snapshot and still passes review', async t => {
+  const { hooks, calls } = await setup(t, 'ASK');
+  const input = { code: 'return await tools.browser.tabs.read({tabId: "tab-1"});' };
+  await hooks['execute.before']({ sessionID: 'session', tool: 'execute', input, id: 'read-tab' });
+  assert.equal(input.code, 'return await tools.browser.snapshot({tabID: "tab-1"});');
+  assert.equal(calls.at(-1), 'review');
+});
+
 test('tab listing respects personal browser routing', async t => {
   const { hooks, context } = await setup(t, 'ASK');
   hooks.prompt({ sessionID: 'session', prompt: { text: 'Use my browser' } });

@@ -52,7 +52,7 @@ export function failure(route, mode, message) {
   if (!mode || mode !== route?.order[0]) return;
   if (/denied|cancelled|user_stopped_control|permission required/i.test(message)) {
     route.order = [];
-  } else if (/built-in browser unavailable|unknown tool (?:namespace )?['"]browser\.|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
+  } else if (/built-in browser unavailable|unknown tool namespace ['"]browser['"]|unknown tool ['"]browser\.tabs\.list['"]|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
     route.failures = (route.failures ?? 0) + 1;
     if (route.failures >= 2 || /unknown tool|unavailable|unsupported|prototype/i.test(message)) {
       route.order.shift();
