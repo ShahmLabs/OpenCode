@@ -20,7 +20,7 @@ async function setup(t, answer, state) {
       get: () => ({ input: {} }),
       add: tool => { hooks.skipped = tool; },
     }) },
-    permission: { hook, assert: async request => calls.push(request.action) },
+    permission: { hook, assert: async request => { hooks.review = request; calls.push(request.action); } },
     session: {
       hook,
       form: {
@@ -45,9 +45,34 @@ async function setup(t, answer, state) {
 }
 
 test('failed classification requests review instead of granting automatic approval', async t => {
-  const { before, calls } = await setup(t, 'invalid');
+  const { before, calls, hooks } = await setup(t, 'invalid');
   await before('npm test');
   assert.equal(calls.at(-1), 'review');
+  assert.match(hooks.review.resources[0], /Invalid classifier response/);
+});
+
+test('routine browser inspection and diagnostics avoid inference, mixed scripts still get reviewed', async t => {
+  const { hooks, calls, before } = await setup(t, 'ASK');
+  const run = (tool, input) => hooks['execute.before']({ sessionID: 'session', tool, input, id: tool });
+  await run('browser_tabs_list', {});
+  await run('browser_snapshot', { tabID: 'tab1', interactive: true });
+  await run('execute', { code: 'return await tools.browser.tabs.list({});' });
+  await before('git --version');
+  assert.deepEqual(calls, []);
+  await run('execute', { code: 'await tools.browser.tabs.list({}); await tools.browser.tabs.close({});' });
+  assert.equal(calls.at(-1), 'review');
+  assert.match(hooks.review.resources[0], /Classifier requested approval/);
+  await run('browser_tabs_list', { unexpected: true });
+  assert.equal(calls.length, 4);
+});
+
+test('tab listing respects personal browser routing', async t => {
+  const { hooks, context } = await setup(t, 'ASK');
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'Use my browser' } });
+  hooks.context(context);
+  const event = { sessionID: 'session', tool: 'browser_tabs_list', input: {} };
+  await hooks['execute.before'](event);
+  assert.equal(event.tool, 'classifier_skipped');
 });
 
 test('the 4B helper receives a bounded task without parent tools or memory', async t => {
@@ -203,6 +228,19 @@ test('the classifier can request native approval', async t => {
   const { before, calls } = await setup(t, 'ASK');
   await before('git push');
   assert.equal(calls.at(-1), 'review');
+});
+
+test('external publishing requires approval even when the classifier allows it', async t => {
+  const { before, hooks } = await setup(t, 'ALLOW');
+  await before('git push origin main');
+  assert.match(hooks.review.resources[0], /External publishing requires approval/);
+});
+
+test('timeouts explain the review instead of implying that the model flagged a risk', async t => {
+  const { before, hooks } = await setup(t, 'ALLOW');
+  t.mock.method(globalThis, 'fetch', async () => { throw new DOMException('timeout', 'TimeoutError'); });
+  await before('npm test');
+  assert.match(hooks.review.resources[0], /Classifier timed out after 12s/);
 });
 
 test('a safe inspection leaves native permission evaluation intact without a second inference', async t => {

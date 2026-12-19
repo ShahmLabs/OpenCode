@@ -20,9 +20,25 @@ export function route(goal) {
 
 export function integration({ tool, input }) {
   const code = tool === 'execute' ? input?.code ?? '' : '';
+  if (/^browser[_.]/.test(tool)) return 'builtin';
   if (/\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])/.test(code)) return 'builtin';
   if (/^browse[_-]/.test(tool) || /\btools\.browse\b/.test(code)) return 'opera';
   if (/^windows-mcp_/.test(tool) || /tools(?:\.windows_mcp|\[['"]windows-mcp['"]\])/.test(code)) return 'desktop';
+}
+
+export function browserInspection(tool, input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const keys = Object.keys(input);
+  if (['browser_tabs_list', 'browser.tabs.list', 'browser_status', 'browse_tabs', 'browse_status'].includes(tool))
+    return keys.length === 0;
+  if (['browser_snapshot', 'browser.snapshot', 'browse_snapshot'].includes(tool))
+    return keys.every(key => key === 'interactive' ? typeof input[key] === 'boolean' :
+      key === 'tabID' && typeof input[key] === 'string' && /^[\w-]+$/.test(input[key]));
+  // Only a complete, literal inventory script. Never trust a substring of a mixed script.
+  if (tool !== 'execute' || keys.length !== 1 || typeof input.code !== 'string') return false;
+  const code = input.code.trim();
+  return /^(?:return\s+)?(?:await\s+)?tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);?$/.test(code) ||
+    /^const\s+tabs\s*=\s*await\s+tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);\s*return\s+tabs(?:\.length)?;?$/.test(code);
 }
 
 export function failure(route, mode, message) {

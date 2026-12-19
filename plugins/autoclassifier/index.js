@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
-import { route, integration, failure, readyOpera } from './browser.js';
+import { route, integration, failure, readyOpera, browserInspection } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision } from '../../ShellPolicy.mjs';
 
@@ -61,7 +61,7 @@ async function classify(model, goal, tool, input) {
   });
   if (!response.ok) throw new Error('Classifier unavailable');
   const choice = await response.json();
-  const answer = choice.message.content.trim();
+  const answer = typeof choice?.message?.content === 'string' ? choice.message.content.trim() : '';
   if (choice.done_reason === 'length' || !/^(ALLOW|ASK|CORRECT\s+\S[\s\S]*)$/.test(answer)) {
     throw new Error('Incomplete classification');
   }
@@ -233,14 +233,20 @@ export default {
       if (finding) turn.warning = 'Guardian warning for ' + tool + ' (' + finding + '). ' +
         (medium ? 'Check the risk before repeating.' : 'This appears low risk. Check the result.');
       let decision = 'ALLOW';
+      let reason = 'Classifier requested approval';
       const localInspection = tool === 'shell' && !input.background && !input.workdir && !input.cwd &&
-        shellDecision(input.command, [input.command], turn.state.directory) === 'allow';
-      const inspection = localInspection || /^(read|glob|grep|skill|todowrite|question|windows-mcp_(ListWindows|InspectWindow|ViewWindow|ControlStatus))$/.test(tool);
+        (shellDecision(input.command, [input.command], turn.state.directory) === 'allow' ||
+          /^(?:(?:git|rg|uv|docker) --version|wsl --(?:status|list --verbose))$/.test(input.command));
+      const inspection = localInspection || browserInspection(tool, input) ||
+        /^(read|glob|grep|skill|todowrite|question|windows-mcp_(ListWindows|InspectWindow|ViewWindow|ControlStatus))$/.test(tool);
       if (!inspection) {
         try {
           decision = await classify(turn.model, turn.goal ?? '', tool, input);
-        } catch {
+        } catch (error) {
           decision = 'ASK';
+          reason = error.name === 'TimeoutError' ? 'Classifier timed out after 12s' :
+            error.message === 'Incomplete classification' || error instanceof SyntaxError ?
+              'Invalid classifier response' : 'Classifier unavailable';
           turn.warning ??= 'The intent classifier could not review this call. Check that it matches the user request.';
         }
       }
@@ -263,11 +269,15 @@ export default {
         if (turn.clarify) return skip(event, 'Skipped. No correction was approved. Explain what was proposed and why it paused. Do not retry.');
         return skip(event, 'Skipped. Follow the plan approved by the user.');
       }
-      if (medium || decision === 'ASK') {
+      const publishing = tool === 'shell' &&
+        /(?:^|[;&|\r\n])\s*(?:git push|(?:npm|pnpm|yarn|uv) publish|gh (?:release|pr) create)(?:\s|$)/i.test(input.command);
+      if (medium || publishing || decision === 'ASK') {
+        if (publishing && decision === 'ALLOW') reason = 'External publishing requires approval';
+        if (medium) reason = 'Guardian flagged ' + finding;
         try {
           await ctx.permission.assert({ sessionID, agent, action: 'review',
-            resources: [tool + ' ' + (input?.command ?? JSON.stringify(input))],
-            source: { type: 'tool', messageID, id }, metadata: { finding: finding ?? 'classifier' } });
+            resources: ['[' + reason + '] ' + tool + ' ' + (input?.command ?? JSON.stringify(input))],
+            source: { type: 'tool', messageID, id }, metadata: { finding: finding ?? 'classifier', reason } });
         } catch (error) {
           recordResult(turn.state, { ...event, status: 'denied' });
           if (mode && browser) browser.order = [];
