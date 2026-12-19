@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { titleFor } from '../../plugins/deferred-title/index.js';
+
+const offline = async () => { throw new Error('offline'); };
+const prompt = text => [{ role: 'user', content: [{ type: 'text', text }] }];
+
+test('offline titles handle URLs, attachments, ambiguous requests and secrets', async () => {
+  const url = prompt('https://github.com/example/Weather/INSTALL.md?token=private');
+  const first = await titleFor(url, null, offline);
+  assert.equal(first, 'Weather installation guide');
+  assert.notEqual(await titleFor(url, first, offline), first);
+  assert.equal(await titleFor([], null, offline), 'New conversation');
+  assert.equal(await titleFor(prompt('continue'), first, offline), first);
+  assert.equal(await titleFor(prompt('password=private'), null, offline), 'New conversation');
+  const files = [{ role: 'user', content: [{ type: 'file', filename: 'inventory.csv' }] }];
+  assert.match(await titleFor(files, null, offline), /inventory/);
+});
+
+test('only the resident helper receives the task, with one bounded duplicate retry', async () => {
+  const previous = 'Review inventory levels';
+  let calls = 0;
+  const request = async (url, options) => {
+    if (url.endsWith('/ps')) return Response.json({ models: [{ name: 'qwen3.5:4b-q4_K_M' }] });
+    assert.equal(JSON.parse(options.body).model, 'qwen3.5:4b-q4_K_M');
+    return Response.json({ message: { content: ++calls === 1 ? previous : 'Weekly stock review' } });
+  };
+  assert.equal(await titleFor(prompt('Check current stock levels'), previous, request), 'Weekly stock review');
+  assert.equal(calls, 2);
+});
