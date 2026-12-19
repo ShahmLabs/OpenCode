@@ -30,5 +30,8 @@ if /i "%~1"=="desktop" goto desktop
 exit /b %errorlevel%
 
 :desktop
-start "" "%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe"
+set "DESKTOP_EXE=%LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-desktop.exe"
+if not exist "%DESKTOP_EXE%" set "DESKTOP_EXE=%LOCALAPPDATA%\Programs\ai.opencode.desktop\OpenCode.exe"
+if not exist "%DESKTOP_EXE%" exit /b 1
+start "" "%DESKTOP_EXE%"
 exit /b %errorlevel%
