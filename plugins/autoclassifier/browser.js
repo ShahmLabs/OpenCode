@@ -38,34 +38,49 @@ export function failure(route, mode, message) {
   }
 }
 
-export async function readyOpera(signal) {
+const launch = async (file, args, options) => {
+  const child = spawn(file, args, { detached: true, stdio: 'ignore', ...options });
+  await new Promise((resolve, reject) => child.once('spawn', resolve).once('error', reject));
+  child.unref();
+};
+
+export async function readyOpera(signal, { runCommand = run, start = launch, exists = existsSync, wait = delay } = {}) {
   const stop = signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000);
   const cli = join(process.env.USERPROFILE, '.local/bin/browse.exe');
   const opera = join(process.env.LOCALAPPDATA, 'Programs/Opera GX/opera.exe');
   const extension = 'mfnicocicmmlkpjnaffgihfjhdgjkdjg';
   const options = { windowsHide: true, signal: stop };
-  if (!existsSync(cli) || !existsSync(opera)) throw new Error('Opera GX or Browse CLI is missing. Check the installation.');
-  const processes = await run(join(process.env.SystemRoot, 'System32/tasklist.exe'),
-    ['/FI', 'IMAGENAME eq opera.exe', '/FO', 'CSV', '/NH'], options);
-  if (!/^"opera\.exe"/im.test(processes.stdout)) {
-    const child = spawn(opera, [], { detached: true, stdio: 'ignore', windowsHide: true });
-    await new Promise((resolve, reject) => child.once('spawn', resolve).once('error', reject));
-    child.unref();
+  if (!exists(cli) || !exists(opera)) throw new Error('Opera GX or Browse CLI is missing. Check the installation.');
+  const folder = join(process.env.APPDATA, 'Opera Software/Opera GX Stable/Default/Extensions', extension);
+  if (!exists(folder)) throw new Error('Open opera://extensions in the intended Opera GX profile and install or enable OpenCode Browse.');
+  const ps = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const processes = await runCommand(ps, ['-NoProfile', '-NonInteractive', '-Command',
+    'Get-Process -Name opera -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -Unique; exit 0'], options);
+  if (!processes.stdout.split(/\r?\n/).some(p => p.toLowerCase() === opera.toLowerCase())) {
+    await start(opera, [], { windowsHide: true });
   }
-  const status = async () => JSON.parse((await run(cli, ['status', '--json'], options)).stdout);
+  const status = async () => JSON.parse((await runCommand(cli, ['status', '--json'], options)).stdout);
   let state = await status();
-  if (!state.relay?.pid) {
+  if (!state.relay?.pid || !state.connected) {
     // Browse tools start the loopback relay on demand.
-    await run(cli, ['tabs', 'list'], { ...options, timeout: 3000 }).catch(() => {});
+    await runCommand(cli, ['tabs', 'list'], { ...options, timeout: 3000 }).catch(() => {});
+    state = await status();
   }
   for (let i = 0; i < 14; i++) {
     if (state.connected && state.extension?.protocolCompatible !== false &&
         state.extension?.origin === 'chrome-extension://' + extension &&
         state.extension.browsers?.some(b => b.default && b.connected && b.transport === 'extension')) {
-      const inventory = JSON.parse((await run(cli, ['tabs', 'list'], options)).stdout);
+      const inventory = JSON.parse((await runCommand(cli, ['tabs', 'list'], options)).stdout);
       if (Array.isArray(inventory.tabs)) return;
     }
-    await delay(750, undefined, { signal: stop });
+    if (['unpaired', 'pairing-required'].includes(state.extension?.pairingState)) {
+      // Display the one-time code only in the user's local console.
+      await runCommand(ps, ['-NoProfile', '-NonInteractive', '-Command',
+        'Start-Process -FilePath $env:BROWSE_CLI -ArgumentList "pair --wait-seconds 90"'],
+        { ...options, env: { ...process.env, BROWSE_CLI: cli } });
+      throw new Error('Open the Opera GX Browse popup, enter the pairing code shown in the local console and approve the connection. Then retry.');
+    }
+    await wait(750, undefined, { signal: stop });
     state = await status();
   }
   throw new Error('Opera GX extension disconnected. Open opera://extensions, enable OpenCode Browse and connect the intended profile in its popup. Complete pairing if requested, then retry.');
