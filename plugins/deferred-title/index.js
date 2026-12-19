@@ -64,11 +64,30 @@ export async function titleFor(messages, previous, request = fetch) {
 export default {
   id: 'local-deferred-title',
   async setup(ctx) {
+    const deferred = new Map();
+    await ctx.session.hook('prompt', event => {
+      if (deferred.has(event.sessionID) && topic(event.prompt.text ?? ''))
+        deferred.set(event.sessionID, event.prompt.text);
+    });
+    await ctx.session.hook('experimental.idle', async ({ sessionID }) => {
+      const text = deferred.get(sessionID);
+      if (!text) return;
+      deferred.delete(sessionID);
+      const current = await ctx.session.get({ sessionID });
+      if (current.title !== 'New conversation') return;
+      const title = await titleFor([{ role: 'user', content: [{ type: 'text', text }] }], current.title);
+      if (title !== current.title && (await ctx.session.get({ sessionID })).title === current.title)
+        await ctx.session.update({ sessionID, title });
+    });
     await ctx.session.hook('title', async event => {
       if (event.model.id !== model) return;
       // The native regeneration hook exposes the old title until it commits the new one.
       const session = await ctx.session.get({ sessionID: event.sessionID });
       event.result = await titleFor(event.messages, session.title);
+      if (event.result === 'New conversation') {
+        deferred.set(event.sessionID, null);
+        if (deferred.size > 128) deferred.delete(deferred.keys().next().value);
+      } else deferred.delete(event.sessionID);
     }, { providerID: 'ollama' });
   },
 };

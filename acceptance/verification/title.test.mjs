@@ -39,3 +39,20 @@ test('the first regeneration after restart compares against the saved title', as
   assert.notEqual(event.result, title);
   assert.match(event.result, /stock/);
 });
+
+test('vague openings wait for a meaningful prompt and respect an intervening rename', async t => {
+  t.mock.method(globalThis, 'fetch', offline);
+  const hooks = {};
+  let title = 'New conversation';
+  await plugin.setup({ session: { hook: (key, fn) => { hooks[key] = fn; },
+    get: async () => ({ title }), update: async value => { title = value.title; } } });
+  for (const rename of [false, true]) {
+    title = 'New conversation';
+    const sessionID = 'deferred';
+    await hooks.title({ sessionID, model: { id: 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs' }, messages: prompt('continue') });
+    hooks.prompt({ sessionID, prompt: { text: 'Review warehouse inventory levels' } });
+    if (rename) title = 'Manual title';
+    await hooks['experimental.idle']({ sessionID });
+    assert.equal(title, rename ? 'Manual title' : 'Review warehouse inventory levels');
+  }
+});
