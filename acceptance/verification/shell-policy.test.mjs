@@ -51,6 +51,23 @@ test('missing browser, abort and unrelated scripts do not poison later calls', a
   assert.equal(await run(code, { browser: { tabs } }, 'third'), true);
 });
 
+test('classifier redirects release the original shell and browser reservations', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const shell = id => ({ sessionID: 'skip', id, tool: 'shell', input: { command: 'pwd' } });
+  const script = { sessionID: 'skip', id: 'browser', tool: 'execute', input: { code: 'return tools.browser.tabs.list({})' } };
+  for (const call of [shell('one'), shell('two'), script]) {
+    hooks['execute.before'](call);
+    hooks['execute.after']({ ...call, tool: 'classifier_skipped', status: 'completed' });
+  }
+  const permission = { sessionID: 'skip', source: { type: 'tool', id: 'one' }, action: 'shell', effect: 'ask', resources: ['pwd'] };
+  hooks.evaluate(permission);
+  assert.equal(permission.effect, 'ask');
+  hooks['execute.before'](shell('three'));
+  hooks['execute.before']({ ...script, id: 'next' });
+});
+
 test('running background shells count against the two-shell budget', async () => {
   const hooks = new Map();
   const hook = async (name, handler) => hooks.set(name, handler);

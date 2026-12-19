@@ -133,13 +133,13 @@ export default {
       if (commands.size > 128) commands.delete(commands.keys().next().value);
     });
     await ctx.tool.hook('execute.after', event => {
-      if (event.tool === 'execute' && browserCalls.get(event.sessionID)?.id === event.id) {
-        browserCalls.get(event.sessionID)?.();
-      }
-      if (event.tool !== 'shell') return;
+      // A later hook can redirect a reserved call to classifier_skipped.
+      const release = browserCalls.get(event.sessionID);
+      if (release?.id === event.id) release?.();
       const id = key(event.sessionID, event.id);
+      if (!shells.has(id)) return;
       commands.delete(id);
-      const output = event.result?.output;
+      const output = event.tool === 'shell' ? event.result?.output : undefined;
       if (output?.shellID && Number.isSafeInteger(output.pid) && output.pid > 0) shells.set(id, output.pid);
       else shells.delete(id);
     });
