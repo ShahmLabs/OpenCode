@@ -12,9 +12,9 @@ The hidden `OpenCode Watchdog (Boot)` Windows task starts at boot or sign-in und
 
 The shared Windows-MCP server identifies windows by process and window ID. Use accessibility inspection, activation, and text editing on elements in the selected window. OpenApp uses exact Windows Start Menu names. The activity indicator spans Windows actions until the active OpenCode turn ends. With multiple simultaneous sessions it clears one second after the last Windows action. Explicitly focusing a window changes focus on the shared desktop. Use the Kali skill for local read-only package and file integrity checks.
 
-The autoclassifier sends the active Ollama model a separate request containing only its review instructions, the current goal, and the proposed tool call. Routine inspections skip inference. A confident mismatch opens an editable plan form. Submitting it discards the original call and steers the agent with the approved text. Cancelling stops the session.
+The autoclassifier sends the active Ollama model a separate request containing only its review instructions, the current goal, and the proposed tool call. Routine inspections skip inference. Routine mismatches skip the call and ask the agent to reassess. For consequential conflicts the question shows the proposed plan. Type `yes` to accept or enter a replacement. The original call is discarded. Cancelling stops the session.
 
-Guardian 0.19.0 reports categories. Destructive findings in critical mode block execution. Commit wording and truncation warnings go to the agent. Other findings and classifier requests use native approval. If classification fails or exceeds 12 seconds, the agent receives a warning and the call proceeds unless Guardian or an explicit denial intervenes.
+Guardian 0.19.0 reports categories. Destructive findings in critical mode block execution. Commit wording and truncation warnings go to the agent. Other findings and classifier requests use native approval. A failed classification or a timeout after 12 seconds requires native review.
 
 RTK 1.3.0, Fallow, OSV Scanner, OCR, Snyk Agent Scan 0.7.2, and the ECC CLI are available on the Windows user PATH. The official RTK plugin is installed in the shared OpenCode profile and rewrites supported tool commands when their permission decision is preserved. Use the Open Code Review delegate skill to keep review reasoning on the host model. Pass an explicit configuration path to Agent Scan's inspection command. Snyk verification requires Snyk credentials and sends scan metadata to Snyk.
 
@@ -22,9 +22,9 @@ Crapper, Dryer, and Mutator use a private virtual environment and are available 
 
 ## Local reliability checks
 
-The profile reserves 5% of the effective context. At 131,072 tokens the nominal ceiling is 124,518, including the next request. The watchdog verifies AWAC model name, digest and device. A temporary outage retains the cached limit. The helper has an independent budget.
+The profile reserves 5% of the effective context. At 131,072 tokens the nominal ceiling is 124,518, including the next request. The watchdog verifies AWAC model name, digest and device. A temporary outage retains the cached limit. The helper has an independent budget. With the 27B at 128K, AWAC runs the compact 4B on Intel graphics. At 64K and in standalone Qwen mode it uses the RTX.
 
-General web work starts in the built-in browser. Personal browser requests start in Opera GX. A private tab or signed-in task stays there. Browse checks the local Opera installation, default extension connection and tab inventory. If browser consent is required, enable OpenCode Browse in `opera://extensions` and approve pairing in the popup. The × beside the Windows MCP island cancels input. Request Windows MCP again to resume.
+General web work starts in the built-in browser. Personal browser requests start in Opera GX. A private tab or signed-in task stays there. Browse checks the local Opera installation, default extension connection and tab inventory. If browser consent is required, enable OpenCode Browse in `opera://extensions` and approve pairing in the popup. The Ã— beside the Windows MCP island cancels input. Request Windows MCP again to resume.
 
 Task checkpoints live under `%LOCALAPPDATA%\OpenCode-Local27B\state\workflow`. They include a shortened goal, task list, file references, check results and operation fingerprints. Treat these files as private. Recovery checks inactive calls against session history after 90 seconds. Unconfirmed jobs remain blocked. Strategy matching uses normalized inputs and error signatures and can miss new equivalents.
 
