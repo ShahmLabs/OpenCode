@@ -1,7 +1,7 @@
 /**
  * Summary: Install policy into the existing RTK shim.
  * Description: Operator installation uses installed rtk.ts to produce updated local shim.
- * Name: install-rtk-policy.mjs
+ * Name: InstallRTKPolicy.mjs
  * Component: OpenCode
  * Maintainer: HomeLab
  * Execution: Windows host
@@ -15,7 +15,7 @@
  * ExitCodes: Check host or child process status on failure
  * SideEffects: Updated local shim
  * Recovery: Restore the shim from the runtime backup.
- * Example: Inspect install-rtk-policy.mjs before invoking through Operator installation
+ * Example: Inspect InstallRTKPolicy.mjs before invoking through Operator installation
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

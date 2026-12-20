@@ -28,7 +28,7 @@ Sync-OpenCodeResidentContext $env:TEST_PROFILE_SOURCE $env:TEST_PROFILE_DESTINAT
 """
     environment = dict(os.environ, TEST_WATCHDOG=str(watchdog), TEST_PROFILE_SOURCE=str(source),
                        TEST_PROFILE_DESTINATION=str(destination),
-                       TEST_SYNC_HELPER=str(watchdog.with_name("sync-awac-context.mjs")))
+                       TEST_SYNC_HELPER=str(watchdog.with_name("SyncAWACContext.mjs")))
     result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command],
                             env=environment, capture_output=True, text=True, timeout=15,
                             creationflags=subprocess.CREATE_NO_WINDOW)
@@ -132,14 +132,14 @@ def verify(executable, profile, workspace, watchdog):
                         digest = resident["digest"]
                         resident.update(digest="0" * 64, context_length=65536)
                         synchronize(watchdog, source, config_file)
-                        subprocess.run(["node", str(watchdog.with_name("sync-awac-context.mjs")),
+                        subprocess.run(["node", str(watchdog.with_name("SyncAWACContext.mjs")),
                                         str(source), str(config_file), "--resident-only"],
                                        check=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
                         if config_file.read_bytes() != original:
                             raise RuntimeError("An unverified runner unexpectedly rewrote the profile.")
                         damaged = root / "damaged-profile.json"
                         damaged.write_text(original.decode("utf-8-sig"), encoding="utf-8-sig")
-                        subprocess.run(["node", str(watchdog.with_name("sync-awac-context.mjs")),
+                        subprocess.run(["node", str(watchdog.with_name("SyncAWACContext.mjs")),
                                         str(source), str(damaged)], check=True, timeout=10,
                                        creationflags=subprocess.CREATE_NO_WINDOW)
                         last_profile = json.loads(damaged.read_text(encoding="utf-8-sig"))
@@ -150,7 +150,7 @@ def verify(executable, profile, workspace, watchdog):
                         synchronize(watchdog, source, damaged)
                         if damaged.read_text(encoding="utf-8") != "{broken":
                             raise RuntimeError("The watchdog replaced a damaged profile without a verified runner.")
-                        subprocess.run(["node", str(watchdog.with_name("sync-awac-context.mjs")),
+                        subprocess.run(["node", str(watchdog.with_name("SyncAWACContext.mjs")),
                                         str(source), str(damaged)], check=True, timeout=10,
                                        creationflags=subprocess.CREATE_NO_WINDOW)
                         fallback = json.loads(damaged.read_text(encoding="utf-8"))

@@ -41,7 +41,7 @@ fc /b "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul 2
 if errorlevel 1 copy /y "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul || exit /b 1
 fc /b "%~dp0DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul || exit /b 1
-node "%~dp0sync-awac-context.mjs" "%~dp0opencode.json" "%OPENCODE_PROFILE%\opencode.json" || exit /b 1
+node "%~dp0SyncAWACContext.mjs" "%~dp0opencode.json" "%OPENCODE_PROFILE%\opencode.json" || exit /b 1
 fc /b "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul || exit /b 1
 if not exist "%OPENCODE_PROFILE%\skills\" mklink /J "%OPENCODE_PROFILE%\skills" "%~dp0.opencode\skills" >nul || exit /b 1

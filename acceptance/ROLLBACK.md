@@ -78,7 +78,7 @@ Pass `--renewal-diagnostics --preview-rollback` to the same launcher to verify t
 
 Revert the read-only heuristic change and run `OpenCode.cmd --version` to copy the prior policy back into the profile. New OpenCode processes load that copy. The isolated ACP trace `shell-policy-heuristic-20261209-161438` records one whitelist approval, two heuristic approvals, one user permission request, and one hard denial.
 
-Revert the shell policy commit and remove its installed `shell-policy.js` from `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
+Revert the shell policy commit and remove its installed `shell-policy.js` from `D:\AI\OpenCode\Runtime\config\opencode\plugins`. Run `OpenCode.cmd reload` after reverting the launcher copy step. OpenCode's existing shell whitelist, default approval prompt and Guardian preflight remain the baseline policy. The isolated ACP test `shell-policy-20261209-151830` verified two silent approvals, one permission request and one policy denial before the plugin was copied into the production profile.
 
 ### Working-directory validation for shell inspections
 
@@ -92,7 +92,7 @@ The shared service now uses the plugin's verified session location when a shell 
 
 ## OpenCode desktop denial guard
 
-To revert the guard, remove its copy step from `OpenCode.cmd`, then remove only `%LOCALAPPDATA%\OpenCode-Local27B\config\opencode\plugins\desktop-denial-policy.js` and run `OpenCode.cmd reload`. Confirm that Windows-MCP reconnects and its named approval rule is still present. The installed guard before rollback has SHA-256 `CC34BE7378837F803F4F58951633E51139B0BB09CB26684E858E01EBD3D2E737`.
+To revert the guard, remove its copy step from `OpenCode.cmd`, then remove only `D:\AI\OpenCode\Runtime\config\opencode\plugins\desktop-denial-policy.js` and run `OpenCode.cmd reload`. Confirm that Windows-MCP reconnects and its named approval rule is still present. The installed guard before rollback has SHA-256 `CC34BE7378837F803F4F58951633E51139B0BB09CB26684E858E01EBD3D2E737`.
 
 ## AWAC Docker inventory retry
 
@@ -134,11 +134,11 @@ Run the deployment helper with `--unapplied-acquisition --preview-rollback` to v
 
 ## Automatic OpenCode profile synchronization
 
-Revert the watchdog synchronization commit and restart the existing `OpenCode Watchdog (Boot)` task to restore launcher-only context synchronization. The OpenCode service can stay running. Check AWAC, Ollama and OpenCode context agreement after restarting the watchdog.
+Revert the watchdog synchronization commit and restart the existing `\HomeLab\AI\OpenCode\MonitorBoot` task to restore launcher-only context synchronization. The OpenCode service can stay running. Check AWAC, Ollama and OpenCode context agreement after restarting the watchdog.
 
 ## Deferred automatic titles
 
-To restore native title ordering, revert the deferred-title change and regenerate the active profile with the existing sync-awac-context.mjs helper in resident-only mode. The profile reloads on the existing OpenCode listener. Verify the plugin catalog no longer lists local-deferred-title and that both context limits still match the AWAC 27B.
+To restore native title ordering, revert the deferred-title change and regenerate the active profile with the existing SyncAWACContext.mjs helper in resident-only mode. The profile reloads on the existing OpenCode listener. Verify the plugin catalog no longer lists local-deferred-title and that both context limits still match the AWAC 27B.
 
 ## AWAC gateway challenge retry
 
