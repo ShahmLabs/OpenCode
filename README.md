@@ -18,7 +18,7 @@ The autoclassifier sends the active Ollama model a separate request containing o
 
 Guardian 0.19.0 reports categories. Destructive findings in critical mode block execution. Commit wording and truncation warnings go to the agent. Other findings and classifier requests use native approval. A failed classification or a timeout after 12 seconds requires native review.
 
-RTK 1.3.0, Fallow, OSV Scanner, OCR, Snyk Agent Scan 0.7.2, and the ECC CLI are available on the Windows user PATH. The official RTK plugin is installed in the shared OpenCode profile and rewrites supported tool commands when their permission decision is preserved. Use the Open Code Review delegate skill to keep review reasoning on the host model. Pass an explicit configuration path to Agent Scan's inspection command. Snyk verification requires Snyk credentials and sends scan metadata to Snyk.
+RTK 1.3.0, Fallow, OSV Scanner, OCR, Snyk Agent Scan 0.7.2, and the ECC CLI are available on the Windows user PATH. After reinstalling the official RTK plugin, run `node install-rtk-policy.mjs` to restore the Windows executable check. The hook skips grep and unresolved executables and retains RTK’s permission checks. Use the Open Code Review delegate skill to keep review reasoning on the host model. Pass an explicit configuration path to Agent Scan's inspection command. Snyk verification requires Snyk credentials and sends scan metadata to Snyk.
 
 Crapper, Dryer, and Mutator use a private virtual environment and are available on the Windows user PATH. UML Viewer uses the preinstalled Clojure runtime and existing Java 21. Run `uml-viewer` with an absolute path to the diagram EDN file. Find the installed Matt Pocock workflows under `@matt-pocock` in OpenCode.
 

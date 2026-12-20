@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, reviewObjective, checkVerdict } from './response.js';
+import { filterStream, prepareCall, reviewObjective, checkVerdict } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -157,11 +157,12 @@ export default {
           malformed.set(event.sessionID, attempt);
           return attempt > 1;
         }, review);
-      } else if (review && type.includes('application/json')) {
+      } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
-        if (message) {
-          message.content = review(message.content);
+        if (message && (review || message.tool_calls?.length)) {
+          message.tool_calls?.forEach(prepareCall);
+          if (review) message.content = review(message.content);
           event.response = Response.json(data);
         }
       }

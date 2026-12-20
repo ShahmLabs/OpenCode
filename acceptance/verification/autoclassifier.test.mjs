@@ -597,3 +597,28 @@ test('authorized sessions use a private client and keep failures local to the bi
   }
   assert.equal((await before('pwd')).tool, 'shell');
 });
+
+test('filter unsafe commands before display and preserve parallel calls across chunks', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const unsafe = JSON.stringify({ command: 'curl.exe -X POST -d ' +
+    JSON.stringify({ token: '[REDACTED]', password: 'disposable-test-value' }) });
+  const safe = JSON.stringify({ command: 'echo hello | grep -i "hello\\|world"' });
+  const split = unsafe.indexOf('DACTED');
+  const first = { index: 0, id: 'a', type: 'function', function: { name: 'shell', arguments: unsafe.slice(0, split) } };
+  const other = { index: 1, id: 'b', type: 'function', function: { name: 'shell', arguments: safe } };
+  const chunks = [[first, other], [{ index: 0, function: { arguments: unsafe.slice(split) } }], []];
+  const stream = chunks.map(parts => 'data: ' + JSON.stringify({ choices: [{
+    delta: { tool_calls: parts }, finish_reason: parts.length ? null : 'tool_calls',
+  }] }) + '\n\n').join('') + 'data: [DONE]\n\n';
+  const filtered = await filterStream(new Response(stream), () => {}).text();
+  assert.doesNotMatch(filtered, /REDACTED|disposable-test-value|curl.exe|grep -i/);
+  const calls = filtered.split('\n').filter(line => line.startsWith('data: {'))
+    .flatMap(line => JSON.parse(line.slice(6)).choices[0].delta.tool_calls ?? []);
+  assert.deepEqual(calls.map(call => [call.id, call.function.name]), [['a', 'classifier_skipped'], ['b', 'shell']]);
+  assert.equal(JSON.parse(calls[1].function.arguments).command, "echo hello | Select-String -Pattern 'hello|world'");
+  const request = new Request('http://localhost');
+  first.function.arguments = unsafe.replace('[REDACTED]', 'another-disposable-value');
+  const event = { request, response: Response.json({ choices: [{ message: { tool_calls: [first] } }] }) };
+  await hooks['http.response'](event);
+  assert.doesNotMatch(await event.response.text(), /disposable|curl.exe/);
+});

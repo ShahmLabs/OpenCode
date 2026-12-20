@@ -1,3 +1,29 @@
+import { placeholder, masked } from './session-auth.js';
+
+// The UI records model calls before execute.before. Validate complete arguments
+// here, including values split across multiple streaming chunks.
+export function prepareCall(call) {
+  const fn = call.function;
+  if (!fn?.arguments) return;
+  let input;
+  try { input = JSON.parse(fn.arguments); } catch {
+    if (!masked.test(fn.arguments)) return;
+  }
+  const cmd = fn.name === 'shell' && input?.command;
+  const inlineSecret = typeof cmd === 'string' && /\bcurl(?:\.exe)?\b/i.test(cmd) &&
+    /(?:["'](?:password|token|secret|api[_-]?key)["']\s*:\s*["'][^"']+|\bAuthorization:\s*(?:Bearer|Basic)\s+\S+)/i.test(cmd.replaceAll('\\"', '"'));
+  if (!input || inlineSecret || placeholder(fn.name, input)) {
+    call.function = { name: 'classifier_skipped', arguments: JSON.stringify({
+      id: 'Skipped unsafe input. Use the authorized client or signed-in browser directly. Keep credentials inside the provider.',
+    }) };
+  } else if (typeof cmd === 'string') {
+    // Translate only a terminal, simple, case-insensitive grep pipeline.
+    const native = cmd.replace(/\|\s*grep\s+-i\s+(['"])([\w .-]+(?:\\\|[\w .-]+)*)\1\s*$/i,
+      (_, quote, pattern) => "| Select-String -Pattern '" + pattern.replaceAll('\\|', '|') + "'");
+    if (native !== cmd) fn.arguments = JSON.stringify({ ...input, command: native });
+  }
+}
+
 const failedRepair = 'The retry also failed. No command was executed from this text.';
 
 // The native reviewer sends the original objective in its own request.
@@ -43,13 +69,37 @@ export function checkVerdict(text, objective, messages) {
 export function filterStream(response, onMalformed, review) {
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
+  const tools = new Map();
+  let frame;
+  function flushTools(controller) {
+    if (!tools.size) return;
+    const tool_calls = [...tools.values()];
+    tool_calls.forEach(prepareCall);
+    controller.enqueue('data: ' + JSON.stringify({ ...frame, choices: [
+      { index: 0, delta: { tool_calls }, finish_reason: null },
+    ] }) + '\n\n');
+    tools.clear();
+  }
   const line = (raw, controller) => {
+    if (raw.startsWith('data:') && raw.slice(5).trim() === '[DONE]') flushTools(controller);
     if (!raw.startsWith('data:') || raw.slice(5).trim() === '[DONE]') return controller.enqueue(raw);
     let data;
     try { data = JSON.parse(raw.slice(5)); } catch { return controller.enqueue(raw); }
     const choice = data.choices?.[0], delta = choice?.delta;
     if (!delta) return controller.enqueue(raw);
-    if (delta.tool_calls?.length) calls = true;
+    if (delta.tool_calls?.length) {
+      calls = true;
+      frame = data;
+      for (const part of delta.tool_calls) {
+        const index = part.index ?? 0;
+        const prior = tools.get(index);
+        const fn = { ...prior?.function, ...part.function };
+        fn.arguments = (prior?.function?.arguments ?? '') + (part.function?.arguments ?? '');
+        tools.set(index, { ...prior, ...part, function: fn });
+      }
+      delete delta.tool_calls;
+    }
+    if (choice.finish_reason) flushTools(controller);
     if (typeof delta.content === 'string' || choice.finish_reason) {
       pending += delta.content ?? '';
       let output = '';
