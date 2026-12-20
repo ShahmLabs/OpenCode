@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
+import { filterStream, retryStructured, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -169,11 +169,19 @@ export default {
         return recoverAuth(turn, body.tools, alone);
       };
       if (type.includes('text/event-stream')) {
-        event.response = filterStream(event.response, calls => {
+        event.response = filterStream(event.response, async calls => {
           if (calls || malformed.get(event.sessionID) === 'auth') return false;
           const attempt = (malformed.get(event.sessionID) ?? 0) + 1;
           malformed.set(event.sessionID, attempt);
-          return attempt > 1;
+          if (attempt > 1) return true;
+          if (!turn?.model || turn.state.controlStopped || turn.state.restricted || turn.review ||
+              event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
+              !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return false;
+          malformed.set(event.sessionID, 2);
+          const result = await retryStructured(event.request, body).catch(() => undefined);
+          event.request.signal.throwIfAborted();
+          if (turns.get(event.sessionID) !== turn) return true;
+          return result ?? true;
         }, review, recover);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();

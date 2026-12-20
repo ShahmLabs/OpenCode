@@ -82,6 +82,36 @@ export function checkVerdict(text, objective, messages) {
     next_step: 'Resume the active objective. Check existing work and verify each remaining requirement.' });
 }
 
+// Regenerate from the original request. Never parse assistant prose into commands.
+export async function retryStructured(request, body) {
+  const finish = 'respond_without_action';
+  const tools = [...body.tools, { type: 'function', function: {
+    name: finish, description: 'Reply without acting if no tool is needed, an action is uncertain or already ran, or more information is needed.',
+    parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+  } }];
+  const reply = await fetch(request.url, {
+    method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
+    body: JSON.stringify({ ...body, stream: false, stream_options: undefined, tools,
+      tool_choice: 'required', parallel_tool_calls: false }),
+  });
+  if (!reply.ok) return;
+  const choice = (await reply.json()).choices?.[0];
+  const calls = choice?.message?.tool_calls;
+  if (choice?.finish_reason !== 'tool_calls' || calls?.length !== 1) return;
+  const [call] = calls;
+  const fn = call.function;
+  if (!fn?.name || call.type !== 'function' || typeof fn.arguments !== 'string') return;
+  const args = JSON.parse(fn.arguments);
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return;
+  if (fn.name === finish) {
+    if (typeof args.text === 'string' && args.text.trim() && !args.text.includes('<tool_call>')) return { content: args.text };
+    return;
+  }
+  if (!call.id || !body.tools.some(t => t.function?.name === fn.name)) return;
+  return { call: { ...call, index: 0 } };
+}
+
 // Stream text while assembling complete arguments before any tool reaches the UI.
 export function filterStream(response, onMalformed, review, recover) {
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
@@ -98,7 +128,7 @@ export function filterStream(response, onMalformed, review, recover) {
     ] }) + '\n\n');
     return true;
   }
-  const line = (raw, controller) => {
+  const line = async (raw, controller) => {
     if (raw.startsWith('data:') && raw.slice(5).trim() === '[DONE]') flushTools(controller);
     if (!raw.startsWith('data:') || raw.slice(5).trim() === '[DONE]') return controller.enqueue(raw);
     let data;
@@ -138,7 +168,6 @@ export function filterStream(response, onMalformed, review, recover) {
           } else if (!fenced && pending.startsWith(marker) && !tail.trim()) {
             hidden = true;
             pending = '';
-            output += 'Unexecuted tool call. The model returned text instead of a structured action.';
             break;
           } else {
             const ch = pending[0];
@@ -148,23 +177,37 @@ export function filterStream(response, onMalformed, review, recover) {
           }
         }
       } else pending = '';
-      if (hidden && choice.finish_reason && onMalformed(calls))
-        output += ' ' + failedRepair;
+      if (hidden && choice.finish_reason) {
+        const repair = await onMalformed(calls);
+        if (repair?.call) {
+          frame = data;
+          tools.set(0, repair.call);
+          if (flushTools(controller)) choice.finish_reason = 'tool_calls';
+          else {
+            choice.finish_reason = 'stop';
+            output += unexecutedAuth;
+          }
+        } else if (repair?.content) output += repair.content;
+        else if (!calls) {
+          output += 'Unexecuted tool call. The model returned text instead of a structured action.';
+          if (repair) output += ' ' + failedRepair;
+        }
+      }
       delta.content = output;
     }
     controller.enqueue('data: ' + JSON.stringify(data) + '\n');
   };
   let buffer = '';
   const body = response.body.pipeThrough(new TextDecoderStream()).pipeThrough(new TransformStream({
-    transform(chunk, controller) {
+    async transform(chunk, controller) {
       buffer += chunk;
       let end;
       while ((end = buffer.indexOf('\n')) !== -1) {
-        line(buffer.slice(0, end + 1), controller);
+        await line(buffer.slice(0, end + 1), controller);
         buffer = buffer.slice(end + 1);
       }
     },
-    flush(controller) { if (buffer) line(buffer, controller); },
+    flush(controller) { if (buffer) return line(buffer, controller); },
   })).pipeThrough(new TextEncoderStream());
   const headers = new Headers(response.headers);
   headers.delete('content-length');

@@ -709,3 +709,49 @@ test('without a browser tool recovery resumes only once and preserves the object
   assert.equal(calls.length, 1);
   assert.match(calls[0], /same objective/);
 });
+
+test('malformed output gets one constrained regeneration before the idle hook', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const url = 'http://127.0.0.1:11434/v1/chat/completions';
+  const tool = { type: 'function', function: { name: 'shell', parameters: { type: 'object' } } };
+  let response;
+  const retries = [];
+  fetch.mock.mockImplementation(async (target, options) => {
+    retries.push([target, JSON.parse(options.body)]);
+    return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [response] } }] });
+  });
+  const send = async (name, input) => {
+    response = { type: 'function', id: 'retry', function: { name, arguments: JSON.stringify(input) } };
+    const request = new Request(url, { method: 'POST', body: JSON.stringify({
+      model: 'active-model', messages: [{ role: 'user', content: 'Check directory' }], tools: [tool], stream: true,
+    }) });
+    const raw = ['<tool_', 'call>do not replay</tool_call>', ''].map(content => 'data: ' +
+      JSON.stringify({ choices: [{ delta: { content }, finish_reason: content ? null : 'stop' }] }) + '\n\n').join('');
+    const event = { request, sessionID: 'session', response: new Response(raw, { headers: { 'content-type': 'text/event-stream' } }) };
+    await hooks['http.response'](event);
+    const text = await event.response.text();
+    assert.doesNotMatch(text, /do not replay|MASKED/);
+    await hooks['experimental.idle']({ sessionID: 'session', background: [] });
+    return text.split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)).choices[0]);
+  };
+  const result = await send('shell', { command: 'pwd' });
+  assert.equal(retries[0][0], url);
+  assert.equal(retries[0][1].tool_choice, 'required');
+  assert.equal(retries[0][1].parallel_tool_calls, false);
+  assert.deepEqual(retries[0][1].tools[0], tool);
+  assert.doesNotMatch(JSON.stringify(retries), /do not replay/);
+  assert.deepEqual(result.flatMap(c => c.delta.tool_calls ?? []), [{ ...response, index: 0 }]);
+  assert.equal(result.at(-1).finish_reason, 'tool_calls');
+  await send('shell', { command: 'pwd' });
+  assert.equal(retries.length, 1);
+  assert.deepEqual(calls, []);
+  for (const [name, args] of [['respond_without_action', { text: 'Already checked.' }],
+    ['not_offered', {}], ['shell', { command: 'app login [MASKED]' }]]) {
+    hooks.prompt({ sessionID: 'session', prompt: { text: 'Check directory' } });
+    await hooks.context({ sessionID: 'session', model: { id: 'active-model' }, messages: [], system: [] });
+    const answer = await send(name, args);
+    assert.equal(answer.at(-1).finish_reason, 'stop');
+    assert.ok(answer.every(c => !c.delta.tool_calls));
+    if (name === 'respond_without_action') assert.equal(answer.at(-1).delta.content, args.text);
+  }
+});
