@@ -27,6 +27,7 @@ test('select the requested browser context and preserve personal sessions', () =
   assert.equal(integration({ tool: 'browse_tabs' }), 'opera');
   assert.deepEqual(route('Read https://example.org in my browser').order, ['opera', 'builtin', 'desktop']);
   assert.deepEqual(route('Read https://example.org in my logged-in account').order, ['opera']);
+  assert.equal(integration({ tool: 'execute', input: { code: 'return tools["browse"].tabs({})' } }), 'opera');
   const standalone = route('test the website');
   failure(standalone, 'builtin', "Unknown tool 'browser.tabs.read'. Did you mean tools.browser.cpu.analyze?");
   assert.equal(standalone.order[0], 'builtin');

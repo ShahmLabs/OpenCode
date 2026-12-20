@@ -29,7 +29,7 @@ export function integration({ tool, input }) {
   const code = tool === 'execute' ? input?.code ?? '' : '';
   if (/^browser[_.]/.test(tool)) return 'builtin';
   if (/\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])/.test(code)) return 'builtin';
-  if (/^browse[_-]/.test(tool) || /\btools\.browse\b/.test(code)) return 'opera';
+  if (/^browse[_-]/.test(tool) || /\btools\s*(?:\??\.\s*browse\b|\[\s*['"]browse['"]\s*\])/.test(code)) return 'opera';
   if (/^windows-mcp_/.test(tool) || /tools(?:\.windows_mcp|\[['"]windows-mcp['"]\])/.test(code)) return 'desktop';
 }
 
@@ -69,6 +69,16 @@ export function inventoryConnection(event) {
   if (Array.isArray(value?.tabs) || Array.isArray(value)) return true;
 }
 
+export function controlError({ error, result, status }) {
+  const failed = status === 'error' || status === 'failed' || result?.metadata?.error ||
+    result?.isError || result?.is_error;
+  const reason = result?.structuredContent?.reason;
+  const nested = result?.metadata?.toolCalls ?? [];
+  return [error?.message ?? error, failed || reason === 'user_stopped_control' ? reason : undefined,
+    ...nested.map(call => call.error?.message ?? call.error),
+    failed ? result?.content?.[0]?.text?.split('\n')[0] : undefined].filter(Boolean).join('\n');
+}
+
 export function failure(route, mode, message) {
   if (!mode || mode !== route?.order[0]) return;
   if (/denied|cancelled|user_stopped_control|permission required/i.test(message)) {
@@ -79,7 +89,8 @@ export function failure(route, mode, message) {
   } else if (/built-in browser unavailable|unknown tool namespace ['"]browser['"]|unknown tool ['"]browser\.tabs\.list['"]|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
     route.failures = (route.failures ?? 0) + 1;
     if (route.failures >= 2 || /unknown tool|unavailable|unsupported|prototype/i.test(message)) {
-      route.order.shift();
+      if (mode === 'builtin' && route.order.length === 1) route.detached = true;
+      else route.order.shift();
       route.failures = 0;
     }
   }

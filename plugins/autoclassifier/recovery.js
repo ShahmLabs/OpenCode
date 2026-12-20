@@ -1,4 +1,4 @@
-import { inventoryConnection, inventoryProbe } from './browser.js';
+import { controlError, inventoryConnection, inventoryProbe } from './browser.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
@@ -70,10 +70,10 @@ export function outcome(event) {
     result?.structuredContent?.reason].filter(Boolean).join('\n').trim().slice(0, 8192);
   if (event.tool === 'classifier_skipped' || event.status === 'skipped') return 'skipped';
   if (event.tool === 'shell' && checks.test(event.input?.command) && emptySuite.test(text)) return 'failed';
-  if (/user_stopped_control|user stopped windows mcp computer control/i.test(text)) return 'cancelled';
+  if (/user_stopped_control|user stopped windows mcp computer control/i.test(controlError(event))) return 'cancelled';
   if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
-    if (inventoryProbe(event.tool, event.input) && /\[browser\.(?:not_attached|disconnected)\]/i.test(text)) return 'disconnected';
+    if (inventoryProbe(event.tool, event.input) && /\[browser\.(?:not_attached|disconnected)\]|unknown tool ['"]browser\.tabs\.list['"]|built-in browser unavailable/i.test(text)) return 'disconnected';
     if (/^\s*(?:Reference|Syntax|Type)Error:/im.test(text)) return 'failed';
     if (/\b(?:timed? ?out|timeout(?:error)?|etimedout)\b/i.test(text)) return 'timed out';
     if (/interrupt|aborted|cancelled/i.test(text)) return 'interrupted';

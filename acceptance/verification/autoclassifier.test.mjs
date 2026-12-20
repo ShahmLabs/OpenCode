@@ -910,3 +910,28 @@ test('reject selector-based actions before navigation, preserving waits and lite
     assert.equal(reason, 'browser-ref');
   }
 });
+
+test('a missing built-in inventory recovers in the same chat without changing profiles', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  const sessionID = context.sessionID;
+  hooks.prompt({ sessionID, prompt: { text: 'Use the built-in browser' } });
+  await hooks.context(context);
+  const probe = id => ({ sessionID, id, tool: 'execute', input: { code: 'return await tools.browser.tabs.list({});' } });
+  const first = probe('first');
+  await hooks['execute.before'](first);
+  await hooks['execute.after']({ ...first, status: 'completed', result: { metadata: { error: true, toolCalls: [] },
+    content: [{ type: 'text', text: "Error: Unknown tool 'browser.tabs.list'." }] } });
+  await hooks.context(context);
+  const again = probe('again');
+  await hooks['execute.before'](again);
+  assert.equal(again.tool, 'execute');
+  await hooks['execute.after']({ ...again, status: 'completed', result: { content: [{ type: 'text', text: '{"tabs":[]}' }] } });
+  const read = { sessionID, id: 'read', tool: 'browser_snapshot', input: { tabID: 'tab1' } };
+  await hooks['execute.before'](read);
+  await hooks['execute.after']({ ...read, status: 'completed', result: {
+    content: [{ type: 'text', text: 'cancelled?: boolean, permission denied, user_stopped_control' }] } });
+  await hooks.context(context);
+  const next = probe('next');
+  await hooks['execute.before'](next);
+  assert.equal(next.tool, 'execute');
+});

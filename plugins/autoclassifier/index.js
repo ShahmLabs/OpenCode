@@ -4,7 +4,7 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
-import { route, integration, failure, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
+import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
@@ -309,7 +309,7 @@ export default {
             ? 'Desktop is still disconnected. Continue independent work. Check tabs again only after reconnection.' +
               (localTest ? ' Use local_browser for isolated project checks.' : '')
             : 'Desktop disconnected. Check once with return await tools.browser.tabs.list({}); connected:false means disconnected, even with zero tabs. If connected, reuse current IDs and inspect the page before continuing. Never replay unverified actions. Otherwise continue independent work while the session reconnects.' });
-        } else event.system.push({ type: 'text', text: instruction ?? 'Browser control stopped. Explain the blocker without retrying.' });
+        } else event.system.push({ type: 'text', text: instruction ?? 'No browser route is available. Continue independent work and respect permission decisions.' });
       }
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
@@ -385,7 +385,7 @@ export default {
         throw new Error('Desktop tabs are unavailable in this CLI project. Use local_browser with the running project URL and typed steps. Keep personal windows untouched.');
       if (mode && browser && mode !== browser.order[0]) {
         const next = browser.order[0];
-        if (!next) return stopCall('Browser control stopped. Report the blocker without retrying.');
+        if (!next) return stopCall('No browser route is available. Continue independent work and respect permission decisions.');
         if (next === 'builtin') return stopCall('The task uses the built-in browser first to avoid touching personal tabs. Probe it with return await tools.browser.tabs.list({}); before using the extension. A missing skill alone does not establish tool availability.');
         if (next === 'opera') return stopCall('The selected browser is Opera GX. Check Browse status and use its connected tab. Do not switch profiles or use desktop input.');
         return stopCall('This task requires desktop control. Confirm the target window before acting.');
@@ -512,13 +512,12 @@ export default {
       turn.inspections?.delete(event.id);
       const mode = integration(event);
       if (mode) {
-        const message = [event.error?.message, event.result?.structuredContent?.reason,
-          event.result?.metadata?.toolCalls?.map(call => call.error?.message ?? call.error).join(' '),
-          event.result?.content?.map(part => part.text).join('\n')].join('\n');
-        if (mode === 'builtin' && /unknown tool ['"]browser\./i.test(message)) {
+        const message = controlError(event);
+        const output = event.result?.content?.map(part => part.text).join('\n') ?? '';
+        if (mode === 'builtin' && !inventoryProbe(event.tool, event.input) && /unknown tool ['"]browser\./i.test(message)) {
           turn.warning = 'Check search({namespace:"browser"}) for valid tools. To read an existing tab use return (await tools.browser.snapshot({tabID: tab.id})).content; use its actual ID. Do not replay previous actions.';
         }
-        if (mode === 'builtin' && message.trim() === 'null' &&
+        if (mode === 'builtin' && output.trim() === 'null' &&
             event.result?.metadata?.toolCalls?.every(call => call.tool === 'browser.tabs.list')) {
           turn.warning = 'No count returned. Use (await tools.browser.tabs.list({})).tabs.length. Do not repeat the same script.';
           failure(turn.state.browser, mode, 'unknown tab inventory');
@@ -541,7 +540,7 @@ export default {
         } else if (connected === undefined) {
           failure(browser, mode, message);
         }
-        if (event.tool === 'local_browser' && /"controls":.*\["BUTTON","(?:sign in|log in|login)"\]/i.test(message) &&
+        if (event.tool === 'local_browser' && /"controls":.*\["BUTTON","(?:sign in|log in|login)"\]/i.test(output) &&
             turn.state.browser?.order.includes('opera')) {
           turn.state.browser.order = ['opera'];
           turn.warning = 'The isolated browser reached sign-in. Use Browse on the same authorized origin for authenticated work. Check the intended account before acting.';
