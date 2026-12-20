@@ -34,7 +34,23 @@ export function prepareCalls(calls, recover) {
 }
 
 export const unexecutedAuth = 'The proposed credential request did not run.';
-const failedRepair = 'The retry also failed. No command was executed from this text.';
+const noAction = 'No action ran. The model did not return a valid tool call.';
+const oldError = 'Unexecuted tool call. The model returned text instead of a structured action.';
+const oldRetry = 'The retry also failed. No command was executed from this text.';
+const oldSteer = 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.';
+
+function formatNotice(text) {
+  return text === noAction || text === oldError || text === oldError + ' ' + oldRetry;
+}
+
+// Leave stored history, real tool results and mixed messages intact.
+export function keepContextMessage(message) {
+  const parts = message.content;
+  if (!Array.isArray(parts) || !parts.length || parts.some(p => p.type !== 'text' && p.type !== 'reasoning')) return true;
+  const text = parts.filter(p => p.type === 'text').map(p => p.text).join('').trim();
+  if (message.role === 'assistant') return !formatNotice(text);
+  return message.role !== 'user' || text !== oldSteer;
+}
 
 // The native reviewer sends the original objective in its own request.
 export function reviewObjective(messages) {
@@ -46,11 +62,11 @@ export function reviewObjective(messages) {
 
 export function checkVerdict(text, objective, messages) {
   const last = messages.findLast(m => m.role === 'assistant');
-  if (typeof last?.content === 'string' && last.content.endsWith(failedRepair) && !last.tool_calls?.length)
-    return JSON.stringify({ verdict: 'blocked', reason: failedRepair });
   let result;
   try { result = JSON.parse(text); } catch { return text; }
   if (result?.verdict !== 'done') return text;
+  if (formatNotice(last?.content) && !last.tool_calls?.length)
+    return JSON.stringify({ verdict: 'continue', reason: 'The last action is unverified. Check prior results before proceeding.' });
   if (typeof last?.content === 'string' && last.content.endsWith(unexecutedAuth))
     return JSON.stringify({ verdict: 'blocked', reason: unexecutedAuth });
   const reason = String(result.reason ?? '');
@@ -188,10 +204,7 @@ export function filterStream(response, onMalformed, review, recover) {
             output += unexecutedAuth;
           }
         } else if (repair?.content) output += repair.content;
-        else if (!calls) {
-          output += 'Unexecuted tool call. The model returned text instead of a structured action.';
-          if (repair) output += ' ' + failedRepair;
-        }
+        else if (!calls) output += noAction;
       }
       delta.content = output;
     }

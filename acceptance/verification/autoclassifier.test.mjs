@@ -166,7 +166,7 @@ test('a side task cannot finish an active development objective', () => {
   assert.equal(checkVerdict(verified, goal, messages), verified);
 });
 
-test('split tool markup gets one repair, fenced examples and real calls do not trigger replays', async t => {
+test('unsupported tool markup does not start an idle repair or override goal review', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const stream = chunks => new Response(chunks.map(delta => 'data: ' + JSON.stringify({
     choices: [{ delta, finish_reason: delta.content === '' ? 'stop' : null }],
@@ -178,14 +178,18 @@ test('split tool markup gets one repair, fenced examples and real calls do not t
     const text = await event.response.text();
     assert.doesNotMatch(text, /oops|function=shell/);
     if (i) {
-      assert.match(text, /retry also failed/);
+      assert.doesNotMatch(text, /retry also failed|Unexecuted tool call/);
       const content = text.split('\n').filter(line => line.startsWith('data: {'))
         .map(line => JSON.parse(line.slice(6)).choices[0].delta.content).join('');
-      assert.equal(JSON.parse(checkVerdict('{"verdict":"continue"}', 'Check app', [{ role: 'assistant', content }])).verdict, 'blocked');
+      const history = [{ role: 'assistant', content }];
+      for (const verdict of ['continue', 'done', 'blocked']) {
+        const answer = checkVerdict(JSON.stringify({ verdict }), 'Check app', history);
+        assert.equal(JSON.parse(answer).verdict, verdict === 'done' ? 'continue' : verdict);
+      }
     }
     await hooks['experimental.idle']({ sessionID: 'session', background: [] });
   }
-  assert.equal(calls.filter(s => s.includes('Tool syntax')).length, 1);
+  assert.deepEqual(calls, []);
   let retry = false;
   const mixed = stream([{ tool_calls: [{ index: 0 }] }, ...broken]);
   assert.match(await filterStream(mixed, value => { retry = !value; }).text(), /tool_calls/);
@@ -684,9 +688,9 @@ test('isolated sign-in hands off once to the advertised profile without replayin
     JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] }) + '\n\n',
     { headers: { 'content-type': 'text/event-stream' } });
   await hooks['http.response'](event);
-  assert.match(await event.response.text(), /Unexecuted tool call/);
+  assert.doesNotMatch(await event.response.text(), /Unexecuted tool call|retry also failed/);
   await hooks['experimental.idle']({ sessionID, background: [] });
-  assert.equal(calls.filter(text => text.startsWith('Tool syntax')).length, 1);
+  assert.deepEqual(calls, []);
   assert.equal((await reject()).finish_reason, 'stop');
 });
 
@@ -708,6 +712,25 @@ test('without a browser tool recovery resumes only once and preserves the object
   }
   assert.equal(calls.length, 1);
   assert.match(calls[0], /same objective/);
+});
+
+test('remove only standalone repair noise from model context, preserving original history', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  const error = 'Unexecuted tool call. The model returned text instead of a structured action.';
+  const failed = error + ' The retry also failed. No command was executed from this text.';
+  const steer = 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.';
+  const message = (role, text) => ({ role, content: [{ type: 'text', text }] });
+  const original = [message('user', 'Check the app'), message('assistant', error), message('user', steer),
+    message('assistant', failed), message('assistant', 'I inspected the logs. ' + error), message('user', error),
+    { role: 'assistant', content: [{ type: 'tool-call', id: 'real' }] }, message('tool', error)];
+  original[3].content.unshift({ type: 'reasoning', text: 'intermediate reasoning' });
+  context.messages = original;
+  await hooks.context(context);
+  assert.deepEqual(context.messages, [original[0], ...original.slice(4)]);
+  assert.equal(original.length, 8);
+  const messages = [{ role: 'assistant', content: failed }];
+  assert.equal(checkVerdict('{"verdict":"continue"}', 'Check the app', messages), '{"verdict":"continue"}');
+  assert.equal(JSON.parse(checkVerdict('{"verdict":"done","reason":"all done"}', 'Check the app', messages)).verdict, 'continue');
 });
 
 test('malformed output gets one constrained regeneration before the idle hook', async t => {

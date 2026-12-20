@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, retryStructured, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
+import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -130,7 +130,7 @@ export default {
     const { evaluatePreflight, GuardianPreflightError } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/preflight.js')).href);
     const turns = new Map();
-    const malformed = new Map();
+    const repairing = new Set();
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
     const local = available(ctx.location?.directory);
@@ -164,24 +164,16 @@ export default {
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
-      const recover = alone => {
-        if (alone) malformed.set(event.sessionID, 'auth');
-        return recoverAuth(turn, body.tools, alone);
-      };
+      const recover = alone => recoverAuth(turn, body.tools, alone);
       if (type.includes('text/event-stream')) {
         event.response = filterStream(event.response, async calls => {
-          if (calls || malformed.get(event.sessionID) === 'auth') return false;
-          const attempt = (malformed.get(event.sessionID) ?? 0) + 1;
-          malformed.set(event.sessionID, attempt);
-          if (attempt > 1) return true;
-          if (!turn?.model || turn.state.controlStopped || turn.state.restricted || turn.review ||
+          if (calls || repairing.has(event.sessionID) || !turn?.model || turn.state.controlStopped || turn.state.restricted || turn.review ||
               event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
               !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return false;
-          malformed.set(event.sessionID, 2);
+          repairing.add(event.sessionID);
           const result = await retryStructured(event.request, body).catch(() => undefined);
           event.request.signal.throwIfAborted();
-          if (turns.get(event.sessionID) !== turn) return true;
-          return result ?? true;
+          if (turns.get(event.sessionID) === turn) return result;
         }, review, recover);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
@@ -203,8 +195,8 @@ export default {
     await ctx.session.hook('prompt', event => {
       const goal = event.prompt.text;
       if (!goal) return;
-      if (goal === continueAuth || goal.startsWith('Tool syntax appeared in ordinary text.')) return;
-      malformed.delete(event.sessionID);
+      if (goal === continueAuth) return;
+      repairing.delete(event.sessionID);
       let previous = turns.get(event.sessionID);
       if (!previous) {
         const saved = restore(null, store(event.sessionID)?.read());
@@ -241,6 +233,7 @@ export default {
         event.options.maxTokens = 1024;
         return;
       }
+      event.messages = event.messages.filter(keepContextMessage);
       const previous = turns.get(event.sessionID);
       const directive = event.messages.flatMap(m => m.role === 'user' ? m.content : [])
         .findLast(p => p.type === 'text' && p.text?.startsWith('A goal is now active for this session.'));
@@ -309,11 +302,6 @@ export default {
         turn.authRecovery = 'resumed';
         return ctx.session.synthetic({ sessionID, description: 'Continue with available access',
           delivery: 'steer', resume: true, text: continueAuth });
-      }
-      if (!background.length && malformed.get(sessionID) === 1) {
-        malformed.set(sessionID, 2);
-        return ctx.session.synthetic({ sessionID, description: 'Repair tool format', delivery: 'steer', resume: true,
-          text: 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.' });
       }
       if (!background.length) await checkHandoff(ctx.session, sessionID, turns.get(sessionID)?.state);
     });
@@ -489,8 +477,8 @@ export default {
       if (turn && event.tool === 'shell' && /Shell paused under critical memory pressure/.test(event.error?.message))
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
-      if (malformed.has(event.sessionID) && event.tool !== 'browse_status' && outcome(event) === 'completed')
-        malformed.delete(event.sessionID);
+      if (repairing.has(event.sessionID) && outcome(event) === 'completed')
+        repairing.delete(event.sessionID);
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
       turn.inspections?.delete(event.id);
