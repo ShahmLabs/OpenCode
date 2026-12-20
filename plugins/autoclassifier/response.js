@@ -1,3 +1,20 @@
+/**
+ * Summary: Check review verdicts and prepare tool calls for the next turn.
+ * Name: response.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: autoclassifier plugin hooks
+ * Parameters: Supplied by the host
+ * Dependencies: OpenCode and the local JavaScript runtime
+ * Permissions: Current user with access to the managed workspace
+ * Inputs: Model response, tool calls and reviewer verdict
+ * Outputs: Filtered response and validated calls
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Transforms the response stream and pending actions.
+ * Recovery: Inspect the last accepted response before resuming.
+ */
 import { delayPrefix } from './recovery.js';
 import { placeholder, masked } from './session-auth.js';
 

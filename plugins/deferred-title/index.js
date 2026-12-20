@@ -1,3 +1,20 @@
+/**
+ * Summary: Defer title generation to the configured local helper model.
+ * Name: index.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: deferred-title plugin hooks
+ * Parameters: Supplied by the host
+ * Dependencies: OpenCode and the local JavaScript runtime
+ * Permissions: Current user with access to the managed workspace
+ * Inputs: Session events and current title
+ * Outputs: Suggested session title
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Can update a session title after the helper responds.
+ * Recovery: Use the session rename command to correct an unwanted title.
+ */
 const model = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs';
 const helper = 'qwen3.5:4b-q4_K_M';
 const secret = /password|passphrase|api[-_ ]?key|secret|bearer|token\s*[:=]|[a-z0-9_-]{32,}/i;

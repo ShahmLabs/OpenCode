@@ -1,3 +1,20 @@
+/**
+ * Summary: Select a browser route and classify integration failures.
+ * Name: browser.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: autoclassifier plugin hooks
+ * Parameters: Supplied by the host
+ * Dependencies: OpenCode and the local JavaScript runtime
+ * Permissions: Current user with access to the managed workspace
+ * Inputs: Browser request and integration status
+ * Outputs: Routing decision or control error
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Can launch a browser integration process.
+ * Recovery: Check the requested route and current browser session before retrying.
+ */
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';

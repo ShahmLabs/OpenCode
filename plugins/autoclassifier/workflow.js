@@ -1,3 +1,20 @@
+/**
+ * Summary: Track tool calls, handoffs and recovery across turns.
+ * Name: workflow.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: autoclassifier plugin hooks
+ * Parameters: Supplied by the host
+ * Dependencies: OpenCode and the local JavaScript runtime
+ * Permissions: Current user with access to the managed workspace
+ * Inputs: Session context, requested calls and results
+ * Outputs: Workflow decisions and recovery notices
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Updates workflow state as calls complete.
+ * Recovery: Check the latest session checkpoint before replaying an operation.
+ */
 import { formatNotice } from './response.js';
 import { operation, guard, observe, recoveryContext } from './recovery.js';
 import { readFileSync, statSync } from 'node:fs';

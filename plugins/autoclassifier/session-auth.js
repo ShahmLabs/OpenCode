@@ -1,3 +1,20 @@
+/**
+ * Summary: Handle authenticated session requests and masked placeholders.
+ * Name: session-auth.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: autoclassifier plugin hooks
+ * Parameters: Supplied by the host
+ * Dependencies: OpenCode and the local JavaScript runtime
+ * Permissions: Current user with access to the managed workspace
+ * Inputs: Session tool request and operation context
+ * Outputs: Session result or a masked placeholder
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: May launch a local provider process.
+ * Recovery: Recheck the provider session without logging credentials.
+ */
 import { spawn } from 'node:child_process';
 import { operation } from './recovery.js';
 import { isAbsolute } from 'node:path';

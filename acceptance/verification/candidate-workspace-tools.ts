@@ -1,3 +1,20 @@
+/**
+ * Summary: Limit workspace tools during the candidate evaluation.
+ * Name: candidate-workspace-tools.ts
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: verification plugin hooks
+ * Parameters: Supplied by the host
+ * Dependencies: OpenCode and the local JavaScript runtime
+ * Permissions: Current user with access to the managed workspace
+ * Inputs: Candidate editor and tool registry
+ * Outputs: Reduced tool set for the fixture
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Removes session and worktree operations from the fixture.
+ * Recovery: Unload the fixture and create a fresh evaluation session.
+ */
 export default {
   id: "acceptance-candidate-workspace-tools",
   async setup(ctx) {
