@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
 import { createServer } from 'node:http';
-import { reviewObjective, checkVerdict, filterStream, prepareCalls } from '../../plugins/autoclassifier/response.js';
+import { reviewObjective, checkVerdict, filterStream, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, state) {
@@ -398,6 +398,25 @@ test('reports check labels, exact observed URLs, inconsistent fields and the han
   const range = report.replace('https://example.org/info', 'policy.js:64-65 (tab limit)');
   assert.deepEqual(reportIssues(range, new Set(['policy.js:64', 'policy.js:65'])), []);
   assert.match(reportIssues(range, new Set(['policy.js:64'])).join(), /path:line/);
+});
+
+test('idle does not steer a failed tool response into a second handoff turn', async () => {
+  const state = workflow('Check the app');
+  state.failures.set('previous', 'execute failed');
+  const replies = [];
+  let text;
+  const session = {
+    context: async () => [{ type: 'assistant', content: [{ type: 'text', text }] }],
+    synthetic: async event => replies.push(event.text),
+  };
+  for (text of [noAction, repairTimeout, repairUnavailable, 'No action ran. The model did not return a valid tool call.']) {
+    await checkHandoff(session, 'session', state);
+    assert.equal(replies.length, 0);
+    assert.equal(JSON.parse(checkVerdict('{"verdict":"done"}', 'Check the app', [{ role: 'assistant', content: text }])).verdict, 'continue');
+  }
+  text = 'Everything is complete.';
+  await checkHandoff(session, 'session', state);
+  assert.equal(replies.length, 1);
 });
 
 test('numeric substring matches prompt one correction and cannot stand in for file citations', async () => {
@@ -836,6 +855,14 @@ test('malformed output gets one constrained regeneration before the idle hook', 
     assert.equal(answer.at(-1).finish_reason, 'stop');
     assert.ok(answer.every(c => !c.delta.tool_calls));
     if (name === 'respond_without_action') assert.equal(answer.at(-1).delta.content, args.text);
+  }
+  for (const [cause, expected] of [['TimeoutError', repairTimeout], ['TypeError', repairUnavailable]]) {
+    hooks.prompt({ sessionID: 'session', prompt: { text: 'Check directory' } });
+    await hooks.context({ sessionID: 'session', model: { id: 'active-model' }, messages: [], system: [] });
+    fetch.mock.mockImplementation(async () => { throw new DOMException('private fixture', cause); });
+    const answer = await send('shell', { command: 'pwd' });
+    assert.equal(answer.at(-1).delta.content, expected);
+    assert.doesNotMatch(JSON.stringify(answer), /private fixture/);
   }
 });
 

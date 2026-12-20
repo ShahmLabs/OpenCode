@@ -50,13 +50,16 @@ export function prepareCalls(calls, recover) {
 }
 
 const unexecutedAuth = 'The proposed credential request did not run.';
-export const noAction = 'No action ran. The model did not return a valid tool call.';
+const oldNoAction = 'No action ran. The model did not return a valid tool call.';
+export const noAction = 'The latest tool call was invalid and did not run.';
+export const repairTimeout = 'The local model timed out while correcting the latest tool call. That call did not run.';
+export const repairUnavailable = 'The local model could not complete the tool correction. That call did not run.';
 const oldError = 'Unexecuted tool call. The model returned text instead of a structured action.';
 const oldRetry = 'The retry also failed. No command was executed from this text.';
 const oldSteer = 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.';
 
-function formatNotice(text) {
-  return text === unexecutedAuth || text === noAction || text === oldError || text === oldError + ' ' + oldRetry;
+export function formatNotice(text) {
+  return [noAction, oldNoAction, repairTimeout, repairUnavailable, unexecutedAuth, oldError, oldError + ' ' + oldRetry].includes(text);
 }
 
 // Leave stored history, real tool results and mixed messages intact.
@@ -120,13 +123,14 @@ export async function retryStructured(request, body, hint) {
     name: finish, description: 'Reply without acting if no tool is needed, an action is uncertain or already ran, or more information is needed.',
     parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
   } }];
+  // Regeneration includes the entire original context. Cold prefills can exceed a minute.
   const reply = await fetch(request.url, {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(240000)]),
     body: JSON.stringify({ ...body, messages, stream: false, stream_options: undefined, tools,
       tool_choice: 'required', parallel_tool_calls: false }),
   });
-  if (!reply.ok) return;
+  if (!reply.ok) return { content: repairUnavailable };
   const choice = (await reply.json()).choices?.[0];
   const calls = choice?.message?.tool_calls;
   if (choice?.finish_reason !== 'tool_calls' || calls?.length !== 1) return;

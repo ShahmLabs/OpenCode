@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, noAction } from './response.js';
+import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -170,7 +170,9 @@ export default {
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
         repairing.add(event.sessionID);
-        const result = await retryStructured(event.request, body, hint).catch(() => undefined);
+        const result = await retryStructured(event.request, body, hint).catch(error => ({
+          content: error?.name === 'TimeoutError' ? repairTimeout : repairUnavailable,
+        }));
         event.request.signal.throwIfAborted();
         if (turns.get(event.sessionID) === turn) return result;
       };
@@ -257,7 +259,7 @@ export default {
       for (let i = event.messages.length - 1; i >= 0; i--) {
         const message = event.messages[i];
         if (message.role === 'tool' || message.role === 'user') break;
-        if (message.role === 'assistant' && message.content?.some?.(p => p.text === noAction)) missed++;
+        if (message.role === 'assistant' && message.content?.some?.(p => p.type === 'text' && formatNotice(p.text))) missed++;
         else if (message.role === 'assistant') break;
       }
       if (missed) {

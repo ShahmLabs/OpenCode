@@ -1,3 +1,4 @@
+import { formatNotice } from './response.js';
 import { operation, guard, observe, recoveryContext } from './recovery.js';
 import { readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -283,6 +284,7 @@ export async function checkHandoff(session, sessionID, state) {
   const messages = await session.context({ sessionID });
   const last = messages.findLast(message => message.type === 'assistant');
   const text = last?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
+  if (formatNotice(text.trim())) return;
   if (state.restricted) {
     if (!state.checked && !/\b(cannot|can't|unable|blocked|out of scope|won't)\b/i.test(text)) {
       state.checked = true;
