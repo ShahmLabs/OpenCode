@@ -29,6 +29,7 @@ fc /b "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul || exit /b 1
 if not exist "%OPENCODE_PROFILE%\skills\" mklink /J "%OPENCODE_PROFILE%\skills" "%~dp0.opencode\skills" >nul || exit /b 1
 if /i "%~1"=="desktop" goto desktop
+if /i "%~1"=="service" if exist "%LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-cli.exe" set "OPENCODE_EXE=%LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-cli.exe"
 "%OPENCODE_EXE%" %*
 exit /b %errorlevel%
 
