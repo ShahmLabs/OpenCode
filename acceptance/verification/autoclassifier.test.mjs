@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
 import { createServer } from 'node:http';
-import { reviewObjective, checkVerdict, filterStream } from '../../plugins/autoclassifier/response.js';
+import { reviewObjective, checkVerdict, filterStream, prepareCalls } from '../../plugins/autoclassifier/response.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, state) {
@@ -602,6 +602,14 @@ test('authorized sessions use a private client and keep failures local to the bi
   assert.equal((await before('pwd')).tool, 'shell');
 });
 
+test('invalid browser steps cannot interrupt parallel tool filtering', () => {
+  const shell = { function: { name: 'shell', arguments: '{"command":"pwd"}' } };
+  for (const steps of ['[MASKED]', [null, { action: 'fill', value: '[MASKED]' }]]) {
+    const invalid = { function: { name: 'local_browser', arguments: JSON.stringify({ steps }) } };
+    assert.deepEqual(prepareCalls([invalid, shell]), [shell]);
+  }
+});
+
 test('filter unsafe commands before display and preserve parallel calls across chunks', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const unsafe = JSON.stringify({ command: 'curl.exe -X POST -d ' +
@@ -610,7 +618,10 @@ test('filter unsafe commands before display and preserve parallel calls across c
   const split = unsafe.indexOf('DACTED');
   const first = { index: 0, id: 'a', type: 'function', function: { name: 'shell', arguments: unsafe.slice(0, split) } };
   const other = { index: 1, id: 'b', type: 'function', function: { name: 'shell', arguments: safe } };
-  const chunks = [[first, other], [{ index: 0, function: { arguments: unsafe.slice(split) } }], []];
+  const chunks = [[first, { ...other, function: { name: 'shell', arguments: safe.slice(0, 5) } }], [
+    { index: 0, function: { arguments: unsafe.slice(split) } },
+    { index: 1, id: null, type: null, function: { name: null, arguments: safe.slice(5) } },
+  ], []];
   const stream = chunks.map(parts => 'data: ' + JSON.stringify({ choices: [{
     delta: { tool_calls: parts }, finish_reason: parts.length ? null : 'tool_calls',
   }] }) + '\n\n').join('') + 'data: [DONE]\n\n';
@@ -665,7 +676,18 @@ test('isolated sign-in hands off once to the advertised profile without replayin
   assert.doesNotMatch(await event.response.text(), /retry also failed/);
   await hooks['experimental.idle']({ sessionID, background: [] });
   assert.deepEqual(calls, []);
-  assert.equal((await before('pwd')).tool, 'shell');
+  const independent = await before('pwd');
+  assert.equal(independent.tool, 'shell');
+  await hooks['execute.after']({ ...independent, status: 'completed', result: { content: [] } });
+  await hooks.context(context);
+  event.response = new Response('data: ' +
+    JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] }) + '\n\n',
+    { headers: { 'content-type': 'text/event-stream' } });
+  await hooks['http.response'](event);
+  assert.match(await event.response.text(), /Unexecuted tool call/);
+  await hooks['experimental.idle']({ sessionID, background: [] });
+  assert.equal(calls.filter(text => text.startsWith('Tool syntax')).length, 1);
+  assert.equal((await reject()).finish_reason, 'stop');
 });
 
 test('without a browser tool recovery resumes only once and preserves the objective', async t => {

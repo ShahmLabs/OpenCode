@@ -37,7 +37,8 @@ export function sessionTool(bindings = process.env.OPENCODE_SESSION_CLIENTS) {
 }
 
 export function placeholder(tool, input) {
-  if (tool === 'local_browser') return input.steps?.some(s => s.action === 'fill' && masked.test(s.value));
+  if (tool === 'local_browser' && Array.isArray(input.steps))
+    return input.steps.some(s => s?.action === 'fill' && masked.test(s.value));
   if (tool === 'shell') return masked.test(input.command) && !/^\s*(?:echo|Write-Output|rg|grep)\s+[^;&|\r\n`$]*$/i.test(input.command);
   if (tool === 'execute') return masked.test(input.code);
   if (/^(?:read|grep|glob|skill|question|todowrite|edit|write|apply_patch)$/.test(tool)) return false;

@@ -112,8 +112,9 @@ export function filterStream(response, onMalformed, review, recover) {
         const index = part.index ?? 0;
         const prior = tools.get(index);
         const fn = { ...prior?.function, ...part.function };
+        fn.name ??= prior?.function?.name;
         fn.arguments = (prior?.function?.arguments ?? '') + (part.function?.arguments ?? '');
-        tools.set(index, { ...prior, ...part, function: fn });
+        tools.set(index, { ...prior, ...part, id: part.id ?? prior?.id, type: part.type ?? prior?.type, function: fn });
       }
       delete delta.tool_calls;
     }

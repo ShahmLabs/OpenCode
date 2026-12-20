@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
+import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
 import { available, localBrowser } from './local-browser.js';
@@ -164,10 +164,13 @@ export default {
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
-      const recover = alone => recoverAuth(turn, body.tools, alone);
+      const recover = alone => {
+        if (alone) malformed.set(event.sessionID, 'auth');
+        return recoverAuth(turn, body.tools, alone);
+      };
       if (type.includes('text/event-stream')) {
         event.response = filterStream(event.response, calls => {
-          if (calls || turn?.authRecovery) return false;
+          if (calls || malformed.get(event.sessionID) === 'auth') return false;
           const attempt = (malformed.get(event.sessionID) ?? 0) + 1;
           malformed.set(event.sessionID, attempt);
           return attempt > 1;
@@ -296,11 +299,10 @@ export default {
       const turn = turns.get(sessionID);
       if (!background.length && turn?.authRecovery === 'pending') {
         turn.authRecovery = 'resumed';
-        malformed.delete(sessionID);
         return ctx.session.synthetic({ sessionID, description: 'Continue with available access',
           delivery: 'steer', resume: true, text: continueAuth });
       }
-      if (!background.length && malformed.get(sessionID) === 1 && !turn?.authRecovery) {
+      if (!background.length && malformed.get(sessionID) === 1) {
         malformed.set(sessionID, 2);
         return ctx.session.synthetic({ sessionID, description: 'Repair tool format', delivery: 'steer', resume: true,
           text: 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.' });
@@ -479,6 +481,8 @@ export default {
       if (turn && event.tool === 'shell' && /Shell paused under critical memory pressure/.test(event.error?.message))
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
+      if (malformed.has(event.sessionID) && event.tool !== 'browse_status' && outcome(event) === 'completed')
+        malformed.delete(event.sessionID);
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
       turn.inspections?.delete(event.id);
