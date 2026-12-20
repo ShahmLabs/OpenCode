@@ -1,5 +1,14 @@
 import { placeholder, masked } from './session-auth.js';
 
+export const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
+export const timerHint = 'Code Mode has no timers. Do not use setTimeout, setInterval or sleep. Check existing tabs, reuse matching IDs and verify readiness with a separate snapshot. No part of the rejected script ran.';
+
+function unsupportedTimer(code) {
+  // Do not mistake quoted page code or comments for Code Mode calls.
+  const source = code.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
+  return /(?:^|[^\w$.])(?:setTimeout|setInterval|sleep)\s*\(/.test(source);
+}
+
 // The UI records model calls before execute.before. Validate complete arguments
 // here, including values split across multiple streaming chunks.
 function prepareCall(call) {
@@ -12,7 +21,8 @@ function prepareCall(call) {
   const cmd = fn.name === 'shell' && input?.command;
   const inlineSecret = typeof cmd === 'string' && /\bcurl(?:\.exe)?\b/i.test(cmd) &&
     /(?:["'](?:password|token|secret|api[_-]?key)["']\s*:\s*["'][^"']+|\bAuthorization:\s*(?:Bearer|Basic)\s+\S+)/i.test(cmd.replaceAll('\\"', '"'));
-  if (!input || inlineSecret || placeholder(fn.name, input)) return false;
+  if (!input || inlineSecret || placeholder(fn.name, input)) return 'auth';
+  if (fn.name === 'execute' && typeof input.code === 'string' && unsupportedTimer(input.code)) return 'timer';
   if (typeof cmd === 'string') {
     // Translate only a terminal, simple, case-insensitive grep pipeline.
     const native = cmd.replace(/\|\s*grep\s+-i\s+(['"])([\w .-]+(?:\\\|[\w .-]+)*)\1\s*$/i,
@@ -22,9 +32,14 @@ function prepareCall(call) {
 }
 
 export function prepareCalls(calls, recover) {
-  const safe = calls.filter(call => prepareCall(call) !== false);
+  let reason;
+  const safe = calls.filter(call => {
+    const issue = prepareCall(call);
+    if (issue) reason = issue;
+    return !issue;
+  });
   if (safe.length === calls.length) return safe;
-  const probe = recover?.(safe.length === 0);
+  const probe = recover?.(safe.length === 0, reason);
   if (!safe.length && probe) {
     const { id, index, type } = calls[0];
     return [{ id, index, type, function: { name: probe, arguments: '{}' } }];
@@ -33,14 +48,14 @@ export function prepareCalls(calls, recover) {
   return safe;
 }
 
-export const unexecutedAuth = 'The proposed credential request did not run.';
-const noAction = 'No action ran. The model did not return a valid tool call.';
+const unexecutedAuth = 'The proposed credential request did not run.';
+export const noAction = 'No action ran. The model did not return a valid tool call.';
 const oldError = 'Unexecuted tool call. The model returned text instead of a structured action.';
 const oldRetry = 'The retry also failed. No command was executed from this text.';
 const oldSteer = 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.';
 
 function formatNotice(text) {
-  return text === noAction || text === oldError || text === oldError + ' ' + oldRetry;
+  return text === unexecutedAuth || text === noAction || text === oldError || text === oldError + ' ' + oldRetry;
 }
 
 // Leave stored history, real tool results and mixed messages intact.
@@ -49,7 +64,7 @@ export function keepContextMessage(message) {
   if (!Array.isArray(parts) || !parts.length || parts.some(p => p.type !== 'text' && p.type !== 'reasoning')) return true;
   const text = parts.filter(p => p.type === 'text').map(p => p.text).join('').trim();
   if (message.role === 'assistant') return !formatNotice(text);
-  return message.role !== 'user' || text !== oldSteer;
+  return message.role !== 'user' || (text !== oldSteer && text !== continueAuth);
 }
 
 // The native reviewer sends the original objective in its own request.
@@ -67,8 +82,6 @@ export function checkVerdict(text, objective, messages) {
   if (result?.verdict !== 'done') return text;
   if (formatNotice(last?.content) && !last.tool_calls?.length)
     return JSON.stringify({ verdict: 'continue', reason: 'The last action is unverified. Check prior results before proceeding.' });
-  if (typeof last?.content === 'string' && last.content.endsWith(unexecutedAuth))
-    return JSON.stringify({ verdict: 'blocked', reason: unexecutedAuth });
   const reason = String(result.reason ?? '');
   const unfinished = /unexecuted tool call|just beginning|still (?:needs?|pending|incomplete)|(?:have|has|is) not (?:yet )?(?:implemented|completed|built|verified)|remaining work:|not yet (?:started|implemented|complete|built)/i;
   const amendment = /\bamend(?:ed|ing)?\b|\bcommit (?:message|format)\b/i;
@@ -99,7 +112,8 @@ export function checkVerdict(text, objective, messages) {
 }
 
 // Regenerate from the original request. Never parse assistant prose into commands.
-export async function retryStructured(request, body) {
+export async function retryStructured(request, body, hint) {
+  const messages = hint ? [...body.messages, { role: 'user', content: hint }] : body.messages;
   const finish = 'respond_without_action';
   const tools = [...body.tools, { type: 'function', function: {
     name: finish, description: 'Reply without acting if no tool is needed, an action is uncertain or already ran, or more information is needed.',
@@ -108,7 +122,7 @@ export async function retryStructured(request, body) {
   const reply = await fetch(request.url, {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
-    body: JSON.stringify({ ...body, stream: false, stream_options: undefined, tools,
+    body: JSON.stringify({ ...body, messages, stream: false, stream_options: undefined, tools,
       tool_choice: 'required', parallel_tool_calls: false }),
   });
   if (!reply.ok) return;
@@ -129,23 +143,22 @@ export async function retryStructured(request, body) {
 }
 
 // Stream text while assembling complete arguments before any tool reaches the UI.
-export function filterStream(response, onMalformed, review, recover) {
+export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) })) {
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
   let frame;
-  function flushTools(controller) {
+  async function flushTools(controller) {
     if (!tools.size) return;
-    const tool_calls = prepareCalls([...tools.values()], recover);
+    const { calls: tool_calls, content } = await validate([...tools.values()]);
     tools.clear();
-    if (!tool_calls.length) return false;
+    if (!tool_calls.length) return content || noAction;
     controller.enqueue('data: ' + JSON.stringify({ ...frame, choices: [
       { index: 0, delta: { tool_calls }, finish_reason: null },
     ] }) + '\n\n');
-    return true;
   }
   const line = async (raw, controller) => {
-    if (raw.startsWith('data:') && raw.slice(5).trim() === '[DONE]') flushTools(controller);
+    if (raw.startsWith('data:') && raw.slice(5).trim() === '[DONE]') await flushTools(controller);
     if (!raw.startsWith('data:') || raw.slice(5).trim() === '[DONE]') return controller.enqueue(raw);
     let data;
     try { data = JSON.parse(raw.slice(5)); } catch { return controller.enqueue(raw); }
@@ -164,9 +177,12 @@ export function filterStream(response, onMalformed, review, recover) {
       }
       delete delta.tool_calls;
     }
-    if (choice.finish_reason && flushTools(controller) === false) {
-      choice.finish_reason = 'stop';
-      delta.content = unexecutedAuth;
+    if (choice.finish_reason && tools.size) {
+      const notice = await flushTools(controller);
+      if (notice) {
+        choice.finish_reason = 'stop';
+        delta.content = notice;
+      }
     }
     if (typeof delta.content === 'string' || choice.finish_reason) {
       pending += delta.content ?? '';
@@ -198,11 +214,9 @@ export function filterStream(response, onMalformed, review, recover) {
         if (repair?.call) {
           frame = data;
           tools.set(0, repair.call);
-          if (flushTools(controller)) choice.finish_reason = 'tool_calls';
-          else {
-            choice.finish_reason = 'stop';
-            output += unexecutedAuth;
-          }
+          const notice = await flushTools(controller);
+          choice.finish_reason = notice ? 'stop' : 'tool_calls';
+          if (notice) output += notice;
         } else if (repair?.content) output += repair.content;
         else if (!calls) output += noAction;
       }

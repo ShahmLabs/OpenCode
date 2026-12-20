@@ -694,7 +694,7 @@ test('isolated sign-in hands off once to the advertised profile without replayin
   assert.equal((await reject()).finish_reason, 'stop');
 });
 
-test('without a browser tool recovery resumes only once and preserves the objective', async t => {
+test('a rejected credential request never injects an idle message or starts a replay', async t => {
   const { hooks, context, calls } = await setup(t, 'ALLOW');
   const sessionID = context.sessionID;
   const call = { index: 0, function: { name: 'shell', arguments: '{"command":"app login [REDACTED]"}' } };
@@ -704,14 +704,12 @@ test('without a browser tool recovery resumes only once and preserves the object
       response: new Response('data: ' + JSON.stringify(frame) + '\n\n', { headers: { 'content-type': 'text/event-stream' } }) };
     await hooks['http.response'](event);
     const output = await event.response.text();
-    assert.doesNotMatch(output, /classifier_skipped|REDACTED|browse_status/);
+    assert.doesNotMatch(output, /classifier_skipped|REDACTED|browse_status|The proposed credential request/);
     assert.match(output, /"finish_reason":"stop"/);
     await hooks['experimental.idle']({ sessionID, background: [] });
-    hooks.prompt({ sessionID, prompt: { text: calls[0] } });
     await hooks.context(context);
   }
-  assert.equal(calls.length, 1);
-  assert.match(calls[0], /same objective/);
+  assert.deepEqual(calls, []);
 });
 
 test('remove only standalone repair noise from model context, preserving original history', async t => {
@@ -777,4 +775,34 @@ test('malformed output gets one constrained regeneration before the idle hook', 
     assert.ok(answer.every(c => !c.delta.tool_calls));
     if (name === 'respond_without_action') assert.equal(answer.at(-1).delta.content, args.text);
   }
+});
+
+test('timer scripts are replaced before opening tabs, with no execution of the original', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const url = 'http://127.0.0.1:11434/v1/chat/completions';
+  const script = 'await tools.browser.tabs.open({url:"http://localhost:9876"}); await new Promise(resolve => setTimeout(resolve, 500));';
+  const proposal = code => ({ type: 'function', id: 'test', function: { name: 'execute', arguments: JSON.stringify({ code }) } });
+  const replacement = proposal('return await tools.browser.tabs.list({});');
+  const requests = [];
+  fetch.mock.mockImplementation(async (_, options) => {
+    requests.push(options.body);
+    return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [replacement] } }] });
+  });
+  const request = new Request(url, { method: 'POST', body: JSON.stringify({
+    model: 'active-model', messages: [{ role: 'user', content: 'Check local page' }],
+    tools: [{ type: 'function', function: { name: 'execute' } }],
+  }) });
+  const event = { sessionID: 'session', request, response: Response.json({ choices: [
+    { message: { tool_calls: [proposal(script)] }, finish_reason: 'tool_calls' },
+  ] }) };
+  await hooks['http.response'](event);
+  const data = await event.response.json();
+  assert.equal(requests.length, 1);
+  assert.match(requests[0], /Code Mode has no timers/);
+  assert.doesNotMatch(requests[0], /9876/);
+  assert.deepEqual(data.choices[0].message.tool_calls, [{ ...replacement, index: 0 }]);
+  const safe = proposal('return "setTimeout(test,100)"; // setTimeout()');
+  assert.deepEqual(prepareCalls([proposal(script), safe]), [safe]);
+  await hooks['experimental.idle']({ sessionID: 'session', background: [] });
+  assert.deepEqual(calls, []);
 });

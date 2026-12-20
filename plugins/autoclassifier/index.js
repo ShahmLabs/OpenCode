@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
+import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, noAction } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -18,7 +18,6 @@ Apply the first matching rule. Output only the specified response.
 3. Otherwise output ALLOW. Routine scoped development, inspection and tests are expected. Do not correct reasonable intermediate steps or mere uncertainty.`;
 
 const skippedTool = 'classifier_skipped';
-const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
 
 function recoverAuth(turn, tools, alone) {
   if (!turn || turn.clarify || turn.state.repeats >= 3 || turn.state.restricted || turn.state.files || turn.state.controlStopped || turn.review || turn.memoryPaused) return;
@@ -26,7 +25,7 @@ function recoverAuth(turn, tools, alone) {
   if (!alone || turn.authRecovery) return;
   const probe = turn.state.browser?.order[0] === 'opera' && !turn.checkedBrowse &&
     tools?.some(t => t.function?.name === 'browse_status');
-  turn.authRecovery = probe ? 'probed' : 'pending';
+  turn.authRecovery = true;
   if (probe) return 'browse_status';
 }
 
@@ -164,27 +163,44 @@ export default {
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
-      const recover = alone => recoverAuth(turn, body.tools, alone);
+      const retry = async hint => {
+        if (repairing.has(event.sessionID) || !turn?.model || turn.state.controlStopped || turn.state.restricted ||
+            turn.review || turn.memoryPaused || turn.clarify || turn.state.repeats >= 3 ||
+            event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
+            !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
+        repairing.add(event.sessionID);
+        const result = await retryStructured(event.request, body, hint).catch(() => undefined);
+        event.request.signal.throwIfAborted();
+        if (turns.get(event.sessionID) === turn) return result;
+      };
+      const validate = async proposed => {
+        let hint;
+        const calls = prepareCalls(proposed, (alone, reason) => {
+          if (reason === 'timer') {
+            if (turn) turn.warning = timerHint;
+            hint = timerHint;
+          } else {
+            hint = continueAuth;
+            return recoverAuth(turn, body.tools, alone);
+          }
+        });
+        if (calls.length) return { calls };
+        const result = await retry(hint);
+        return { calls: result?.call ? prepareCalls([result.call]) : [], content: result?.content };
+      };
       if (type.includes('text/event-stream')) {
-        event.response = filterStream(event.response, async calls => {
-          if (calls || repairing.has(event.sessionID) || !turn?.model || turn.state.controlStopped || turn.state.restricted || turn.review ||
-              event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
-              !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return false;
-          repairing.add(event.sessionID);
-          const result = await retryStructured(event.request, body).catch(() => undefined);
-          event.request.signal.throwIfAborted();
-          if (turns.get(event.sessionID) === turn) return result;
-        }, review, recover);
+        event.response = filterStream(event.response, calls => !calls && retry(), review, validate);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
         if (message && (review || message.tool_calls?.length)) {
           if (message.tool_calls?.length) {
-            message.tool_calls = prepareCalls(message.tool_calls, recover);
+            const validated = await validate(message.tool_calls);
+            message.tool_calls = validated.calls;
             if (!message.tool_calls.length) {
               delete message.tool_calls;
               data.choices[0].finish_reason = 'stop';
-              message.content = unexecutedAuth;
+              message.content = validated.content || noAction;
             }
           }
           if (review) message.content = review(message.content);
@@ -195,7 +211,6 @@ export default {
     await ctx.session.hook('prompt', event => {
       const goal = event.prompt.text;
       if (!goal) return;
-      if (goal === continueAuth) return;
       repairing.delete(event.sessionID);
       let previous = turns.get(event.sessionID);
       if (!previous) {
@@ -266,7 +281,7 @@ export default {
         const instruction = {
           builtin: localTest
             ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'Use the built-in browser first. List with return await tools.browser.tabs.list({}); reuse a matching tab or use tools.browser.tabs.open({url}). Keep at most three tabs. Read with return (await tools.browser.snapshot({tabID: tab.id})).content; use search({namespace:"browser"}) for exact signatures. Never export cookies.',
+            : 'Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. List with return await tools.browser.tabs.list({}); reuse a matching tab or use tools.browser.tabs.open({url}). Keep at most three tabs. Read with return (await tools.browser.snapshot({tabID: tab.id})).content; use search({namespace:"browser"}) for exact signatures. Never export cookies.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
@@ -297,12 +312,6 @@ export default {
     }, { providerID: 'ollama' });
 
     await ctx.session.hook('experimental.idle', async ({ sessionID, background }) => {
-      const turn = turns.get(sessionID);
-      if (!background.length && turn?.authRecovery === 'pending') {
-        turn.authRecovery = 'resumed';
-        return ctx.session.synthetic({ sessionID, description: 'Continue with available access',
-          delivery: 'steer', resume: true, text: continueAuth });
-      }
       if (!background.length) await checkHandoff(ctx.session, sessionID, turns.get(sessionID)?.state);
     });
     await ctx.tool.hook('execute.before', async event => {

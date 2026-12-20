@@ -153,3 +153,21 @@ test('the disk checkpoint rebuilds task context without the old conversation', t
   assert.doesNotMatch(system[0].text, /private/);
   assert.match(checkCall(resumed, shell('npm run build')), /pending/);
 });
+
+test('a Code Mode reference error is terminal even when it mentions setTimeout', async () => {
+  const state = workflow('Check local page in browser');
+  const code = 'await tools.browser.tabs.open({url:"http://localhost:9876"}); await new Promise(r => setTimeout(r, 500));';
+  const event = { tool: 'execute', input: { code }, id: 'open' };
+  const message = "ReferenceError: Unknown identifier 'setTimeout'.";
+  start(state, event);
+  const failed = { ...event, status: 'error', error: { message } };
+  assert.equal(outcome(failed), 'failed');
+  recordResult(state, { ...failed, input: { code: '// wrapped by browser hook\n' + code } });
+  assert.deepEqual(state.recovery.pending, {});
+  assert.equal(checkCall(state, { ...event, input: { code: 'return await tools.browser.tabs.list({});' } }), undefined);
+  start(state, event);
+  await reconcile(state, async () => [{ content: [{ type: 'tool', id: 'open', state: { status: 'error', error: message } }] }], Date.now() + 91000);
+  assert.deepEqual(state.recovery.pending, {});
+  for (const message of ['TimeoutError: navigation', 'Operation timed out', 'ETIMEDOUT'])
+    assert.equal(outcome({ ...failed, error: { message } }), 'timed out');
+});

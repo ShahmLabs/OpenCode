@@ -64,7 +64,7 @@ export function strategy({ tool, input = {} }) {
 export function outcome(event) {
   const result = event.result;
   const exit = result?.metadata?.exit ?? result?.output?.exit;
-  const text = [event.error?.message, result?.content?.filter(p => p.type === 'text').map(p => p.text).join('\n'),
+  const text = [event.error?.message ?? (typeof event.error === 'string' ? event.error : ''), result?.content?.filter(p => p.type === 'text').map(p => p.text).join('\n'),
     typeof result?.output === 'string' ? result.output : result?.output?.stderr,
     result?.structuredContent?.reason].filter(Boolean).join('\n').trim().slice(0, 8192);
   if (event.tool === 'classifier_skipped' || event.status === 'skipped') return 'skipped';
@@ -72,7 +72,8 @@ export function outcome(event) {
   if (/user_stopped_control|user stopped windows mcp computer control/i.test(text)) return 'cancelled';
   if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
-    if (/timed? ?out|timeout/i.test(text)) return 'timed out';
+    if (/^\s*(?:Reference|Syntax|Type)Error:/im.test(text)) return 'failed';
+    if (/\b(?:timed? ?out|timeout(?:error)?|etimedout)\b/i.test(text)) return 'timed out';
     if (/interrupt|aborted|cancelled/i.test(text)) return 'interrupted';
     return 'failed';
   }
@@ -181,6 +182,11 @@ export function observe(state, event) {
     r.pending[key] = { tool: event.tool, since: r.pending[key]?.since ?? Date.now(), strategy: group, status,
       job, call: event.id, pid: Number.isSafeInteger(output?.pid) && output.pid > 0 ? output.pid : undefined };
     return status;
+  }
+  // A later hook may have rewritten the script after start() recorded it.
+  if (event.id && !r.pending[key]) {
+    for (const [id, item] of Object.entries(r.pending))
+      if (item.call === event.id && item.tool === event.tool && !item.job) delete r.pending[id];
   }
   delete r.pending[key];
   if (status === 'cancelled') state.controlStopped = true;
