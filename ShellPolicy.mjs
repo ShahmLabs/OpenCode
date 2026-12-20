@@ -63,14 +63,33 @@ function limitedOpen(tools) {
   if (typeof tabs?.list !== 'function' || typeof tabs?.open !== 'function') {
     throw new Error('Built-in browser unavailable: missing tabs.list or tabs.open. Use the next compatible integration.');
   }
+  // Match absolute HTTP(S) targets without relying on browser globals.
+  function origin(url) {
+    return /^(https?:\/\/[^/?#@\\\s]+)(?=[/?#]|$)/i.exec(url)?.[1].toLowerCase();
+  }
   let opening = Promise.resolve();
   function open(input) {
     const result = opening.then(async () => {
       const state = await tabs.list({});
       const live = Array.isArray(state) ? state : state?.tabs;
       if (!Array.isArray(live)) throw new Error('Built-in browser returned an unknown tab inventory.');
-      if (input?.url && live.some(tab => tab.url === input.url)) {
-        throw new Error('This URL is already open. Reuse the matching tab from tabs.list.');
+      const site = origin(input?.url);
+      if (site) {
+        const matches = live.filter(tab => tab.id && origin(tab.url) === site);
+        const path = url => url.slice(site.length) || '/';
+        const exact = matches.find(tab => path(tab.url) === path(input.url));
+        const target = exact ?? matches.find(tab => tab.id === state.focusedTabID) ?? matches[0];
+        if (target) {
+          if (input.focus !== false && target.id !== state.focusedTabID && typeof tabs.focus === 'function')
+            await tabs.focus({ tabID: target.id });
+          if (exact) return exact;
+          const moved = await browser.navigate({ tabID: target.id, url: input.url });
+          if (moved?.id === target.id) return moved;
+          const updated = await tabs.list({});
+          const tab = (Array.isArray(updated) ? updated : updated.tabs).find(t => t.id === target.id);
+          if (!tab) throw new Error('The tab closed during navigation. Refresh the tab list.');
+          return tab;
+        }
       }
       if (live.length >= 3) {
         throw new Error('Three browser tabs are open. Reuse a tab or close a task-owned tab first.');

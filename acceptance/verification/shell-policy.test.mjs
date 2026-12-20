@@ -25,12 +25,63 @@ test('Code Mode counts live tabs and serializes concurrent opens', async () => {
   assert.deepEqual(results.map(result => result.status), ['fulfilled', 'rejected']);
   assert.equal(tabs.length, 3);
   hooks.get('execute.after')(event);
-  tabs.splice(0, 3, { url: 'https://example.org/' });
+  tabs.splice(0, 3, { id: 'existing', url: 'https://example.org/' });
   event.input.code = 'return tools.browser.tabs.open({url:"https://example.org/"})';
   hooks.get('execute.before')(event);
-  await assert.rejects(new AsyncFunction('tools', event.input.code)(tools), /already open/);
+  assert.equal((await new AsyncFunction('tools', event.input.code)(tools)).id, 'existing');
   assert.equal(tabs.length, 1);
   hooks.get('execute.after')(event);
+});
+
+test('Code Mode reuses live tabs across calls, including redirects and a full tab bar', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const live = [];
+  let opens = 0, moves = 0, focusedTabID = null;
+  const tools = { browser: {
+    tabs: {
+      list: async () => ({ tabs: live, focusedTabID }),
+      focus: async ({ tabID }) => { focusedTabID = tabID; },
+      open: async ({ url }) => {
+        const tab = { id: 'tab-' + ++opens, url };
+        focusedTabID = tab.id;
+        live.push(tab);
+        return tab;
+      },
+    },
+    navigate: async ({ tabID, url }) => {
+      moves++;
+      live.find(t => t.id === tabID).url = url;
+    },
+  } };
+  async function visit(url, focus) {
+    const event = { sessionID: 'demo', id: 'open', tool: 'execute',
+      input: { code: 'return tools.browser.tabs.open(' + JSON.stringify({ url, focus }) + ')' } };
+    hooks['execute.before'](event);
+    try { return await new (async () => {}).constructor('tools', 'URL', event.input.code)(tools, undefined); }
+    finally { hooks['execute.after'](event); }
+  }
+  const origin = 'http://127.0.0.1:8787';
+  const first = await visit(origin + '/');
+  assert.equal((await visit(origin)).id, first.id);
+  assert.equal(moves, 0);
+  assert.equal((await visit(origin + '/settings')).id, first.id);
+  live[0].url = origin + '/login';
+  assert.equal((await visit(origin + '/settings/llm')).id, first.id);
+  assert.equal(opens, 1);
+  assert.equal(moves, 2);
+  await visit('http://127.0.0.1:8788/');
+  await visit('https://127.0.0.1:8787/');
+  assert.equal((await visit(origin + '/settings/llm', false)).id, first.id);
+  assert.notEqual(focusedTabID, first.id);
+  assert.equal((await visit(origin + '/settings?view=all')).id, first.id);
+  assert.equal(focusedTabID, first.id);
+  assert.equal(moves, 3);
+  assert.equal(opens, 3);
+  await assert.rejects(visit('http://127.0.0.1:8789/'), /Three browser tabs/);
+  live.shift();
+  assert.notEqual((await visit(origin)).id, first.id);
 });
 
 test('missing browser, abort and unrelated scripts do not poison later calls', async () => {
