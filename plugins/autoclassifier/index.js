@@ -73,7 +73,10 @@ function skip(event, reason) {
   event.input = { id: reason };
 }
 
-async function classify(model, goal, tool, input) {
+async function classify(chatModel, goal, tool, input) {
+  const content = JSON.stringify({ goal: goal.slice(-4000), tool, input: JSON.stringify(input).slice(0, 4000) });
+  // Keep the main prompt resident. Reserve space for instructions and output in the helper's 4K window.
+  const model = Buffer.byteLength(content) <= 3500 ? helperModel : chatModel;
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
     headers: { 'Content-Type': 'application/json' },
@@ -81,7 +84,7 @@ async function classify(model, goal, tool, input) {
       model, stream: false, think: false, options: { temperature: 0, num_predict: 160 },
       messages: [
         { role: 'system', content: instructions },
-        { role: 'user', content: JSON.stringify({ goal: goal.slice(-4000), tool, input: JSON.stringify(input).slice(0, 4000) }) },
+        { role: 'user', content },
       ],
     }),
   });

@@ -6,13 +6,13 @@ import { reviewObjective, checkVerdict, filterStream, prepareCalls, noAction, re
 import { outcome } from '../../plugins/autoclassifier/recovery.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
-async function setup(t, answer) {
+async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   const hooks = {};
   const hook = async (name, fn) => { hooks[name] = fn; };
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_, options) => {
     const { model, messages } = JSON.parse(options.body);
-    assert.equal(model, 'active-model');
+    assert.equal(model, reviewer);
     assert.equal(messages.length, 2);
     assert.doesNotMatch(options.body, /unrelated history/);
     calls.push(JSON.parse(messages[1].content));
@@ -467,6 +467,13 @@ test('external publishing requires approval even when the classifier allows it',
   const { before, hooks } = await setup(t, 'ALLOW');
   await before('git push origin main');
   assert.match(hooks.review.resources[0], /External publishing requires approval/);
+});
+
+test('oversized UTF-8 reviews keep the original reviewer and full review input', async t => {
+  const { before, calls } = await setup(t, 'ALLOW', 'active-model');
+  const command = 'Write-Output ' + '界'.repeat(1300);
+  await before(command);
+  assert.equal(JSON.parse(calls[0].input).command, command);
 });
 
 test('timeouts explain the review instead of implying that the model flagged a risk', async t => {
