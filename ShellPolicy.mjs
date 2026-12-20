@@ -1,3 +1,22 @@
+/**
+ * Summary: Track command concurrency and shell permission requests.
+ * Description: Plugin import uses shell events to produce shell environment and permission decisions.
+ * Name: ShellPolicy.mjs
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: Plugin import
+ * Parameters: No required CLI parameters
+ * Dependencies: OpenCode and ShellBudget
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Shell events
+ * Outputs: Shell environment and permission decisions
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Shell environment and permission decisions
+ * Recovery: Check the wrapper build and restart the client.
+ * Example: Load through the OpenCode plugin configuration
+ */
 import { lstatSync } from 'node:fs';
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -122,7 +141,7 @@ export default {
         // Keep the command intact for native permission checks and quoting.
         event.env.OPENCODE_BUDGET_SHELL = event.shell;
         event.env.OPENCODE_BUDGET_OWNER = String(process.pid);
-        event.shell = join(process.env.LOCALAPPDATA, 'OpenCode-Local27B', 'ShellBudget', 'powershell.exe');
+        event.shell = join('D:/AI/OpenCode/Runtime', 'ShellBudget', 'powershell.exe');
       });
     }
     const commands = new Map();

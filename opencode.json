@@ -131,9 +131,9 @@
       "awac": {
         "type": "local",
         "command": [
-          "D:/AI/AWAC-MCP/.venv/Scripts/pythonw.exe",
+          "D:/Projects/AWAC/MCP/.venv/Scripts/pythonw.exe",
           "-B",
-          "D:/AI/AWAC-MCP/server.py",
+          "D:/Projects/AWAC/MCP/server.py",
           "--opencode-read-only"
         ],
         "timeout": 250000
@@ -144,7 +144,7 @@
           "{env:LOCALAPPDATA}/HomelabVisualizer/mcp-runtime/Scripts/pythonw.exe",
           "-I",
           "-B",
-          "D:/AI/OpenCode-Local27B/Start-HomelabMcp.pyw"
+          "D:/AI/OpenCode/Workspace/Start-HomelabMcp.pyw"
         ],
         "timeout": 250000
       },
@@ -167,9 +167,9 @@
         "codemode": false,
         "timeout": 30000,
         "environment": {
-          "UV_CACHE_DIR": "{env:LOCALAPPDATA}/OpenCode-Local27B/uv-cache",
-          "UV_PYTHON_INSTALL_DIR": "{env:LOCALAPPDATA}/OpenCode-Local27B/uv-python",
-          "UV_TOOL_DIR": "{env:LOCALAPPDATA}/OpenCode-Local27B/uv-tools"
+          "UV_CACHE_DIR": "D:/AI/OpenCode/Runtime/uv-cache",
+          "UV_PYTHON_INSTALL_DIR": "D:/AI/OpenCode/Runtime/uv-python",
+          "UV_TOOL_DIR": "D:/AI/OpenCode/Runtime/uv-tools"
         },
         "command": [
           "uv",
@@ -182,7 +182,7 @@
           "windows-mcp==0.9.1",
           "python",
           "-B",
-          "D:/AI/OpenCode-Windows-MCP/WindowsMcpActivity.py",
+          "D:/AI/OpenCode/WindowsMCP/WindowsMcpActivity.py",
           "serve",
           "--transport",
           "stdio",

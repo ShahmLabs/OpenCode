@@ -1,5 +1,28 @@
+<#
+.SYNOPSIS
+Check service health and synchronize the resident context.
+.DESCRIPTION
+Use profile and loopback service responses to produce watchdog log and service recovery.
+.EXAMPLE
+Get-Help .\Watch-OpenCode.ps1 -Full
+.NOTES
+Name: Watch-OpenCode.ps1
+Component: OpenCode
+Maintainer: HomeLab
+Execution: Windows host
+Trigger: MonitorBoot or MonitorSession
+Parameters: No required CLI parameters
+Dependencies: OpenCode.cmd and Node.js
+Permissions: Current user with access to the managed profile
+Inputs: Profile and loopback service responses
+Outputs: Watchdog log and service recovery
+Logging: Runtime watchdog.log and task history
+ExitCodes: Check host or child process status on failure
+SideEffects: Watchdog log and service recovery
+Recovery: Stop both tasks before manual maintenance.
+#>
 $launcher = Join-Path $PSScriptRoot 'OpenCode.cmd'
-$profileRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
+$profileRoot = 'D:\AI\OpenCode\Runtime'
 $sourceProfile = Join-Path $PSScriptRoot 'opencode.json'
 $activeProfile = Join-Path $profileRoot 'config/opencode/opencode.json'
 $contextSync = Join-Path $PSScriptRoot 'sync-awac-context.mjs'

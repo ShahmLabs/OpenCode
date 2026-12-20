@@ -1,3 +1,22 @@
+/**
+ * Summary: Synchronize the selected model context with AWAC.
+ * Description: Launcher or watchdog uses source path, destination path and optional mode to produce updated runtime json.
+ * Name: sync-awac-context.mjs
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Windows host
+ * Trigger: Launcher or watchdog
+ * Parameters: Source path, destination path and optional mode
+ * Dependencies: Node.js and AWAC
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Source path, destination path and optional mode
+ * Outputs: Updated runtime JSON
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Check host or child process status on failure
+ * SideEffects: Updated runtime JSON
+ * Recovery: Restore the prior profile and check model availability.
+ * Example: Inspect sync-awac-context.mjs before invoking through Launcher or watchdog
+ */
 import { readFile, rename, writeFile, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 

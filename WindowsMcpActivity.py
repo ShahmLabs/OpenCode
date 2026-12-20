@@ -1,4 +1,22 @@
-"""Expose semantic desktop control with an activity cue."""
+"""
+Summary: Expose desktop controls with an activity indicator.
+Description: OpenCode MCP startup uses local mcp requests to produce desktop actions and activity display.
+Name: WindowsMcpActivity.py
+Component: OpenCode
+Maintainer: HomeLab
+Execution: Windows host
+Trigger: OpenCode MCP startup
+Parameters: No required CLI parameters
+Dependencies: Python and Windows MCP
+Permissions: Current user with access to the managed profile
+Inputs: Local MCP requests
+Outputs: Desktop actions and activity display
+Logging: Caller diagnostics and errors
+ExitCodes: Check host or child process status on failure
+SideEffects: Desktop actions and activity display
+Recovery: Stop the session and inspect the client log.
+Example: Inspect WindowsMcpActivity.py before invoking through OpenCode MCP startup
+"""
 
 import asyncio
 from base64 import b64encode
@@ -291,7 +309,7 @@ def notice_bitmap(screen_width):
 
 
 def active_sessions():
-    service = Path(os.environ['LOCALAPPDATA']) / 'OpenCode-Local27B/config/opencode/service.json'
+    service = Path('D:/AI/OpenCode/Runtime') / 'config/opencode/service.json'
     try:
         password = json.loads(service.read_text(encoding='utf-8-sig'))['password']
         auth = b64encode(f'opencode:{password}'.encode()).decode()

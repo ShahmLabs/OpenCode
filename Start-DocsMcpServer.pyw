@@ -1,3 +1,22 @@
+"""
+Summary: Launch the local documentation server without a console.
+Description: Task Scheduler uses installed server location to produce loopback http service.
+Name: Start-DocsMcpServer.pyw
+Component: OpenCode
+Maintainer: HomeLab
+Execution: Windows host
+Trigger: Task Scheduler
+Parameters: No required CLI parameters
+Dependencies: Python and Node.js
+Permissions: Current user with access to the managed profile
+Inputs: Installed server location
+Outputs: Loopback HTTP service
+Logging: Caller diagnostics and errors
+ExitCodes: Check host or child process status on failure
+SideEffects: Loopback HTTP service
+Recovery: Stop the previous listener before restarting.
+Example: Inspect Start-DocsMcpServer.pyw before invoking through Task Scheduler
+"""
 import os
 import subprocess
 from pathlib import Path

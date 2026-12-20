@@ -1,8 +1,27 @@
+/**
+ * Summary: Install policy into the existing RTK shim.
+ * Description: Operator installation uses installed rtk.ts to produce updated local shim.
+ * Name: install-rtk-policy.mjs
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Windows host
+ * Trigger: Operator installation
+ * Parameters: No required CLI parameters
+ * Dependencies: Node.js
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Installed rtk.ts
+ * Outputs: Updated local shim
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Check host or child process status on failure
+ * SideEffects: Updated local shim
+ * Recovery: Restore the shim from the runtime backup.
+ * Example: Inspect install-rtk-policy.mjs before invoking through Operator installation
+ */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // Insert into the installed shim so its own PATH, permission and agent checks still apply.
-const file = join(process.env.LOCALAPPDATA, 'OpenCode-Local27B/config/opencode/plugins/rtk.ts');
+const file = join('D:/AI/OpenCode/Runtime/config/opencode/plugins/rtk.ts');
 const source = readFileSync(file, 'utf8');
 const call = 'return await runHookOpencode(rtkBin, command, agent)';
 const guarded = `const rewritten = await runHookOpencode(rtkBin, command, agent)

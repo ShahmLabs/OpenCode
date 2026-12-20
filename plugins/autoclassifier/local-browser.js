@@ -1,9 +1,28 @@
+/**
+ * Summary: Locate and load browser automation dependencies.
+ * Description: Plugin import uses local browser runtime to produce browser runtime bindings.
+ * Name: local-browser.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: Plugin import
+ * Parameters: No required CLI parameters
+ * Dependencies: Node.js
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Local browser runtime
+ * Outputs: Browser runtime bindings
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Browser runtime bindings
+ * Recovery: Check the local browser installation.
+ * Example: Load through the OpenCode plugin configuration
+ */
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const runtime = join(process.env.LOCALAPPDATA ?? '', 'OpenCode-Local27B/tools/local-browser/node_modules/playwright-core');
+export const runtime = join('D:/AI/OpenCode/Runtime/tools/local-browser/node_modules/playwright-core');
 export function available(directory) {
   return directory && existsSync(runtime) &&
     ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].some(file => existsSync(join(directory, file)));

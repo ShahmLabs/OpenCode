@@ -1,3 +1,22 @@
+/**
+ * Summary: Compact the skill descriptions in model context.
+ * Description: Plugin import uses available skills and detail settings to produce formatted skill catalog.
+ * Name: SkillCatalog.mjs
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: Plugin import
+ * Parameters: No required CLI parameters
+ * Dependencies: OpenCode plugin API
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Available skills and detail settings
+ * Outputs: Formatted skill catalog
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Formatted skill catalog
+ * Recovery: Restore the previous plugin version.
+ * Example: Load through the OpenCode plugin configuration
+ */
 function compactCatalog(catalog, details) {
   const entries = [...catalog.matchAll(/<skill>([\s\S]*?)<\/skill>/g)];
   const lines = [];

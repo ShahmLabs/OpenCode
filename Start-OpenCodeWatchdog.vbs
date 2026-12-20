@@ -1,3 +1,20 @@
+' Summary: Launch the PowerShell watchdog without a console.
+' Description: MonitorBoot or MonitorSession uses sibling watchdog script to produce watchdog process.
+' Name: Start-OpenCodeWatchdog.vbs
+' Component: OpenCode
+' Maintainer: HomeLab
+' Execution: Windows host
+' Trigger: MonitorBoot or MonitorSession
+' Parameters: No required CLI parameters
+' Dependencies: Script Host and Windows PowerShell
+' Permissions: Current user with access to the managed profile
+' Inputs: Sibling watchdog script
+' Outputs: Watchdog process
+' Logging: Runtime watchdog.log and task history
+' ExitCodes: Check host or child process status on failure
+' SideEffects: Watchdog process
+' Recovery: Check task history and the watchdog log.
+' Example: Inspect Start-OpenCodeWatchdog.vbs before invoking through MonitorBoot or MonitorSession
 Option Explicit
 
 Dim shell, files, script, command

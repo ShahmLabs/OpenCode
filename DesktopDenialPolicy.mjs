@@ -1,3 +1,22 @@
+/**
+ * Summary: Handle desktop denials in the current session.
+ * Description: Plugin import uses permission events to produce desktop decision state.
+ * Name: DesktopDenialPolicy.mjs
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: Plugin import
+ * Parameters: No required CLI parameters
+ * Dependencies: OpenCode plugin API
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Permission events
+ * Outputs: Desktop decision state
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Desktop decision state
+ * Recovery: Inspect session state before retrying.
+ * Example: Load through the OpenCode plugin configuration
+ */
 import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
 import { isAbsolute, join, win32 } from 'node:path';
 
@@ -37,7 +56,7 @@ export default {
     const workspace = process.env.OPENCODE_ACCEPTANCE_DESKTOP_WORKSPACE;
     // Desktop can start its bundled CLI without the launcher's XDG variables.
     const stateHome = process.env.XDG_STATE_HOME ||
-      (process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'OpenCode-Local27B', 'state'));
+      (process.env.LOCALAPPDATA && join('D:/AI/OpenCode/Runtime', 'state'));
     const stateDirectory = stateHome && isAbsolute(stateHome) && join(stateHome, 'guardian-desktop-denials');
     let listening = false;
 

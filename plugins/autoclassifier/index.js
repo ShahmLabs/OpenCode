@@ -1,3 +1,22 @@
+/**
+ * Summary: Classify tool requests and route policy decisions.
+ * Description: Plugin import uses session and tool events to produce review decisions and workflow state.
+ * Name: index.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: Plugin import
+ * Parameters: No required CLI parameters
+ * Dependencies: OpenCode and local classifier
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Session and tool events
+ * Outputs: Review decisions and workflow state
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Review decisions and workflow state
+ * Recovery: Inspect classifier logs before retrying.
+ * Example: Load through the OpenCode plugin configuration
+ */
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freemem } from 'node:os';
@@ -103,7 +122,7 @@ export default {
   id: 'local-autoclassifier',
   async setup(ctx) {
     // Use the same preflight rules as the installed Guardian plugin, without patching its cache.
-    const cache = join(process.env.LOCALAPPDATA, 'OpenCode-Local27B/cache/opencode/npm/opencode-guardian@0.19.0');
+    const cache = join('D:/AI/OpenCode/Runtime/cache/opencode/npm/opencode-guardian@0.19.0');
     const version = (await readdir(cache)).filter(name => /^\d+$/.test(name)).sort().at(-1);
     const { evaluatePreflight, GuardianPreflightError } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/preflight.js')).href);

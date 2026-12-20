@@ -1,3 +1,22 @@
+/**
+ * Summary: Persist and retrieve session checkpoints.
+ * Description: Plugin import uses session id and working directory to produce workflow checkpoint files.
+ * Name: recovery.js
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Imported module
+ * Trigger: Plugin import
+ * Parameters: No required CLI parameters
+ * Dependencies: Node.js
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Session ID and working directory
+ * Outputs: Workflow checkpoint files
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Module errors propagate to the host
+ * SideEffects: Workflow checkpoint files
+ * Recovery: Restore a verified checkpoint before resuming.
+ * Example: Load through the OpenCode plugin configuration
+ */
 import { controlError, inventoryConnection, inventoryProbe } from './browser.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -16,7 +35,7 @@ const objective = goal => String(goal ?? '').split('\nUser correction: ').map(sa
 
 export function checkpoint(sessionID, directory) {
   if (!process.env.LOCALAPPDATA || !/^ses_[a-zA-Z0-9]+$/.test(sessionID)) return;
-  const root = join(process.env.LOCALAPPDATA, 'OpenCode-Local27B', 'state', 'workflow');
+  const root = join('D:/AI/OpenCode/Runtime', 'state', 'workflow');
   const file = join(root, hash([directory, sessionID]) + '.json');
   return {
     read() {

@@ -1,18 +1,35 @@
+@rem Summary: Prepare the managed profile and run the selected client.
+@rem Description: Operator or watchdog uses cli options and workspace configuration to produce synchronized profile and service or client process.
+@rem Name: OpenCode.cmd
+@rem Component: OpenCode
+@rem Maintainer: HomeLab
+@rem Execution: Windows host
+@rem Trigger: Operator or watchdog
+@rem Parameters: CLI options and workspace configuration
+@rem Dependencies: Node.js and OpenCode
+@rem Permissions: Current user with access to the managed profile
+@rem Inputs: CLI options and workspace configuration
+@rem Outputs: Synchronized profile and service or client process
+@rem Logging: Caller diagnostics and errors
+@rem ExitCodes: Check host or child process status on failure
+@rem SideEffects: Synchronized profile and service or client process
+@rem Recovery: Stop the service and restore the profile copy.
+@rem Example: Inspect OpenCode.cmd before invoking through Operator or watchdog
 @echo off
 setlocal
-set "XDG_CONFIG_HOME=%LOCALAPPDATA%\OpenCode-Local27B\config"
-set "XDG_DATA_HOME=%LOCALAPPDATA%\OpenCode-Local27B\data"
-set "XDG_CACHE_HOME=%LOCALAPPDATA%\OpenCode-Local27B\cache"
-set "XDG_STATE_HOME=%LOCALAPPDATA%\OpenCode-Local27B\state"
-set "UV_CACHE_DIR=%LOCALAPPDATA%\OpenCode-Local27B\uv-cache"
-set "UV_TOOL_DIR=%LOCALAPPDATA%\OpenCode-Local27B\uv-tools"
-set "UV_PYTHON_INSTALL_DIR=%LOCALAPPDATA%\OpenCode-Local27B\uv-python"
+set "XDG_CONFIG_HOME=D:\AI\OpenCode\Runtime\config"
+set "XDG_DATA_HOME=D:\AI\OpenCode\Runtime\data"
+set "XDG_CACHE_HOME=D:\AI\OpenCode\Runtime\cache"
+set "XDG_STATE_HOME=D:\AI\OpenCode\Runtime\state"
+set "UV_CACHE_DIR=D:\AI\OpenCode\Runtime\uv-cache"
+set "UV_TOOL_DIR=D:\AI\OpenCode\Runtime\uv-tools"
+set "UV_PYTHON_INSTALL_DIR=D:\AI\OpenCode\Runtime\uv-python"
 set "PYTHONUTF8=1"
-set "PATH=%LOCALAPPDATA%\OpenCode-Local27B\gates\Scripts;%LOCALAPPDATA%\OpenCode-Local27B\tools;%PATH%"
-set "OPENCODE_EXE=%LOCALAPPDATA%\OpenCode-Local27B\node_modules\@opencode\cli-windows-x64-baseline\bin\opencode.exe"
+set "PATH=D:\AI\OpenCode\Runtime\gates\Scripts;D:\AI\OpenCode\Runtime\tools;%PATH%"
+set "OPENCODE_EXE=D:\AI\OpenCode\Runtime\node_modules\@opencode\cli-windows-x64-baseline\bin\opencode.exe"
 set "OPENCODE_PROFILE=%XDG_CONFIG_HOME%\opencode"
 if not exist "%OPENCODE_PROFILE%" mkdir "%OPENCODE_PROFILE%"
-if not exist "%LOCALAPPDATA%\OpenCode-Local27B\ShellBudget\powershell.exe" (
+if not exist "D:\AI\OpenCode\Runtime\ShellBudget\powershell.exe" (
   call "%~dp0Build-ShellBudget.cmd" || exit /b 1
 )
 if not exist "%OPENCODE_PROFILE%\plugins" (
