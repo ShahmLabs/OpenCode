@@ -210,3 +210,22 @@ test('one failed inspection after reassessment cannot block a different filter',
   start(state, shell('docker logs demo | Select-Object -Last 25'));
   assert.match(checkCall(state, shell('docker logs demo | Select-Object -Last 30')), /pending/);
 });
+
+test('new browser refs on the same page provide advice without blocking the next inspection', () => {
+  const state = workflow('Inspect the browser');
+  function inspectPage(ref, count = 3) {
+    const text = '  @e' + ref + ' [button] Items ' + count;
+    const event = { tool: 'execute', input: { code: 'return tools.browser.snapshot({tabID:"tab-1"})' },
+      status: 'completed', result: { metadata: { toolCalls: [{ tool: 'browser.snapshot', status: 'completed' }] },
+        content: [{ type: 'text', text }] } };
+    assert.ok(!checkCall(state, event));
+    recordResult(state, event);
+    const updates = [];
+    recoveryContext(state, updates, []);
+    assert.equal(event.result.content[0].text, text);
+    return updates.some(p => p.text.includes('Same visible page'));
+  }
+  assert.equal(inspectPage(1), false);
+  for (let i = 2; i <= 7; i++) assert.equal(inspectPage(i), true);
+  assert.equal(inspectPage(8, 4), false);
+});

@@ -3,6 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 
+export const delayPrefix = /^(?:[ \t]*Start-Sleep[ \t]+(?:-(?:Seconds|Milliseconds)[ \t]+)?\d+[ \t]*;[ \t]*)+/i;
+
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const inspect = /^(read|glob|grep|list|question|todowrite|skill|websearch|webfetch|browse_(status|tabs|snapshot))$/;
 const checks = /(?:^|\s)(test|build|check|lint|pytest|unittest|vitest)(?=\s|$)/;
@@ -95,7 +97,7 @@ export function outcome(event) {
   if (body?.error || body?.ok === false || body?.success === false || Number(body?.status) >= 400) return 'failed';
   if (result?.output?.shellID && exit == null) return 'running';
   // Error lines in retrieved logs describe the application, not the log reader.
-  if (event.tool === 'shell' && exit === 0 && /^try \{ docker(?:\.exe)? logs .* \} catch \{ throw \}; exit \$LASTEXITCODE$/i.test(event.input?.command))
+  if (event.tool === 'shell' && exit === 0 && /^try \{ docker(?:\.exe)? logs .* \} catch \{ throw \}; exit \$LASTEXITCODE$/i.test(event.input?.command?.replace(delayPrefix, '')))
     return 'completed';
   if (!inspect.test(event.tool) && /^(?:shell|execute|browse_|windows-mcp_)/.test(event.tool)) {
     if (/^Skipped[.: ]/i.test(text)) return 'skipped';
@@ -203,6 +205,12 @@ export function observe(state, event) {
       r.discovery = true;
   }
   const evidence = hash([event.tool === 'execute' ? group : key, text, event.result?.metadata?.exit]);
+  // Compare visible content for advice only. Generated refs still belong to the latest snapshot.
+  const snapshot = status === 'completed' && event.tool === 'execute' &&
+    event.result?.metadata?.toolCalls?.at(-1)?.tool === 'browser.snapshot' && text &&
+    hash([key, text.replace(/^([ \t]*)@e\d+(?=\s+\[)/gm, '$1@ref')]);
+  r.repeatedSnapshot = !!snapshot && r.snapshot === snapshot;
+  r.snapshot = snapshot || undefined;
   r.last = { tool: event.tool, status };
   r.lastKey = key;
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
@@ -278,6 +286,8 @@ export function recoveryContext(state, system, stable = system) {
       system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
   }
   if (!r) return;
+  if (r.repeatedSnapshot) system.push({ type: 'text', text:
+    'Same visible page again. Reuse this tab and the latest refs. Choose a different check or continue independent work instead of repeating navigation.' });
   if (r.discovery) system.push({ type: 'text', text:
     'Test discovery failed. Verify the working directory or mounted path and use the documented command. Zero tests do not verify the fix.' });
   // The live turn already contains the tool history. Keep short hints within the runner's last checkpoint.

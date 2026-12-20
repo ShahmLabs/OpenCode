@@ -1,3 +1,4 @@
+import { delayPrefix } from './recovery.js';
 import { placeholder, masked } from './session-auth.js';
 
 export const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
@@ -16,16 +17,18 @@ function codeIssue(code) {
   if (/(?:^|[^\w$.])(?:setTimeout|setInterval|sleep)\s*\(/.test(source)) return 'timer';
 }
 
-function windowsCommand(cmd) {
+function windowsCommand(command) {
+  const prefix = command.match(delayPrefix)?.[0] ?? '';
+  const cmd = command.slice(prefix.length);
   // PowerShell 5.1 treats merged stderr as failure even when Docker exited zero.
   const logs = /^(docker(?:\.exe)? logs [\w][\w.-]* 2>&1) \| (?:Select-String (?:-Pattern )?("[^"\r\n$\x60]+"|'[^'\r\n]+') \| )?Select-Object -Last (\d+)$/i.exec(cmd);
   if (logs) {
     const filter = logs[2] ? 'Select-String -ErrorAction Stop -Pattern ' + logs[2] + ' | ' : '';
-    return 'try { ' + logs[1] + ' | ForEach-Object { $_.ToString() } | ' + filter +
+    return prefix + 'try { ' + logs[1] + ' | ForEach-Object { $_.ToString() } | ' + filter +
       'Select-Object -ErrorAction Stop -Last ' + logs[3] + ' } catch { throw }; exit $LASTEXITCODE';
   }
   // Only native curl syntax. Leave Invoke-WebRequest parameters alone.
-  return cmd.replace(/^curl(?= +-(?:[sSfLkIi]+|-(?:silent|fail|head|location)) +)/i, 'curl.exe')
+  return prefix + cmd.replace(/^curl(?= +-(?:[sSfLkIi]+|-(?:silent|fail|head|location)) +)/i, 'curl.exe')
     .replace(/^(curl\.exe +-[sSfLkIi]+ +-o +)\/dev\/null(?= +)/i, '$1NUL');
 }
 

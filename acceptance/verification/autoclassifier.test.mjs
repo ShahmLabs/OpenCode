@@ -925,17 +925,20 @@ test('a missing built-in inventory recovers in the same chat without changing pr
 
 test('PowerShell preserves native log status and curl flags without altering arbitrary pipelines', () => {
   const command = cmd => JSON.parse(prepareCalls([{ function: { name: 'shell', arguments: JSON.stringify({ command: cmd }) } }])[0].function.arguments).command;
-  for (const tail of ['Select-Object -Last 5', 'Select-String "one|two" | Select-Object -Last 10']) {
-    const fixed = command('docker logs demo 2>&1 | ' + tail);
-    assert.match(fixed, /exit \$LASTEXITCODE$/);
-    assert.equal(command(fixed), fixed);
-    const status = exit => outcome({ tool: 'shell', status: 'completed', input: { command: fixed },
-      result: { metadata: { exit }, content: [{ type: 'text', text: 'Error: previous application failure' }] } });
-    assert.equal(status(0), 'completed');
-    assert.equal(status(1), 'failed');
+  for (const prefix of ['', 'Start-Sleep -Seconds 15; ', 'Start-Sleep -Milliseconds 10; ']) {
+    for (const tail of ['Select-Object -Last 5', 'Select-String "one|two" | Select-Object -Last 10']) {
+      const fixed = command(prefix + 'docker logs demo 2>&1 | ' + tail);
+      assert.ok(fixed.startsWith(prefix + 'try {'));
+      assert.match(fixed, /exit \$LASTEXITCODE$/);
+      assert.equal(command(fixed), fixed);
+      const status = exit => outcome({ tool: 'shell', status: 'completed', input: { command: fixed },
+        result: { metadata: { exit }, content: [{ type: 'text', text: 'Error: previous application failure' }] } });
+      assert.equal(status(0), 'completed');
+      assert.equal(status(1), 'failed');
+    }
   }
   assert.equal(command('curl -s -o /dev/null -w "%{http_code}" http://localhost/'), 'curl.exe -s -o NUL -w "%{http_code}" http://localhost/');
-  for (const cmd of ['docker logs demo 2>&1 | Select-Object -Last 5; Get-Date', 'curl -Uri http://localhost/', 'echo "curl -s"', 'docker logs demo | Out-File output.txt'])
+  for (const cmd of ['Start-Sleep $delay; docker logs demo 2>&1 | Select-Object -Last 5', 'docker logs demo 2>&1 | Select-Object -Last 5; Get-Date', 'curl -Uri http://localhost/', 'echo "curl -s"', 'docker logs demo | Out-File output.txt'])
     assert.equal(command(cmd), cmd);
 });
 
