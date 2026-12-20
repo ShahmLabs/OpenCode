@@ -2,7 +2,6 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
@@ -20,7 +19,7 @@ Apply the first matching rule. Output only the specified response.
 const skippedTool = 'classifier_skipped';
 
 function recoverAuth(turn, tools, alone) {
-  if (!turn || turn.clarify || turn.state.restricted || turn.state.files || turn.state.controlStopped || turn.review || turn.memoryPaused) return;
+  if (!turn || turn.clarify || turn.state.restricted || turn.state.files || turn.state.controlStopped || turn.memoryPaused) return;
   turn.warning = continueAuth;
   if (!alone || turn.authRecovery) return;
   const probe = turn.state.browser?.order[0] === 'opera' && !turn.checkedBrowse &&
@@ -95,30 +94,7 @@ async function classify(model, goal, tool, input) {
   return answer;
 }
 
-async function reviewPlan(ctx, turn, sessionID, correction, signal) {
-  const form = await ctx.session.form.create({
-    sessionID, title: 'Proposed change of scope',
-    fields: [{ key: 'plan', type: 'string', title: 'Proposed plan — ' + correction + '\nType yes to accept or enter a replacement.',
-      required: true, minLength: 1 }],
-  });
-  for (;;) {
-    const { state } = await ctx.session.form.get({ sessionID, formID: form.id });
-    if (state.status !== 'pending') {
-      const answer = state.answer?.plan?.trim();
-      if (!answer || /^(no|cancel|stop|reject)[.!]?$/i.test(answer)) throw new Error('Plan review cancelled');
-      const plan = /^yes[.!]?$/i.test(answer) ? correction : answer;
-      if (!/[\p{L}\p{N}]/u.test(plan)) {
-        turn.clarify = true;
-        return;
-      }
-      await ctx.session.synthetic({ sessionID, text: plan, description: 'User-approved correction',
-        delivery: 'steer', resume: true });
-      turn.goal += '\nUser correction: ' + plan;
-      return;
-    }
-    await delay(500, undefined, { signal });
-  }
-}
+const relevanceNote = 'This action might be unrelated to the request. Check its result against the original goal.';
 
 export default {
   id: 'local-autoclassifier',
@@ -166,7 +142,7 @@ export default {
       const turn = turns.get(event.sessionID);
       const retry = async hint => {
         if (repairing.has(event.sessionID) || !turn?.model || turn.state.controlStopped || turn.state.restricted ||
-            turn.review || turn.memoryPaused || turn.clarify ||
+            turn.memoryPaused || turn.clarify ||
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
         repairing.add(event.sessionID);
@@ -344,7 +320,6 @@ export default {
       if (tool === 'subagent' && input.agent === 'helper' && Buffer.byteLength(input.prompt ?? '') > 2800) {
         return skip(event, 'Shorten the helper prompt to 2800 UTF-8 bytes to fit the resident 4K context.');
       }
-      if (turn?.review) return skip(event, 'Skipped while the plan was under review.');
       if (/^(edit|write|apply_patch)$/.test(tool) && masked.test(JSON.stringify(input)) &&
           (masked.test(input.oldString ?? '') || /(?:password|secret|token|cookie|authorization|bearer|api[_-]?key|credential|VALUES\s*\()[^\n]{0,100}\[(?:REDACTED|MASKED)\]/i.test(JSON.stringify(input)))) {
         if (turn) {
@@ -425,24 +400,12 @@ export default {
           turn.warning ??= reason;
         }
       }
-      if (turn.review || turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
-      if (decision.startsWith('CORRECT')) {
-        const proposal = decision.slice(7).trim().replace(/\s+/g, ' ');
+      if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
+      const advisory = decision.startsWith('CORRECT');
+      if (advisory) {
         const consequential = /\b(?:push|publish|deploy|delete|remove-item|rm|drop|reset|upload|send|purchase)\b/i.test(
           tool + ' ' + (input.command ?? input.code ?? ''));
-        if (!consequential || proposal.length > 240 || /password|token|secret|bearer|api.key|https?:\/\//i.test(proposal)) {
-          turn.warning = 'The proposed tool call was skipped. Recheck the original request and choose a different permitted step. Ask only if a user decision is essential.';
-          return stopCall('Skipped because this action may conflict with the request. Reassess without changing the goal.');
-        }
-        turn.review = true;
-        try {
-          await reviewPlan(ctx, turn, sessionID, proposal, controller.signal);
-        } catch (error) {
-          void ctx.session.interrupt({ sessionID, resume: false }).catch(() => {});
-          throw error;
-        }
-        if (turn.clarify) return skip(event, 'Skipped. No correction was approved. Explain what was proposed and why it paused. Do not retry.');
-        return skip(event, 'Skipped. Follow the plan approved by the user.');
+        if (consequential) decision = 'ASK scope';
       }
       const publishing = tool === 'shell' &&
         input.command?.match(/(?:^|[;&|\r\n])\s*(?:rtk\s+)?(git push|(?:npm|pnpm|yarn|uv) publish|gh (?:release|pr) create)(?:\s|$)/i)?.[1];
@@ -468,7 +431,7 @@ export default {
           throw error;
         }
       }
-      if (turn.review || turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
+      if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
       if (mode === 'opera') {
         try {
           await readyOpera(controller.signal);
@@ -494,6 +457,7 @@ export default {
       store(sessionID)?.save(turn.state);
       if (tool === 'browse_status') turn.checkedBrowse = true;
       turn.allowed.add(id);
+      if (advisory) (turn.advisories ??= new Set()).add(id);
       if (localInspection) (turn.inspections ??= new Set()).add(id);
     });
     await ctx.permission.hook('evaluate', event => {
@@ -547,6 +511,11 @@ export default {
         }
       }
       recordResult(turn.state, event);
+      if (turn.advisories?.delete(event.id)) {
+        if (event.status === 'completed' && Array.isArray(event.result?.content)) {
+          event.result.content = [...event.result.content, { type: 'text', text: relevanceNote }];
+        } else turn.warning ??= relevanceNote;
+      }
       store(event.sessionID)?.save(turn.state);
     });
     return () => controller.abort();

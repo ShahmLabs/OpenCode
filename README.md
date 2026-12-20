@@ -14,7 +14,7 @@ The hidden `OpenCode Watchdog (Boot)` Windows task starts at boot or sign-in und
 
 The shared Windows-MCP server identifies windows by process and window ID. Use accessibility inspection, activation, and text editing on elements in the selected window. OpenApp uses exact Windows Start Menu names. The activity indicator spans Windows actions until the active OpenCode turn ends. With multiple simultaneous sessions it clears one second after the last Windows action. Explicitly focusing a window changes focus on the shared desktop. Use the Kali skill for local read-only package and file integrity checks.
 
-The autoclassifier sends the active Ollama model a separate request containing only its review instructions, the current goal, and the proposed tool call. Routine inspections skip inference. Routine mismatches skip the call and ask the agent to reassess. For consequential conflicts the question shows the proposed plan. Type `yes` to accept or enter a replacement. The original call is discarded. Cancelling stops the session.
+The autoclassifier sends the active Ollama model a separate request containing only its review instructions, the current goal, and the proposed tool call. Routine inspections skip inference. A possible mismatch adds a note to the tool result. Consequential actions flagged for a scope conflict use native approval. Approving runs the original action.
 
 Guardian 0.19.0 reports categories. Destructive findings in critical mode block execution. Commit wording and truncation warnings go to the agent. Other findings and classifier requests use native approval. A failed classification or a timeout after 12 seconds requires native review.
 

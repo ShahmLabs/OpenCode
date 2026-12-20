@@ -5,7 +5,7 @@ import { createServer } from 'node:http';
 import { reviewObjective, checkVerdict, filterStream, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
-async function setup(t, answer, state) {
+async function setup(t, answer) {
   const hooks = {};
   const hook = async (name, fn) => { hooks[name] = fn; };
   const calls = [];
@@ -25,10 +25,6 @@ async function setup(t, answer, state) {
     permission: { hook, assert: async request => { hooks.review = request; calls.push(request.action); } },
     session: {
       hook,
-      form: {
-        create: async form => { calls.push(form.fields[0].title); return { id: 'form' }; },
-        get: async () => ({ state }),
-      },
       synthetic: async event => calls.push(event.text),
       interrupt: async () => calls.push('stop'),
     },
@@ -518,33 +514,41 @@ test('a stopped Windows action cannot migrate to a browser, but inspection and e
   assert.equal(next.tool, control.tool);
 });
 
-test('approval steers the next step and discards the original batch', async t => {
-  const { hooks, before, calls } = await setup(t, 'CORRECT Run tests locally', {
-    status: 'answered', answer: { plan: 'Run only unit tests' },
-  });
-  const original = before('git push');
-  const sibling = before('npm publish');
-  assert.equal(hooks.skipped.options.codemode, true);
-  for (const call of [await original, await sibling, await before('npm publish')]) {
-    assert.equal(call.tool, hooks.skipped.name);
-    assert.match((await hooks.skipped.execute(call.input)).content[0].text, /Skipped/);
-  }
-  const [visible, correction] = calls.filter(call => typeof call === 'string');
-  assert.match(visible, /Run tests locally/);
-  assert.equal(correction, 'Run only unit tests');
-});
-
-test('a routine mismatch skips the call without requesting a plan or granting approval', async t => {
-  const { before, calls } = await setup(t, 'CORRECT Check the status first');
-  assert.equal((await before('Start-Sleep 1')).tool, 'classifier_skipped');
+test('routine relevance warnings preserve the command, result and independent siblings', async t => {
+  const { hooks, before, calls } = await setup(t, 'CORRECT Try a different step');
+  const command = "(-join (1..32 | ForEach-Object { '{0:x2}' -f (Get-Random -Minimum 0 -Maximum 256) }))";
+  const event = await before(command);
+  assert.equal(event.tool, 'shell');
+  assert.deepEqual(event.input, { command });
+  const sibling = { sessionID: 'session', id: 'sibling', tool: 'read', input: { path: 'README.md' } };
+  await hooks['execute.before'](sibling);
+  const result = { content: [{ type: 'text', text: 'fixture' }], metadata: { exit: 0 } };
+  await hooks['execute.after']({ ...event, status: 'completed', result });
+  assert.equal(result.content[0].text, 'fixture');
+  assert.match(result.content[1].text, /might be unrelated/);
+  assert.equal(result.metadata.exit, 0);
+  const other = { content: [] };
+  await hooks['execute.after']({ ...sibling, status: 'completed', result: other });
+  assert.deepEqual(other.content, []);
   assert.equal(calls.length, 1);
 });
 
-test('yes accepts only the proposal visible in the question', async t => {
-  const { before, calls } = await setup(t, 'CORRECT Run tests locally', { status: 'answered', answer: { plan: 'yes' } });
-  assert.equal((await before('git push')).tool, 'classifier_skipped');
-  assert.match(calls.at(-2), /Run tests locally/);
-  assert.equal(calls.at(-1), 'Run tests locally');
+test('a consequential mismatch uses native review and preserves the approved action', async t => {
+  const { before, calls } = await setup(t, 'CORRECT Run tests locally');
+  const event = await before('git push');
+  assert.equal(event.tool, 'shell');
+  assert.equal(event.input.command, 'git push');
+  assert.deepEqual(calls.filter(c => typeof c === 'string'), ['review']);
+});
+
+test('a relevance warning never echoes the classifier suggestion', async t => {
+  const { before, hooks } = await setup(t, 'CORRECT token private-fixture');
+  const event = await before('Start-Sleep 1');
+  const result = { content: [], metadata: { exit: 1 } };
+  await hooks['execute.after']({ ...event, status: 'completed', result });
+  assert.match(result.content[0].text, /might be unrelated/);
+  assert.doesNotMatch(JSON.stringify(result), /private-fixture/);
+  assert.equal(result.metadata.exit, 1);
 });
 
 test('a status question preserves the original classifier goal', async t => {
@@ -554,18 +558,6 @@ test('a status question preserves the original classifier goal', async t => {
   await before('npm test');
   assert.equal(calls[0].goal, 'Test locally');
   assert.ok(context.system.some(part => part.text.includes('Answer the status question')));
-});
-
-test('punctuation in a correction form does not approve or repeat the call', async t => {
-  const { hooks, before, calls, context } = await setup(t, 'CORRECT Run tests locally', {
-    status: 'answered', answer: { plan: '?' },
-  });
-  const call = await before('npm publish');
-  assert.equal(call.tool, hooks.skipped.name);
-  assert.match(call.input.id, /No correction was approved/);
-  assert.ok(!calls.includes('?'));
-  hooks.context(context);
-  assert.deepEqual(context.tools, {});
 });
 
 test('stopping desktop control blocks retries through the browser and allows independent work', async t => {
@@ -586,12 +578,6 @@ test('stopping desktop control blocks retries through the browser and allows ind
   await hooks.context(context);
   assert.ok(context.tools.shell);
   assert.equal((await before('pwd')).tool, 'shell');
-});
-
-test('cancelling a correction stops the session', async t => {
-  const { before, calls } = await setup(t, 'CORRECT Run tests locally', { status: 'cancelled' });
-  await assert.rejects(before('git push'), /cancelled/);
-  assert.equal(calls.at(-1), 'stop');
 });
 
 test('skipped or failed sign-in is not completion evidence', () => {
