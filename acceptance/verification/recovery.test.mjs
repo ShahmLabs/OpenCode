@@ -122,7 +122,8 @@ test('a delayed acknowledgment is reconciled once from the matching session call
 test('reassessment permits one new recovery and preserves unrelated work', () => {
   const state = workflow('Check a service');
   for (let i = 0; i < 4; i++) recordResult(state, shell('check ' + i));
-  assert.match(checkCall(state, shell('verify')), /progress/);
+  assert.equal(checkCall(state, shell('verify')), undefined);
+  assert.match(checkCall(state, shell('check 3')), /already failed/);
   recordResult(state, { tool: 'read', input: { path: 'config.json' }, status: 'completed' });
   assert.equal(checkCall(state, shell('verify')), undefined);
   recordResult(state, shell('verify'));

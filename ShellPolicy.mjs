@@ -84,11 +84,8 @@ function limitedOpen(tools) {
             await tabs.focus({ tabID: target.id });
           if (exact) return exact;
           const moved = await browser.navigate({ tabID: target.id, url: input.url });
-          if (moved?.id === target.id) return moved;
-          const updated = await tabs.list({});
-          const tab = (Array.isArray(updated) ? updated : updated.tabs).find(t => t.id === target.id);
-          if (!tab) throw new Error('The tab closed during navigation. Refresh the tab list.');
-          return tab;
+          // Navigation may acknowledge the action without returning a tab object.
+          return moved?.id === target.id ? moved : { id: target.id };
         }
       }
       if (live.length >= 3) {
@@ -100,6 +97,18 @@ function limitedOpen(tools) {
     return result;
   }
   return open;
+}
+
+async function stableSnapshot(tools, input) {
+  try {
+    return await tools.browser.snapshot(input);
+  } catch (error) {
+    if (!input?.tabID || !String(error?.message ?? error).includes('[browser.document_changed]')) throw error;
+    const state = await tools.browser.tabs.list({});
+    const live = Array.isArray(state) ? state : state?.tabs;
+    if (!Array.isArray(live) || !live.some(tab => tab.id === input.tabID)) throw error;
+    return tools.browser.snapshot(input);
+  }
 }
 
 export default {
@@ -141,12 +150,20 @@ export default {
         browserCalls.set(event.sessionID, release);
         event.signal?.addEventListener('abort', release, { once: true });
         // Code Mode namespaces are host functions. Leave their bindings intact.
+        let open = false, snapshot = false;
         const code = event.input.code.replace(
-          /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])\s*(?:\??\.\s*tabs\b|\[['"]tabs['"]\])\s*(?:\??\.\s*open\b|\[['"]open['"]\]))/g,
-          (match, call) => call ? '__openTab' : match);
-        if (code !== event.input.code) {
-          event.input.code = 'const __openTab = (' + limitedOpen.toString() + ')(tools);\n' + code;
-        }
+          /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])\s*(?:(?:\??\.\s*snapshot\b|\[['"]snapshot['"]\])|(?:\??\.\s*tabs\b|\[['"]tabs['"]\])\s*(?:\??\.\s*open\b|\[['"]open['"]\])))/g,
+          (match, call) => {
+            if (!call) return match;
+            if (call.includes('snapshot')) {
+              snapshot = true;
+              return '__snapshot';
+            }
+            open = true;
+            return '__openTab';
+          });
+        event.input.code = (open ? 'const __openTab = (' + limitedOpen.toString() + ')(tools);\n' : '') +
+          (snapshot ? 'const __snapshot = input => (' + stableSnapshot.toString() + ')(tools, input);\n' : '') + code;
       }
       if (event.tool !== 'shell' || !event.id || typeof event.input?.command !== 'string') return;
       const cmd = event.input.command;

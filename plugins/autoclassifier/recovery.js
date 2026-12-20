@@ -49,8 +49,8 @@ export function strategy({ tool, input = {} }) {
   const code = (input.command ?? input.code ?? '').trim().toLowerCase();
   if (!code) return operation({ tool, input });
   const cwd = input.cwd ?? input.workdir;
-  if (/tools\.browser\.tabs\.list\b/.test(code) && !/tools\.browser\.tabs\.(?:open|close|focus)\b/.test(code))
-    return hash([cwd, 'tab inventory', code.match(/tools\.browser\.(?!tabs)\w+/)?.[0]]);
+  if (/tools\.browser\.tabs\.list\b/.test(code) && !/(?:__opentab|__snapshot|tools\.browser\.(?!tabs\.list\b))/.test(code))
+    return hash([cwd, 'tab inventory', null]); // Preserve saved inventory keys.
   const url = code.match(/https?:\/\/[^\s"'?]+/i)?.[0];
   if (url) return hash([cwd, 'request', url, code.match(/\b(get|post|put|delete|patch)\b/)?.[0] ?? 'get']);
   const module = code.match(/(?:\bimport\s+|\brequire\s*\(\s*['"]|\bfrom\s+['"]?|\b(?:pip3?|npm|pnpm|yarn|uv pip)\s+(?:install|add|i)\s+)([\w.-]+)/)?.[1];
@@ -150,7 +150,6 @@ export function guard(state, event) {
   if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
   if (r.attempts[group] >= 2 && !r.reassessed) return 'This strategy failed twice. Inspect new evidence before trying a corrected approach.';
   if (r.diagnose && r.diagnose === group) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
-  if (r.unchanged >= 4) return 'No measurable progress. Inspect relevant evidence before another action or report the blocker.';
 }
 
 export function observe(state, event) {

@@ -32,7 +32,7 @@ export function workflow(goal, previous, directory = process.cwd()) {
   const newTask = /^(?:new (?:task|topic|review)|unrelated|end (?:the |this )?review|forget the review|switch topics)\b/i.test(goal.trim());
   if (previous && !newTask && !previous.report && !files && !sensitive.test(goal) &&
       /^(?:no\b|actually|also|and\b|instead|continue\b|correction\b|please also)/i.test(goal.trim())) {
-    return { ...previous, goal: previous.goal + '\nUser correction: ' + goal, repeats: 0, checked: false };
+    return { ...previous, goal: previous.goal + '\nUser correction: ' + goal, checked: false };
   }
   const followup = previous?.report && !newTask && !files &&
     (previous.files || /^(?:no\b|actually|also|and|what about|update|expand|revise|correct|check again)\b/i.test(goal.trim()));
@@ -101,7 +101,6 @@ export function addContext(state, system, messages, warning) {
 }
 
 export function checkCall(state, event) {
-  if (state.repeats >= 3) return 'Repeated blocked calls. Stop and report the blocker.';
   if (state.files && (event.tool !== 'read' || !event.input.path ||
     !state.files.includes(resolve(state.directory, event.input.path).toLowerCase()))) {
     return 'Use only the named files. Report missing information.';

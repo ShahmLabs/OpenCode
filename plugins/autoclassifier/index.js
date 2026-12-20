@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
+import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, noAction } from './response.js';
 import { available, localBrowser } from './local-browser.js';
@@ -20,7 +20,7 @@ Apply the first matching rule. Output only the specified response.
 const skippedTool = 'classifier_skipped';
 
 function recoverAuth(turn, tools, alone) {
-  if (!turn || turn.clarify || turn.state.repeats >= 3 || turn.state.restricted || turn.state.files || turn.state.controlStopped || turn.review || turn.memoryPaused) return;
+  if (!turn || turn.clarify || turn.state.restricted || turn.state.files || turn.state.controlStopped || turn.review || turn.memoryPaused) return;
   turn.warning = continueAuth;
   if (!alone || turn.authRecovery) return;
   const probe = turn.state.browser?.order[0] === 'opera' && !turn.checkedBrowse &&
@@ -130,6 +130,7 @@ export default {
       join(cache, version, 'node_modules/opencode-guardian/dist/preflight.js')).href);
     const turns = new Map();
     const repairing = new Set();
+    const formatHint = 'The previous action did not run. Use one advertised function via structured tool calling. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
     const local = available(ctx.location?.directory);
@@ -165,7 +166,7 @@ export default {
       const turn = turns.get(event.sessionID);
       const retry = async hint => {
         if (repairing.has(event.sessionID) || !turn?.model || turn.state.controlStopped || turn.state.restricted ||
-            turn.review || turn.memoryPaused || turn.clarify || turn.state.repeats >= 3 ||
+            turn.review || turn.memoryPaused || turn.clarify ||
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
         repairing.add(event.sessionID);
@@ -176,7 +177,9 @@ export default {
       const validate = async proposed => {
         let hint;
         const calls = prepareCalls(proposed, (alone, reason) => {
-          if (reason === 'timer') {
+          if (reason === 'format') {
+            hint = formatHint;
+          } else if (reason === 'timer') {
             if (turn) turn.warning = timerHint;
             hint = timerHint;
           } else {
@@ -189,7 +192,7 @@ export default {
         return { calls: result?.call ? prepareCalls([result.call]) : [], content: result?.content };
       };
       if (type.includes('text/event-stream')) {
-        event.response = filterStream(event.response, calls => !calls && retry(), review, validate);
+        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
@@ -248,6 +251,19 @@ export default {
         event.options.maxTokens = 1024;
         return;
       }
+
+      let missed = 0;
+      for (let i = event.messages.length - 1; i >= 0; i--) {
+        const message = event.messages[i];
+        if (message.role === 'tool' || message.role === 'user') break;
+        if (message.role === 'assistant' && message.content?.some?.(p => p.text === noAction)) missed++;
+        else if (message.role === 'assistant') break;
+      }
+      if (missed) {
+        event.system.push({ type: 'text', text: missed === 1 ? formatHint :
+          formatHint + ' Change approach. Use a simpler independent check or describe exactly what remains unverified.' });
+        if (missed === 1) repairing.delete(event.sessionID);
+      }
       event.messages = event.messages.filter(keepContextMessage);
       const previous = turns.get(event.sessionID);
       const directive = event.messages.flatMap(m => m.role === 'user' ? m.content : [])
@@ -296,9 +312,7 @@ export default {
         event.system.push({ type: 'text', text: 'The host is below its memory floor. Stop and report incomplete work. Do not try alternative scripts or edits.' });
         event.tools = {};
       }
-      if (state.repeats >= 3) event.system.push({ type: 'text', text:
-        'Stop this path. Give the specific blocker and the last verified result. Do not report completion.' });
-      if (previous?.clarify || state.restricted || state.repeats >= 3 || (state.checked && state.report && !state.save) ||
+      if (previous?.clarify || state.restricted || (state.checked && state.report && !state.save) ||
           (state.findings && unchanged(state))) {
         event.tools = {};
       } else if (state.files && event.tools) {
@@ -354,7 +368,6 @@ export default {
       const mode = integration(event);
       const browser = turn.state.browser ??= mode === 'builtin' || mode === 'opera' ? route('browser') : undefined;
       const stopCall = reason => {
-        if (!signIn.test(turn.goal)) turn.state.repeats = (turn.state.repeats ?? 0) + 1;
         store(sessionID)?.save(turn.state);
         return skip(event, reason);
       };
@@ -370,7 +383,6 @@ export default {
       }
       const blocked = checkCall(turn.state, event);
       if (blocked) {
-        if (!key) turn.state.repeats = (turn.state.repeats ?? 0) + 1;
         if (turn.state.files) throw new Error(blocked);
         return skip(event, blocked);
       }
@@ -470,7 +482,6 @@ export default {
         timer.unref?.();
         (turn.timers ??= new Map()).set(id, timer);
       }
-      turn.state.repeats = 0;
       store(sessionID)?.save(turn.state);
       if (tool === 'browse_status') turn.checkedBrowse = true;
       turn.allowed.add(id);
@@ -486,8 +497,7 @@ export default {
       if (turn && event.tool === 'shell' && /Shell paused under critical memory pressure/.test(event.error?.message))
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
-      if (repairing.has(event.sessionID) && outcome(event) === 'completed')
-        repairing.delete(event.sessionID);
+      repairing.delete(event.sessionID);
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
       turn.inspections?.delete(event.id);

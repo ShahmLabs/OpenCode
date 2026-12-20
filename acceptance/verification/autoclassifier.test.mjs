@@ -191,7 +191,7 @@ test('unsupported tool markup does not start an idle repair or override goal rev
   }
   assert.deepEqual(calls, []);
   let retry = false;
-  const mixed = stream([{ tool_calls: [{ index: 0 }] }, ...broken]);
+  const mixed = stream([{ tool_calls: [{ index: 0, function: { name: 'shell', arguments: '{"command":"pwd"}' } }] }, ...broken]);
   assert.match(await filterStream(mixed, value => { retry = !value; }).text(), /tool_calls/);
   const sample = stream([{ content: '~~~\n' }, ...broken]);
   assert.match(await filterStream(sample, () => { retry = true; }).text(), /oops/);
@@ -525,6 +525,14 @@ test('stopping desktop control blocks retries through the browser and allows ind
   const retry = { ...call, id: 'retry', tool: 'browse_tabs' };
   await hooks['execute.before'](retry);
   assert.equal(retry.tool, 'classifier_skipped');
+  for (let i = 0; i < 3; i++) {
+    const blocked = { ...call, id: 'blocked' + i };
+    await hooks['execute.before'](blocked);
+    assert.equal(blocked.tool, 'classifier_skipped');
+  }
+  context.tools = { shell: {} };
+  await hooks.context(context);
+  assert.ok(context.tools.shell);
   assert.equal((await before('pwd')).tool, 'shell');
 });
 
@@ -731,6 +739,16 @@ test('remove only standalone repair noise from model context, preserving origina
   assert.equal(JSON.parse(checkVerdict('{"verdict":"done","reason":"all done"}', 'Check the app', messages)).verdict, 'continue');
 });
 
+test('incomplete tool arguments never reach execution or suppress a valid sibling', () => {
+  const valid = { function: { name: 'shell', arguments: '{"command":"pwd"}' } };
+  for (const args of ['{"command":', 'null', '[]', '"plain text"', undefined]) {
+    const invalid = { function: { name: 'shell', arguments: args } };
+    let reason;
+    assert.deepEqual(prepareCalls([invalid, valid], (_, why) => { reason = why; }), [valid]);
+    assert.equal(reason, 'format');
+  }
+});
+
 test('malformed output gets one constrained regeneration before the idle hook', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const url = 'http://127.0.0.1:11434/v1/chat/completions';
@@ -765,6 +783,17 @@ test('malformed output gets one constrained regeneration before the idle hook', 
   assert.equal(result.at(-1).finish_reason, 'tool_calls');
   await send('shell', { command: 'pwd' });
   assert.equal(retries.length, 1);
+  const notice = { role: 'assistant', content: [{ type: 'text', text: 'No action ran. The model did not return a valid tool call.' }] };
+  const context = { sessionID: 'session', model: { id: 'active-model' }, messages: [notice], system: [] };
+  await hooks.context(context);
+  assert.deepEqual(context.messages, []);
+  assert.ok(context.system.some(part => part.text.includes('structured tool calling')));
+  await send('not_offered', {});
+  assert.equal(retries.length, 2);
+  context.messages = [notice, notice];
+  await hooks.context(context);
+  await send('shell', { command: 'pwd' });
+  assert.equal(retries.length, 2);
   assert.deepEqual(calls, []);
   for (const [name, args] of [['respond_without_action', { text: 'Already checked.' }],
     ['not_offered', {}], ['shell', { command: 'app login [MASKED]' }]]) {

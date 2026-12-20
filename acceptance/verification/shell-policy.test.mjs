@@ -84,6 +84,37 @@ test('Code Mode reuses live tabs across calls, including redirects and a full ta
   assert.notEqual((await visit(origin)).id, first.id);
 });
 
+test('a document change retries only the snapshot and never replays navigation', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const event = { sessionID: 'test', id: 'read', tool: 'execute', input: {
+    code: 'const t = await tools.browser.tabs.open({url:"https://example.org/a"}); return tools.browser.snapshot({tabID:t.id})',
+  } };
+  hooks['execute.before'](event);
+  const run = new (async () => {}).constructor('tools', event.input.code);
+  const tab = { id: 'one', url: 'https://example.org/' };
+  const calls = [];
+  const browser = {
+    tabs: { open: assert.fail, list: async () => { calls.push('list'); return { tabs: [tab] }; } },
+    navigate: async () => { calls.push('navigate'); },
+    snapshot: async ({ tabID }) => {
+      calls.push(tabID);
+      if (calls.length === 3) throw new Error('[browser.document_changed]');
+      return 'ready';
+    },
+  };
+  assert.equal(await run({ browser }), 'ready');
+  assert.deepEqual(calls, ['list', 'navigate', 'one', 'list', 'one']);
+  for (const reason of ['[browser.document_changed]', 'permission denied']) {
+    calls.length = 0;
+    browser.snapshot = async () => { calls.push('read'); throw new Error(reason); };
+    await assert.rejects(run({ browser }), { message: reason });
+    assert.equal(calls.length, reason === 'permission denied' ? 3 : 5);
+  }
+  hooks['execute.after'](event);
+});
+
 test('missing browser, abort and unrelated scripts do not poison later calls', async () => {
   const hooks = {};
   const hook = async (name, fn) => { hooks[name] = fn; };

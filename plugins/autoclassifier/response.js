@@ -13,15 +13,16 @@ function unsupportedTimer(code) {
 // here, including values split across multiple streaming chunks.
 function prepareCall(call) {
   const fn = call.function;
-  if (!fn?.arguments) return;
+  if (!fn?.name || typeof fn.arguments !== 'string') return 'format';
   let input;
   try { input = JSON.parse(fn.arguments); } catch {
-    if (!masked.test(fn.arguments)) return;
+    return masked.test(fn.arguments) ? 'auth' : 'format';
   }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return 'format';
   const cmd = fn.name === 'shell' && input?.command;
   const inlineSecret = typeof cmd === 'string' && /\bcurl(?:\.exe)?\b/i.test(cmd) &&
     /(?:["'](?:password|token|secret|api[_-]?key)["']\s*:\s*["'][^"']+|\bAuthorization:\s*(?:Bearer|Basic)\s+\S+)/i.test(cmd.replaceAll('\\"', '"'));
-  if (!input || inlineSecret || placeholder(fn.name, input)) return 'auth';
+  if (inlineSecret || placeholder(fn.name, input)) return 'auth';
   if (fn.name === 'execute' && typeof input.code === 'string' && unsupportedTimer(input.code)) return 'timer';
   if (typeof cmd === 'string') {
     // Translate only a terminal, simple, case-insensitive grep pipeline.
@@ -177,8 +178,9 @@ export function filterStream(response, onMalformed, review, validate = calls => 
       }
       delete delta.tool_calls;
     }
+    let notice;
     if (choice.finish_reason && tools.size) {
-      const notice = await flushTools(controller);
+      notice = await flushTools(controller);
       if (notice) {
         choice.finish_reason = 'stop';
         delta.content = notice;
@@ -219,6 +221,7 @@ export function filterStream(response, onMalformed, review, validate = calls => 
           if (notice) output += notice;
         } else if (repair?.content) output += repair.content;
         else if (!calls) output += noAction;
+        else output += notice ?? '';
       }
       delta.content = output;
     }
