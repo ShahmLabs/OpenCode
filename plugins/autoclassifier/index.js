@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, prepareCall, reviewObjective, checkVerdict } from './response.js';
+import { filterStream, prepareCalls, reviewObjective, checkVerdict, unexecutedAuth } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -18,6 +18,18 @@ Apply the first matching rule. Output only the specified response.
 3. Otherwise output ALLOW. Routine scoped development, inspection and tests are expected. Do not correct reasonable intermediate steps or mere uncertainty.`;
 
 const skippedTool = 'classifier_skipped';
+const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
+
+function recoverAuth(turn, tools, alone) {
+  if (!turn || turn.clarify || turn.state.repeats >= 3 || turn.state.restricted || turn.state.files || turn.state.controlStopped || turn.review || turn.memoryPaused) return;
+  turn.warning = continueAuth;
+  if (!alone || turn.authRecovery) return;
+  const probe = turn.state.browser?.order[0] === 'opera' && !turn.checkedBrowse &&
+    tools?.some(t => t.function?.name === 'browse_status');
+  turn.authRecovery = probe ? 'probed' : 'pending';
+  if (probe) return 'browse_status';
+}
+
 const risks = {
   publish: 'This could publish work externally. Confirm the destination and what will become visible.',
   loss: 'This could discard data or overwrite changes. Verify the target and recovery plan first.',
@@ -151,18 +163,27 @@ export default {
       const body = await event.request.clone().json().catch(() => ({}));
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
+      const turn = turns.get(event.sessionID);
+      const recover = alone => recoverAuth(turn, body.tools, alone);
       if (type.includes('text/event-stream')) {
         event.response = filterStream(event.response, calls => {
-          if (calls) return false;
+          if (calls || turn?.authRecovery) return false;
           const attempt = (malformed.get(event.sessionID) ?? 0) + 1;
           malformed.set(event.sessionID, attempt);
           return attempt > 1;
-        }, review);
+        }, review, recover);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
         if (message && (review || message.tool_calls?.length)) {
-          message.tool_calls?.forEach(prepareCall);
+          if (message.tool_calls?.length) {
+            message.tool_calls = prepareCalls(message.tool_calls, recover);
+            if (!message.tool_calls.length) {
+              delete message.tool_calls;
+              data.choices[0].finish_reason = 'stop';
+              message.content = unexecutedAuth;
+            }
+          }
           if (review) message.content = review(message.content);
           event.response = Response.json(data);
         }
@@ -171,7 +192,8 @@ export default {
     await ctx.session.hook('prompt', event => {
       const goal = event.prompt.text;
       if (!goal) return;
-      if (!goal.startsWith('Tool syntax appeared in ordinary text.')) malformed.delete(event.sessionID);
+      if (goal === continueAuth || goal.startsWith('Tool syntax appeared in ordinary text.')) return;
+      malformed.delete(event.sessionID);
       let previous = turns.get(event.sessionID);
       if (!previous) {
         const saved = restore(null, store(event.sessionID)?.read());
@@ -266,12 +288,19 @@ export default {
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
       turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, allowed: new Set(),
-        memoryPaused, attempts: previous?.attempts ?? new Set() });
+        memoryPaused, checkedBrowse: previous?.checkedBrowse, authRecovery: previous?.authRecovery, attempts: previous?.attempts ?? new Set() });
       if (turns.size > 128) turns.delete(turns.keys().next().value);
     }, { providerID: 'ollama' });
 
     await ctx.session.hook('experimental.idle', async ({ sessionID, background }) => {
-      if (!background.length && malformed.get(sessionID) === 1) {
+      const turn = turns.get(sessionID);
+      if (!background.length && turn?.authRecovery === 'pending') {
+        turn.authRecovery = 'resumed';
+        malformed.delete(sessionID);
+        return ctx.session.synthetic({ sessionID, description: 'Continue with available access',
+          delivery: 'steer', resume: true, text: continueAuth });
+      }
+      if (!background.length && malformed.get(sessionID) === 1 && !turn?.authRecovery) {
         malformed.set(sessionID, 2);
         return ctx.session.synthetic({ sessionID, description: 'Repair tool format', delivery: 'steer', resume: true,
           text: 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.' });
@@ -436,6 +465,7 @@ export default {
       }
       turn.state.repeats = 0;
       store(sessionID)?.save(turn.state);
+      if (tool === 'browse_status') turn.checkedBrowse = true;
       turn.allowed.add(id);
       if (localInspection) (turn.inspections ??= new Set()).add(id);
     });
@@ -470,8 +500,11 @@ export default {
           turn.warning = 'Acknowledge that the user stopped computer control. Continue independent work only.';
         }
         failure(turn.state.browser, mode, message, local && projectBrowser(turn.state.goal, mode));
-        if (event.tool === 'local_browser' && /"controls":.*(?:sign in|log in|password)/i.test(message))
-          turn.warning = 'The isolated page shows sign-in controls. Verify access separately. Use the authorized client or requested profile for authenticated work.';
+        if (event.tool === 'local_browser' && /"controls":.*\["BUTTON","(?:sign in|log in|login)"\]/i.test(message) &&
+            turn.state.browser?.order.includes('opera')) {
+          turn.state.browser.order = ['opera'];
+          turn.warning = 'The isolated browser reached sign-in. Use Browse on the same authorized origin for authenticated work. Check the intended account before acting.';
+        }
       }
       recordResult(turn.state, event);
       store(event.sessionID)?.save(turn.state);

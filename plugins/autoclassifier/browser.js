@@ -95,14 +95,15 @@ export async function readyOpera(signal, { runCommand = run, start = launch, exi
   let state = await status();
   if (!state.relay?.pid || !state.connected) {
     // Browse tools start the loopback relay on demand.
-    await runCommand(cli, ['tabs', 'list'], { ...options, timeout: 3000 }).catch(() => {});
+    await runCommand(cli, ['tabs', '--action', 'list'], { ...options, timeout: 3000 }).catch(() => {});
     state = await status();
   }
   for (let i = 0; i < 14; i++) {
     if (state.connected && state.extension?.protocolCompatible !== false &&
         state.extension?.origin === 'chrome-extension://' + extension &&
         state.extension.browsers?.some(b => b.default && b.connected && b.transport === 'extension')) {
-      const inventory = JSON.parse((await runCommand(cli, ['tabs', 'list'], options)).stdout);
+      if (Array.isArray(state.tabs)) return;
+      const inventory = JSON.parse((await runCommand(cli, ['tabs', '--action', 'list'], options)).stdout);
       if (Array.isArray(inventory.tabs)) return;
     }
     if (['unpaired', 'pairing-required'].includes(state.extension?.pairingState)) {

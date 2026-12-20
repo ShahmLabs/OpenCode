@@ -89,7 +89,7 @@ test('Opera launch, relay wake, reconnect and pairing stay bounded', async () =>
     start: async file => { assert.equal(file, opera); launches++; open = true; },
     runCommand: async (file, args) => {
       if (args[0] === 'status') { checks++; return { stdout: JSON.stringify(status()) }; }
-      if (args[0] === 'tabs') { lists++; return { stdout: '{"tabs":[]}' }; }
+      if (args[0] === 'tabs') { assert.deepEqual(args, ['tabs', '--action', 'list']); lists++; return { stdout: '{"tabs":[]}' }; }
       if (args.at(-1).includes('Start-Process')) pairs++;
       return { stdout: open ? opera : '' };
     },

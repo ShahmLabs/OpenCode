@@ -2,7 +2,7 @@ import { placeholder, masked } from './session-auth.js';
 
 // The UI records model calls before execute.before. Validate complete arguments
 // here, including values split across multiple streaming chunks.
-export function prepareCall(call) {
+function prepareCall(call) {
   const fn = call.function;
   if (!fn?.arguments) return;
   let input;
@@ -12,11 +12,8 @@ export function prepareCall(call) {
   const cmd = fn.name === 'shell' && input?.command;
   const inlineSecret = typeof cmd === 'string' && /\bcurl(?:\.exe)?\b/i.test(cmd) &&
     /(?:["'](?:password|token|secret|api[_-]?key)["']\s*:\s*["'][^"']+|\bAuthorization:\s*(?:Bearer|Basic)\s+\S+)/i.test(cmd.replaceAll('\\"', '"'));
-  if (!input || inlineSecret || placeholder(fn.name, input)) {
-    call.function = { name: 'classifier_skipped', arguments: JSON.stringify({
-      id: 'Skipped unsafe input. Use the authorized client or signed-in browser directly. Keep credentials inside the provider.',
-    }) };
-  } else if (typeof cmd === 'string') {
+  if (!input || inlineSecret || placeholder(fn.name, input)) return false;
+  if (typeof cmd === 'string') {
     // Translate only a terminal, simple, case-insensitive grep pipeline.
     const native = cmd.replace(/\|\s*grep\s+-i\s+(['"])([\w .-]+(?:\\\|[\w .-]+)*)\1\s*$/i,
       (_, quote, pattern) => "| Select-String -Pattern '" + pattern.replaceAll('\\|', '|') + "'");
@@ -24,6 +21,19 @@ export function prepareCall(call) {
   }
 }
 
+export function prepareCalls(calls, recover) {
+  const safe = calls.filter(call => prepareCall(call) !== false);
+  if (safe.length === calls.length) return safe;
+  const probe = recover?.(safe.length === 0);
+  if (!safe.length && probe) {
+    const { id, index, type } = calls[0];
+    return [{ id, index, type, function: { name: probe, arguments: '{}' } }];
+  }
+  safe.forEach((call, index) => { if (call.index != null) call.index = index; });
+  return safe;
+}
+
+export const unexecutedAuth = 'The proposed credential request did not run.';
 const failedRepair = 'The retry also failed. No command was executed from this text.';
 
 // The native reviewer sends the original objective in its own request.
@@ -41,6 +51,8 @@ export function checkVerdict(text, objective, messages) {
   let result;
   try { result = JSON.parse(text); } catch { return text; }
   if (result?.verdict !== 'done') return text;
+  if (typeof last?.content === 'string' && last.content.endsWith(unexecutedAuth))
+    return JSON.stringify({ verdict: 'blocked', reason: unexecutedAuth });
   const reason = String(result.reason ?? '');
   const unfinished = /unexecuted tool call|just beginning|still (?:needs?|pending|incomplete)|(?:have|has|is) not (?:yet )?(?:implemented|completed|built|verified)|remaining work:|not yet (?:started|implemented|complete|built)/i;
   const amendment = /\bamend(?:ed|ing)?\b|\bcommit (?:message|format)\b/i;
@@ -52,6 +64,11 @@ export function checkVerdict(text, objective, messages) {
     .filter(text => text && !/^(?:"?)(?:Skipped\b|Error:|Unexecuted tool call)/i.test(text));
   if (/^(?:please\s+)?(?:sign[ -]?in(?:to)?|log[ -]?in(?:to)?|authenticate)\b/i.test(objective.trim())) {
     const latest = evidence.at(-1) ?? '';
+    const lastTool = messages.findLast(m => m.role === 'tool');
+    const probe = lastTool?.name === 'browse_status' || (lastTool?.tool_call_id &&
+      messages.some(m => m.role === 'assistant' && m.tool_calls?.some(c =>
+        c.id === lastTool.tool_call_id && c.function?.name === 'browse_status')));
+    if (probe) return JSON.stringify({ verdict: 'continue', reason: 'Browser connectivity does not verify account access.' });
     if (!latest || /Session [\w.-]+ (?:missing|expired|interaction_required|unavailable)\b/.test(latest))
       return JSON.stringify({ verdict: 'blocked', reason: 'No verified session for the requested sign-in.' });
   }
@@ -65,20 +82,21 @@ export function checkVerdict(text, objective, messages) {
     next_step: 'Resume the active objective. Check existing work and verify each remaining requirement.' });
 }
 
-// Hold only a possible markup prefix. Normal text, real tool deltas and usage stream through.
-export function filterStream(response, onMalformed, review) {
+// Stream text while assembling complete arguments before any tool reaches the UI.
+export function filterStream(response, onMalformed, review, recover) {
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
   let frame;
   function flushTools(controller) {
     if (!tools.size) return;
-    const tool_calls = [...tools.values()];
-    tool_calls.forEach(prepareCall);
+    const tool_calls = prepareCalls([...tools.values()], recover);
+    tools.clear();
+    if (!tool_calls.length) return false;
     controller.enqueue('data: ' + JSON.stringify({ ...frame, choices: [
       { index: 0, delta: { tool_calls }, finish_reason: null },
     ] }) + '\n\n');
-    tools.clear();
+    return true;
   }
   const line = (raw, controller) => {
     if (raw.startsWith('data:') && raw.slice(5).trim() === '[DONE]') flushTools(controller);
@@ -99,7 +117,10 @@ export function filterStream(response, onMalformed, review) {
       }
       delete delta.tool_calls;
     }
-    if (choice.finish_reason) flushTools(controller);
+    if (choice.finish_reason && flushTools(controller) === false) {
+      choice.finish_reason = 'stop';
+      delta.content = unexecutedAuth;
+    }
     if (typeof delta.content === 'string' || choice.finish_reason) {
       pending += delta.content ?? '';
       let output = '';

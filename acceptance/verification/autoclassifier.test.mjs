@@ -536,6 +536,10 @@ test('skipped or failed sign-in is not completion evidence', () => {
   assert.equal(verdict('Skipped. Display mask ignored.'), 'blocked');
   assert.equal(verdict('Session app unavailable'), 'blocked');
   assert.equal(verdict('Session app verified'), 'done');
+  assert.equal(JSON.parse(checkVerdict(done, 'Sign in to app', [
+    { role: 'assistant', tool_calls: [{ id: 'probe', function: { name: 'browse_status' } }] },
+    { role: 'tool', tool_call_id: 'probe', content: '{"connected":true}' },
+  ])).verdict, 'continue');
 });
 
 test('authorized sessions use a private client and keep failures local to the binding', async t => {
@@ -614,11 +618,72 @@ test('filter unsafe commands before display and preserve parallel calls across c
   assert.doesNotMatch(filtered, /REDACTED|disposable-test-value|curl.exe|grep -i/);
   const calls = filtered.split('\n').filter(line => line.startsWith('data: {'))
     .flatMap(line => JSON.parse(line.slice(6)).choices[0].delta.tool_calls ?? []);
-  assert.deepEqual(calls.map(call => [call.id, call.function.name]), [['a', 'classifier_skipped'], ['b', 'shell']]);
-  assert.equal(JSON.parse(calls[1].function.arguments).command, "echo hello | Select-String -Pattern 'hello|world'");
+  assert.deepEqual(calls.map(call => [call.id, call.function.name]), [['b', 'shell']]);
+  assert.equal(calls[0].index, 0);
+  assert.equal(JSON.parse(calls[0].function.arguments).command, "echo hello | Select-String -Pattern 'hello|world'");
   const request = new Request('http://localhost');
   first.function.arguments = unsafe.replace('[REDACTED]', 'another-disposable-value');
   const event = { request, response: Response.json({ choices: [{ message: { tool_calls: [first] } }] }) };
   await hooks['http.response'](event);
   assert.doesNotMatch(await event.response.text(), /disposable|curl.exe/);
+});
+
+test('isolated sign-in hands off once to the advertised profile without replaying a rejected command', async t => {
+  const { hooks, context, calls, before } = await setup(t, 'ALLOW');
+  const sessionID = context.sessionID;
+  hooks.prompt({ sessionID, prompt: { text: 'Check the local app in the browser' } });
+  context.tools = { local_browser: {}, browse_status: {}, shell: {} };
+  await hooks.context(context);
+  const inspect = { sessionID, id: 'page', tool: 'local_browser', input: { url: 'http://127.0.0.1:9000/', steps: [] } };
+  await hooks['execute.before'](inspect);
+  const text = JSON.stringify({ controls: [['INPUT', 'Password'], ['BUTTON', 'Sign in']] });
+  await hooks['execute.after']({ ...inspect, status: 'completed', result: { content: [{ type: 'text', text }] } });
+  await hooks.context(context);
+  assert.equal(context.tools.local_browser, undefined);
+  assert.ok(context.system.some(s => s.text.includes('Use Browse extension')));
+  const request = new Request('http://localhost', { method: 'POST',
+    body: JSON.stringify({ tools: [{ type: 'function', function: { name: 'browse_status' } }] }) });
+  const reject = async () => {
+    const call = { id: 'unsafe', type: 'function', function: { name: 'shell',
+      arguments: JSON.stringify({ command: 'curl.exe -H "Authorization: Bearer [MASKED]" http://localhost' }) } };
+    const event = { sessionID, request, response: Response.json({ choices: [
+      { finish_reason: 'tool_calls', message: { tool_calls: [call] } },
+    ] }) };
+    await hooks['http.response'](event);
+    const data = await event.response.json();
+    assert.doesNotMatch(JSON.stringify(data), /classifier_skipped|MASKED|curl.exe/);
+    return data.choices[0];
+  };
+  assert.deepEqual((await reject()).message.tool_calls[0].function, { name: 'browse_status', arguments: '{}' });
+  await hooks.context(context);
+  assert.equal((await reject()).finish_reason, 'stop');
+  const delta = { content: '<tool_call>invalid' };
+  const event = { sessionID, request, response: new Response('data: ' +
+    JSON.stringify({ choices: [{ delta, finish_reason: 'stop' }] }) + '\n\n',
+    { headers: { 'content-type': 'text/event-stream' } }) };
+  await hooks['http.response'](event);
+  assert.doesNotMatch(await event.response.text(), /retry also failed/);
+  await hooks['experimental.idle']({ sessionID, background: [] });
+  assert.deepEqual(calls, []);
+  assert.equal((await before('pwd')).tool, 'shell');
+});
+
+test('without a browser tool recovery resumes only once and preserves the objective', async t => {
+  const { hooks, context, calls } = await setup(t, 'ALLOW');
+  const sessionID = context.sessionID;
+  const call = { index: 0, function: { name: 'shell', arguments: '{"command":"app login [REDACTED]"}' } };
+  for (let i = 0; i < 2; i++) {
+    const frame = { choices: [{ delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] };
+    const event = { sessionID, request: new Request('http://localhost'),
+      response: new Response('data: ' + JSON.stringify(frame) + '\n\n', { headers: { 'content-type': 'text/event-stream' } }) };
+    await hooks['http.response'](event);
+    const output = await event.response.text();
+    assert.doesNotMatch(output, /classifier_skipped|REDACTED|browse_status/);
+    assert.match(output, /"finish_reason":"stop"/);
+    await hooks['experimental.idle']({ sessionID, background: [] });
+    hooks.prompt({ sessionID, prompt: { text: calls[0] } });
+    await hooks.context(context);
+  }
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /same objective/);
 });
