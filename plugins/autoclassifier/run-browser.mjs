@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { masked } from './session-auth.js';
-import { runtime } from './local-browser.js';
+import { projectPort, runtime } from './local-browser.js';
 
 const report = { ok: false, completed: [], responses: [] };
 let browser, page;
@@ -17,7 +17,7 @@ try {
   const ports = execFileSync(join(process.env.ProgramFiles, 'Docker/Docker/resources/bin/docker.exe'),
     ['ps', '--filter', 'label=com.docker.compose.project.working_dir=' + process.cwd(), '--format', '{{.Ports}}'],
     { windowsHide: true, encoding: 'utf8', timeout: 5000 });
-  if (!ports.split(/,\s*|\r?\n/).some(p => p.startsWith('127.0.0.1:' + target.port + '->')))
+  if (!projectPort(ports, target.port))
     throw Error('No matching project port');
   target.hostname = '127.0.0.1';
   const { chromium } = createRequire(import.meta.url)(runtime);

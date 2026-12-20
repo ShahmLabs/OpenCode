@@ -19,7 +19,7 @@ export function route(goal) {
     return { order: portable ? ['opera', 'builtin', 'desktop'] : ['opera'] };
   }
   if (/^(?:please\s+)?(?:sign|log)\s+(?:me\s+)?in(?:to|\s+(?:at|to))\s+/i.test(goal.trim()) &&
-      !/\b(?:cli|shell|terminal|command line|api|localhost|127\.0\.0\.1)\b/i.test(goal))
+      !/\b(?:cli|shell|terminal|command line|api)\b/i.test(goal))
     return { order: ['opera'] };
   if (web.test(goal)) return { order: ['builtin', 'opera', 'desktop'] };
 }
@@ -54,10 +54,13 @@ export function browserInspection(tool, input) {
     /^const\s+tabs\s*=\s*await\s+tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);\s*return\s+tabs(?:\.length)?;?$/.test(code);
 }
 
-export function failure(route, mode, message) {
+export function failure(route, mode, message, local = false) {
   if (!mode || mode !== route?.order[0]) return;
   if (/denied|cancelled|user_stopped_control|permission required/i.test(message)) {
     route.order = [];
+  } else if (mode === 'builtin' && /browser\.not_attached|no browser is attached to this session/i.test(message)) {
+    route.detached = true;
+    if (!local) route.order.shift();
   } else if (/built-in browser unavailable|unknown tool namespace ['"]browser['"]|unknown tool ['"]browser\.tabs\.list['"]|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
     route.failures = (route.failures ?? 0) + 1;
     if (route.failures >= 2 || /unknown tool|unavailable|unsupported|prototype/i.test(message)) {

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { route, integration, failure, readyOpera, projectBrowser } from '../../plugins/autoclassifier/browser.js';
+import { projectPort } from '../../plugins/autoclassifier/local-browser.js';
 import { join } from 'node:path';
 
 test('isolated project checks never replace personal, direct or remote browser selection', () => {
@@ -51,6 +52,28 @@ test('integration failures advance once, denials stop all browser routes', () =>
   assert.equal(state.order[0], 'opera');
   failure(state, 'opera', 'permission denied');
   assert.deepEqual(state.order, []);
+});
+
+test('detached desktop routes to isolated projects or the next authorized browser once', () => {
+  const message = '[browser.not_attached] No browser is attached to this session.';
+  const local = route('check http://127.0.0.1:8787/function/tasks');
+  failure(local, 'builtin', message, true);
+  assert.equal(local.detached, true);
+  assert.equal(local.order[0], 'builtin');
+  const web = route('test the website');
+  failure(web, 'builtin', message);
+  failure(web, 'builtin', message);
+  assert.equal(web.order[0], 'opera');
+  const explicit = route('use the built-in browser');
+  failure(explicit, 'builtin', message);
+  assert.deepEqual(explicit.order, []);
+  assert.deepEqual(route('sign in to http://localhost:8787').order, ['opera']);
+});
+
+test('only published loopback TCP ports in the Compose project are eligible', () => {
+  const ports = '127.0.0.1:8787-8788->8787-8788/tcp, 127.0.0.1:9000->80/tcp\n0.0.0.0:8000->80/tcp, 127.0.0.1:9999->99/udp';
+  for (const port of ['8787', '8788', '9000']) assert.ok(projectPort(ports, port));
+  for (const port of ['8786', '8789', '8000', '80', '9999']) assert.ok(!projectPort(ports, port));
 });
 
 test('Opera launch, relay wake, reconnect and pairing stay bounded', async () => {

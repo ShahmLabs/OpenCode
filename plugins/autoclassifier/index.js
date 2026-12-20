@@ -122,13 +122,14 @@ export default {
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
     const local = available(ctx.location?.directory);
+    let native = false;
     const sessions = sessionTool();
     await ctx.tool.transform(tools => {
       if (sessions && !tools.get(sessions.name)) tools.add(sessions);
       const skill = tools.get('skill');
       if (!skill) return;
-      const native = tools.list?.().some(t => t.namespace === 'browser' || /^browser[._]/.test(t.name));
-      if (local && !native && !tools.get('local_browser')) tools.add(localBrowser(ctx.location.directory));
+      native = tools.list?.().some(t => t.namespace === 'browser' || /^browser[._]/.test(t.name));
+      if (local && !tools.get('local_browser')) tools.add(localBrowser(ctx.location.directory));
       tools.add({
         name: skippedTool,
         description: 'Report a skipped tool call. Reserved for the intent classifier.',
@@ -231,13 +232,14 @@ export default {
         event.system.push({ type: 'text', text: state.environment + '. Check relevant dependencies before trying another runtime.' });
       }
       state.browser ??= route(goal ?? '');
-      const localTest = !!event.tools?.local_browser && projectBrowser(state.goal, state.browser?.order[0]);
+      const localTest = !!event.tools?.local_browser && (!native || state.browser?.detached === true) &&
+        projectBrowser(state.goal, state.browser?.order[0]);
       if (!localTest && event.tools) delete event.tools.local_browser;
       if (state.browser) {
         const next = state.browser.order[0];
         const instruction = {
           builtin: localTest
-            ? 'This CLI has an isolated local_browser tool instead of Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
+            ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
             : 'Use the built-in browser first. List with return await tools.browser.tabs.list({}); reuse a matching tab or use tools.browser.tabs.open({url}). Keep at most three tabs. Read with return (await tools.browser.snapshot({tabID: tab.id})).content; use search({namespace:"browser"}) for exact signatures. Never export cookies.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
@@ -453,6 +455,7 @@ export default {
       const mode = integration(event);
       if (mode) {
         const message = [event.error?.message, event.result?.structuredContent?.reason,
+          event.result?.metadata?.toolCalls?.map(call => call.error?.message ?? call.error).join(' '),
           event.result?.content?.map(part => part.text).join('\n')].join('\n');
         if (mode === 'builtin' && /unknown tool ['"]browser\./i.test(message)) {
           turn.warning = 'Check search({namespace:"browser"}) for valid tools. To read an existing tab use return (await tools.browser.snapshot({tabID: tab.id})).content; use its actual ID. Do not replay previous actions.';
@@ -466,7 +469,9 @@ export default {
           turn.state.controlStopped = true;
           turn.warning = 'Acknowledge that the user stopped computer control. Continue independent work only.';
         }
-        failure(turn.state.browser, mode, message);
+        failure(turn.state.browser, mode, message, local && projectBrowser(turn.state.goal, mode));
+        if (event.tool === 'local_browser' && /"controls":.*(?:sign in|log in|password)/i.test(message))
+          turn.warning = 'The isolated page shows sign-in controls. Verify access separately. Use the authorized client or requested profile for authenticated work.';
       }
       recordResult(turn.state, event);
       store(event.sessionID)?.save(turn.state);

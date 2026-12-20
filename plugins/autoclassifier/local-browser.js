@@ -9,6 +9,13 @@ export function available(directory) {
     ['compose.yaml', 'compose.yml', 'docker-compose.yml', 'docker-compose.yaml'].some(file => existsSync(join(directory, file)));
 }
 
+export function projectPort(ports, port) {
+  return ports.split(/,\s*|\r?\n/).some(entry => {
+    const range = /^127\.0\.0\.1:(\d+)(?:-(\d+))?->\d+(?:-\d+)?\/tcp$/.exec(entry);
+    return range && Number(port) >= Number(range[1]) && Number(port) <= Number(range[2] ?? range[1]);
+  });
+}
+
 export function localBrowser(directory) {
   return {
     name: 'local_browser', options: { codemode: false },
