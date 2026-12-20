@@ -1,4 +1,19 @@
-"""Measure prefix reuse with matched request orderings on the current AWAC baseline."""
+"""Measure prefix reuse with matched request orderings on the current AWAC baseline.
+
+Name: measure-prefix-reuse.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: measure prefix reuse configuration and local workspace
+Outputs: measure prefix reuse results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 from hashlib import sha256

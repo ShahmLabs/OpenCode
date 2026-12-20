@@ -1,4 +1,19 @@
-"""Verify the diagnostic patch against the current installed source without altering it."""
+"""Verify the diagnostic patch against the current installed source without altering it.
+
+Name: test_awac_conflict_diagnostics.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Acceptance test
+Trigger: OpenCode verification suite
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: AWAC conflict diagnostics fixtures and the implementation under test
+Outputs: AWAC conflict diagnostics assertions and test result
+Logging: Test runner output and errors
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the test cases and any fixture setup and teardown.
+Recovery: Reset the affected fixture and repeat the failing case.
+"""
 
 import subprocess
 import sys
@@ -8,7 +23,7 @@ import threading
 import unittest
 
 
-INSTALL = Path("C:/Program Files/AWAC")
+INSTALL = Path("C:/Program Files/HomeLab/AWAC/Controller")
 PATCH = Path(__file__).resolve().parent.parent / "awac-gateway-conflict-diagnostics.patch"
 SOURCES = ("gateway_control.py", "renewal.py")
 

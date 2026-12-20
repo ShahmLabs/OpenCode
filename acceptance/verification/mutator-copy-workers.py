@@ -1,4 +1,19 @@
-"""Run Mutator in a trusted disposable fixture using copies for worker inputs."""
+"""Run Mutator in a trusted disposable fixture using copies for worker inputs.
+
+Name: mutator-copy-workers.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: mutator copy workers configuration and local workspace
+Outputs: mutator copy workers results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Creates or changes disposable test inputs and runs the verification workers.
+Recovery: Discard the mutated copies and restore a clean fixture.
+"""
 
 import os
 from pathlib import Path

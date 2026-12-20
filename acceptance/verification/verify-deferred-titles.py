@@ -1,4 +1,19 @@
-"""Check local titles and manual renames on the installed OpenCode server."""
+"""Check local titles and manual renames on the installed OpenCode server.
+
+Name: verify-deferred-titles.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: verify deferred titles configuration and local workspace
+Outputs: verify deferred titles results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 import json

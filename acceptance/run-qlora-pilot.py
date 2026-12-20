@@ -1,4 +1,19 @@
-"""Run the local, adapter-only Qwen3.8 pilot against synthetic data."""
+"""Run the local, adapter-only Qwen3.8 pilot against synthetic data.
+
+Name: run-qlora-pilot.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Pilot configuration, model weights and synthetic examples
+Outputs: Adapter artifacts and evaluation evidence
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May use the GPU and write checkpoints or reports.
+Recovery: Check the training lease and last valid checkpoint before resuming.
+"""
 
 import argparse
 import json

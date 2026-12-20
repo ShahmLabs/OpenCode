@@ -1,4 +1,19 @@
-"""Verify renewal against a real local gateway control and injected transport timeouts."""
+"""Verify renewal against a real local gateway control and injected transport timeouts.
+
+Name: test_awac_gateway_challenge_retry.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Acceptance test
+Trigger: OpenCode verification suite
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: AWAC gateway challenge retry fixtures and the implementation under test
+Outputs: AWAC gateway challenge retry assertions and test result
+Logging: Test runner output and errors
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the test cases and any fixture setup and teardown.
+Recovery: Reset the affected fixture and repeat the failing case.
+"""
 
 import importlib.util
 import json

@@ -1,4 +1,19 @@
-"""Exercise forward and failed AWAC diagnostics transactions without starting services."""
+"""Exercise forward and failed AWAC diagnostics transactions without starting services.
+
+Name: test_awac_conflict_cutover.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Acceptance test
+Trigger: OpenCode verification suite
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: AWAC conflict cutover fixtures and the implementation under test
+Outputs: AWAC conflict cutover assertions and test result
+Logging: Test runner output and errors
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the test cases and any fixture setup and teardown.
+Recovery: Reset the affected fixture and repeat the failing case.
+"""
 
 from contextlib import nullcontext
 from pathlib import Path

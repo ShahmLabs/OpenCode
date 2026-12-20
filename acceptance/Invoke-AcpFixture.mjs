@@ -1,3 +1,20 @@
+/**
+ * Run an OpenCode session against the ACP fixture.
+ *
+ * Name: Invoke-AcpFixture.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Manual
+ * Trigger: Developer or acceptance runner
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: Invoke AcpFixture configuration and local workspace
+ * Outputs: Invoke AcpFixture results
+ * Logging: Caller output and diagnostics
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: May launch OpenCode sessions, invoke local models and write session evidence.
+ * Recovery: Check for an active session before resuming or repeating a case.
+ */
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';

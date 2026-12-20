@@ -1,4 +1,19 @@
-"""Replay the local synthetic tool trajectories without a model or external access."""
+"""Replay the local synthetic tool trajectories without a model or external access.
+
+Name: verify-tool-trajectory-seed.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: verify tool trajectory seed configuration and local workspace
+Outputs: verify tool trajectory seed results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 import csv

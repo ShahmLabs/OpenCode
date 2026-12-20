@@ -1,3 +1,20 @@
+/**
+ * Check that the Windows desktop is ready for Guardian acceptance.
+ *
+ * Name: guardian-desktop-readiness.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Manual
+ * Trigger: Developer or acceptance runner
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: guardian desktop readiness configuration and local workspace
+ * Outputs: guardian desktop readiness results
+ * Logging: Caller output and diagnostics
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+ * Recovery: Preserve the failing output and repeat with the same inputs.
+ */
 import { setTimeout } from 'node:timers/promises';
 
 export default {

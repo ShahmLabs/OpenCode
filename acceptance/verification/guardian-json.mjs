@@ -1,3 +1,20 @@
+/**
+ * Process the Guardian JSON fixture.
+ *
+ * Name: guardian-json.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Manual
+ * Trigger: Developer or acceptance runner
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: guardian json configuration and local workspace
+ * Outputs: guardian json results
+ * Logging: Caller output and diagnostics
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+ * Recovery: Preserve the failing output and repeat with the same inputs.
+ */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

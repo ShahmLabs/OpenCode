@@ -1,3 +1,20 @@
+/**
+ * Check shell policy behavior against the acceptance fixtures.
+ *
+ * Name: shell-policy.test.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Acceptance test
+ * Trigger: OpenCode verification suite
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: shell policy fixtures and the implementation under test
+ * Outputs: shell policy assertions and test result
+ * Logging: Test runner output and errors
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the test cases and any fixture setup and teardown.
+ * Recovery: Reset the affected fixture and repeat the failing case.
+ */
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os, { tmpdir } from 'node:os';

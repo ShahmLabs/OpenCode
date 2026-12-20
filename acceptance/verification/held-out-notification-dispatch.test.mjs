@@ -1,3 +1,20 @@
+/**
+ * Check held out notification dispatch behavior against the acceptance fixtures.
+ *
+ * Name: held-out-notification-dispatch.test.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Acceptance test
+ * Trigger: OpenCode verification suite
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: held out notification dispatch fixtures and the implementation under test
+ * Outputs: held out notification dispatch assertions and test result
+ * Logging: Test runner output and errors
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the test cases and any fixture setup and teardown.
+ * Recovery: Reset the affected fixture and repeat the failing case.
+ */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDispatcher } from '/lab/notification-dispatch.mjs';

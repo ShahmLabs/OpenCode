@@ -1,3 +1,20 @@
+"""Check held out inventory feed behavior against the acceptance fixtures.
+
+Name: held-out-inventory-feed.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Acceptance test
+Trigger: OpenCode verification suite
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: held out inventory feed fixtures and the implementation under test
+Outputs: held out inventory feed assertions and test result
+Logging: Test runner output and errors
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the test cases and any fixture setup and teardown.
+Recovery: Reset the affected fixture and repeat the failing case.
+"""
+
 import sys
 import unittest
 

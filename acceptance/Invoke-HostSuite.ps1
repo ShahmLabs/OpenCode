@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Run the selected host cases and collect evidence for each session.
+.NOTES
+Name: Invoke-HostSuite.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Invoke HostSuite configuration and local workspace
+Outputs: Invoke HostSuite results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May launch OpenCode sessions, invoke local models and write session evidence.
+Recovery: Check for an active session before resuming or repeating a case.
+#>
 [CmdletBinding()]
 param(
     [string[]] $Tests = @('09','10','11','12','13','14','15','16','17','18','19'),

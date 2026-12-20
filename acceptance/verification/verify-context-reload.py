@@ -1,4 +1,19 @@
-"""Observe a private OpenCode server across atomic profile edits."""
+"""Observe a private OpenCode server across atomic profile edits.
+
+Name: verify-context-reload.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: verify context reload configuration and local workspace
+Outputs: verify context reload results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 import base64

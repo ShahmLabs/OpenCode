@@ -1,3 +1,20 @@
+/**
+ * Check ponytail task http behavior against the acceptance fixtures.
+ *
+ * Name: ponytail-task-http.test.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Acceptance test
+ * Trigger: OpenCode verification suite
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: ponytail task http fixtures and the implementation under test
+ * Outputs: ponytail task http assertions and test result
+ * Logging: Test runner output and errors
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the test cases and any fixture setup and teardown.
+ * Recovery: Reset the affected fixture and repeat the failing case.
+ */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';

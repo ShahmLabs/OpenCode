@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Run the browser acceptance checks with optional contrast checks.
+.NOTES
+Name: Invoke-ImpeccableBrowser.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Invoke ImpeccableBrowser configuration and local workspace
+Outputs: Invoke ImpeccableBrowser results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May launch a browser or desktop session and interact with the test target.
+Recovery: Close the test target and restore the fixture before repeating.
+#>
 param([switch] $Contrast)
 
 $ErrorActionPreference = 'Stop'

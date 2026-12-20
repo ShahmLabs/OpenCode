@@ -1,4 +1,19 @@
-"""Install or revert reviewed AWAC fixes in a drained Maintenance cycle."""
+"""Install or revert reviewed AWAC fixes in a drained Maintenance cycle.
+
+Name: deploy-awac-drain-retry.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Reviewed deployment
+Trigger: Operator after draining AWAC
+Dependencies: Python and the OpenCode workspace
+Permissions: AWAC maintenance operator
+Inputs: Reviewed release files, live fingerprints and AWAC maintenance state
+Outputs: Deployment status and verification evidence
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Can change protected AWAC files during maintenance.
+Recovery: Keep AWAC drained until the prior release is restored and verified.
+"""
 
 import argparse
 from contextlib import closing
@@ -13,7 +28,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-ROOT = Path(r"C:\Program Files\AWAC")
+ROOT = Path(r"C:\Program Files\HomeLab\AWAC\Controller")
 MODULE = ROOT / "state/runtime_recovery_r9.py"
 LAUNCHER = ROOT / "Start-AWACController.ps1"
 MODULE_PINS = (

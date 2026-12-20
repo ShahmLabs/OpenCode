@@ -1,3 +1,20 @@
+/**
+ * Exercise the browser fixture and capture UI checks.
+ *
+ * Name: impeccable-browser.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Manual
+ * Trigger: Developer or acceptance runner
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: impeccable browser configuration and local workspace
+ * Outputs: impeccable browser results
+ * Logging: Caller output and diagnostics
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: May launch a browser or desktop session and interact with the test target.
+ * Recovery: Close the test target and restore the fixture before repeating.
+ */
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

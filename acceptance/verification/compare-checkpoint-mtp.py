@@ -1,4 +1,19 @@
-"""Sample the pinned source checkpoint against the published GGUF with bounded reads."""
+"""Sample the pinned source checkpoint against the published GGUF with bounded reads.
+
+Name: compare-checkpoint-mtp.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: checkpoint mtp inputs and pinned reference data
+Outputs: compare checkpoint mtp results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Reads model artifacts and reports comparison results.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import json
 import math

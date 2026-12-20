@@ -1,3 +1,20 @@
+/**
+ * Run Fallow against the selected project and collect analysis results.
+ *
+ * Name: Invoke-FallowReport.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Manual
+ * Trigger: Developer or acceptance runner
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: Invoke FallowReport configuration and local workspace
+ * Outputs: Invoke FallowReport results
+ * Logging: Caller output and diagnostics
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+ * Recovery: Preserve the failing output and repeat with the same inputs.
+ */
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 

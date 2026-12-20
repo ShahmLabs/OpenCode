@@ -1,4 +1,20 @@
-"""Exercise the actual indicator with simulated input to an isolated target."""
+"""Exercise the actual indicator with simulated input to an isolated target.
+
+Name: windows-mcp-stop.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: windows mcp stop configuration and local workspace
+Outputs: windows mcp stop results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May launch a browser or desktop session and interact with the test target.
+Recovery: Close the test target and restore the fixture before repeating.
+"""
+
 import asyncio
 from pathlib import Path
 import sys

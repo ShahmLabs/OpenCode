@@ -1,3 +1,20 @@
+/**
+ * Check browser routing behavior against the acceptance fixtures.
+ *
+ * Name: browser-routing.test.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Acceptance test
+ * Trigger: OpenCode verification suite
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: browser routing fixtures and the implementation under test
+ * Outputs: browser routing assertions and test result
+ * Logging: Test runner output and errors
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: May launch a browser or desktop session and interact with the test target.
+ * Recovery: Close the test target and restore the fixture before repeating.
+ */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { route, integration, failure, readyOpera, projectBrowser } from '../../plugins/autoclassifier/browser.js';

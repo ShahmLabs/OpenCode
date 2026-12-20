@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Start one baseline OpenCode session as the evaluator.
+.NOTES
+Name: Invoke-HostBaseline.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Invoke HostBaseline configuration and local workspace
+Outputs: Invoke HostBaseline results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May launch OpenCode sessions, invoke local models and write session evidence.
+Recovery: Check for an active session before resuming or repeating a case.
+#>
 # Start one local OpenCode session. Run from the evaluator account.
 [CmdletBinding()]
 param(

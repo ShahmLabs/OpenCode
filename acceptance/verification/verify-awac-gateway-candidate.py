@@ -1,4 +1,19 @@
-"""Check the candidate gateway against the live immutable relay contract without changing either."""
+"""Check the candidate gateway against the live immutable relay contract without changing either.
+
+Name: verify-awac-gateway-candidate.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: verify AWAC gateway candidate configuration and local workspace
+Outputs: verify AWAC gateway candidate results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 import json

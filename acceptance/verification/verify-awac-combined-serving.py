@@ -1,4 +1,19 @@
-"""Check inference and resource headroom through the combined live AWAC gateway."""
+"""Check inference and resource headroom through the combined live AWAC gateway.
+
+Name: verify-awac-combined-serving.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: verify AWAC combined serving configuration and local workspace
+Outputs: verify AWAC combined serving results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 from contextlib import ExitStack

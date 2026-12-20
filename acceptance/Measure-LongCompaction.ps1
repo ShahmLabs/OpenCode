@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Measure how the session handles a long context during compaction.
+.NOTES
+Name: Measure-LongCompaction.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Measure LongCompaction configuration and local workspace
+Outputs: Measure LongCompaction results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May launch OpenCode sessions, invoke local models and write session evidence.
+Recovery: Check for an active session before resuming or repeating a case.
+#>
 [CmdletBinding()]
 param(
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),

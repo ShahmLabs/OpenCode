@@ -1,4 +1,19 @@
-"""Verify display attribution and the acquisition boundary using reviewed source."""
+"""Verify display attribution and the acquisition boundary using reviewed source.
+
+Name: test_awac_desktop_acquisition.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Acceptance test
+Trigger: OpenCode verification suite
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: AWAC desktop acquisition fixtures and the implementation under test
+Outputs: AWAC desktop acquisition assertions and test result
+Logging: Test runner output and errors
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the test cases and any fixture setup and teardown.
+Recovery: Reset the affected fixture and repeat the failing case.
+"""
 
 import ast
 import ntpath

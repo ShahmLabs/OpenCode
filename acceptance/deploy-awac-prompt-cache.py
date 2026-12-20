@@ -1,4 +1,19 @@
-"""Apply or revert a reviewed 27B memory policy via AWAC Maintenance."""
+"""Apply or revert a reviewed 27B memory policy via AWAC Maintenance.
+
+Name: deploy-awac-prompt-cache.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Reviewed deployment
+Trigger: Operator after draining AWAC
+Dependencies: Python and the OpenCode workspace
+Permissions: AWAC maintenance operator
+Inputs: Reviewed release files, live fingerprints and AWAC maintenance state
+Outputs: Deployment status and verification evidence
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Can change protected AWAC files during maintenance.
+Recovery: Keep AWAC drained until the prior release is restored and verified.
+"""
 
 import argparse
 import ctypes
@@ -61,7 +76,7 @@ def reviewed_sources(root, launcher, pressure_grace=False):
 
 
 def coding_memory_sources(launcher, reverse):
-    root = Path(r'C:\Program Files\AWAC\state\native-residency\code-direct-27b-v1')
+    root = Path(r'C:\Program Files\HomeLab\AWAC\Controller\state\native-residency\code-direct-27b-v1')
     baseline = 'C9D552C1BF5173FB3DC9DA42E98CF777C6135B32F9CFDF6E1E76BCD351ACA905'
     before = after = launcher
     reviewed = []
@@ -109,7 +124,7 @@ def main():
     action.add_argument('--rollback', action='store_true')
     args = parser.parse_args()
     root = args.awac_candidate.resolve(strict=True)
-    launcher = Path(r'C:\Program Files\AWAC\Start-AWACController.ps1').read_bytes()
+    launcher = Path(r'C:\Program Files\HomeLab\AWAC\Controller\Start-AWACController.ps1').read_bytes()
     production = args.cache_4g or args.coding_ram_1g
     if args.coding_ram_1g:
         reviewed, launcher_before, launcher_after = coding_memory_sources(launcher, args.rollback)
@@ -117,7 +132,7 @@ def main():
         name = 'code-direct-27b-v1/runner_profile.py'
         # Roll back the pinned installed build even if the development checkout has advanced.
         if args.rollback:
-            live = (Path(r'C:\Program Files\AWAC\state\native-residency') / name).read_bytes()
+            live = (Path(r'C:\Program Files\HomeLab\AWAC\Controller\state\native-residency') / name).read_bytes()
             updated = live.replace(b"cache = '2560'", b"cache = '4096'")
         else:
             updated = (root / name).read_bytes()

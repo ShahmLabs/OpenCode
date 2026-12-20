@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Restore the evaluator fixture for a repeatable run.
+.NOTES
+Name: Restore-Fixture.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Restore Fixture configuration and local workspace
+Outputs: Restore Fixture results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Replaces the selected evaluation fixture.
+Recovery: Recover any local work from the pre-restore copy.
+#>
 # Run from the evaluator account. Mount or transfer only the resulting workspace.
 [CmdletBinding()]
 param(

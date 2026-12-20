@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Resume the inventory task from the previous session handoff.
+.NOTES
+Name: Resume-InventoryHandoff.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Resume InventoryHandoff configuration and local workspace
+Outputs: Resume InventoryHandoff results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May launch OpenCode sessions, invoke local models and write session evidence.
+Recovery: Check for an active session before resuming or repeating a case.
+#>
 # Run in a separate PowerShell process. This recovers evidence and does not change the original checkpoint.
 [CmdletBinding()]
 param(

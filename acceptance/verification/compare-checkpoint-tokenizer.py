@@ -1,4 +1,19 @@
-"""Compare pinned tokenizer metadata without loading model tensors."""
+"""Compare pinned tokenizer metadata without loading model tensors.
+
+Name: compare-checkpoint-tokenizer.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: checkpoint tokenizer inputs and pinned reference data
+Outputs: compare checkpoint tokenizer results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Reads model artifacts and reports comparison results.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 import hashlib

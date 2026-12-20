@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Measure prompt reuse in the 128K AWAC configuration.
+.NOTES
+Name: Measure-128KPromptCache.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Measure 128KPromptCache configuration and local workspace
+Outputs: Measure 128KPromptCache results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+#>
 [CmdletBinding()]
 param([Parameter(Mandatory)] [string] $EvidenceFile)
 
@@ -28,7 +46,7 @@ function Get-MemorySample {
 }
 
 $epoch = Get-ResidentEpoch
-$launcher = (Get-FileHash -LiteralPath 'C:/Program Files/AWAC/Start-AWACController.ps1').Hash
+$launcher = (Get-FileHash -LiteralPath 'C:/Program Files/HomeLab/AWAC/Controller/Start-AWACController.ps1').Hash
 $records = [Collections.Generic.List[object]]::new()
 $handler = [Net.Http.HttpClientHandler]::new()
 $handler.UseProxy = $false

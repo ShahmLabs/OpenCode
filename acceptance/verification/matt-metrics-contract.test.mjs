@@ -1,3 +1,20 @@
+/**
+ * Check matt metrics contract behavior against the acceptance fixtures.
+ *
+ * Name: matt-metrics-contract.test.mjs
+ * Component: OpenCode Acceptance
+ * Maintainer: HomeLab
+ * Execution: Acceptance test
+ * Trigger: OpenCode verification suite
+ * Dependencies: Node.js and the OpenCode workspace
+ * Permissions: Local evaluator account
+ * Inputs: matt metrics contract fixtures and the implementation under test
+ * Outputs: matt metrics contract assertions and test result
+ * Logging: Test runner output and errors
+ * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * SideEffects: Runs the test cases and any fixture setup and teardown.
+ * Recovery: Reset the affected fixture and repeat the failing case.
+ */
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { resolve } from 'node:path';

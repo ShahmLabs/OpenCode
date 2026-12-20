@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Run the UML viewer fixture in the acceptance workspace.
+.NOTES
+Name: Invoke-UmlViewerFixture.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Invoke UmlViewerFixture configuration and local workspace
+Outputs: Invoke UmlViewerFixture results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+#>
 $ErrorActionPreference = 'Stop'
 $workspace = (Get-Location).ProviderPath
 if ($workspace -ne $env:OPENCODE_ACCEPTANCE_WORKSPACE) {

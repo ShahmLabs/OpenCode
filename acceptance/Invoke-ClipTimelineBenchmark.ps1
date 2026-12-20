@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Benchmark the clip timeline fixture and record its results.
+.NOTES
+Name: Invoke-ClipTimelineBenchmark.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Invoke ClipTimelineBenchmark configuration and local workspace
+Outputs: Invoke ClipTimelineBenchmark results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the local check and may create evidence in the evaluation workspace.
+Recovery: Preserve the failing output and repeat with the same inputs.
+#>
 [CmdletBinding()]
 param(
     [string] $OutputRoot = 'D:/AI/OpenCode-FineTuning',

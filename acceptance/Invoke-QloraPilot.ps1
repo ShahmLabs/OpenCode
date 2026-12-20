@@ -1,3 +1,21 @@
+<#
+.SYNOPSIS
+Coordinate the local adapter training and evaluation pilot.
+.NOTES
+Name: Invoke-QloraPilot.ps1
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: PowerShell and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: Pilot configuration, model weights and synthetic examples
+Outputs: Adapter artifacts and evaluation evidence
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: May use the GPU and write checkpoints or reports.
+Recovery: Check the training lease and last valid checkpoint before resuming.
+#>
 [CmdletBinding(DefaultParameterSetName = 'Train')]
 param(
     [Parameter(ParameterSetName = 'Train')]
@@ -74,7 +92,7 @@ $leaseFile = Join-Path $privateDirectory 'awac-training-lease.xml'
 $pipeClient = @'
 import json
 import sys
-sys.path.insert(0, r"C:\Program Files\AWAC")
+sys.path.insert(0, r"C:\Program Files\HomeLab\AWAC\Controller")
 from win_pipe import client
 reply = client("AWAC-Production", json.load(sys.stdin), timeout=360)
 if reply.get("ok") is not True:
@@ -194,7 +212,7 @@ try {
     $runtime = 'exec env HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 UNSLOTH_DISABLE_STATISTICS=1 PYTHONUNBUFFERED=1 timeout -k 20 900 ./train/bin/python -B "$@"'
     $training = 'cd "$HOME/.local/share/opencode-qlora" && ' + $runtime
     if ($EvaluateAdapter -or $CompareQueryValue -or $ComparePromptCache) {
-        $runner = 'C:/Program Files/AWAC/state/native-residency/runtime/llama-server.exe'
+        $runner = 'C:/Program Files/HomeLab/AWAC/Controller/state/native-residency/runtime/llama-server.exe'
         $benchmark = if ($ComparePromptCache -or $ShortMtpComparison -or $EvaluateWorkflowCoding) {
             Get-Item -LiteralPath "$PSScriptRoot/verification/compare-packed-adapter.py"
         } else {
@@ -252,7 +270,7 @@ try {
             if ($CompareProjector) { $arguments += @('--projector', $projector.FullName) }
             if ($ProjectorWithoutMtp) { $arguments += '--projector-without-mtp' }
             if ($CompareProjectorCache) {
-                $arguments += @('--projector-cache-seed', 'C:/Program Files/AWAC/state/native-residency/cuda-cache-27b')
+                $arguments += @('--projector-cache-seed', 'C:/Program Files/HomeLab/AWAC/Controller/state/native-residency/cuda-cache-27b')
             }
             if ($ValidateProjectorCache) { $arguments += @('--validate-projector-cache', $ValidateProjectorCache) }
             & $awacPython -B $benchmark.FullName @arguments

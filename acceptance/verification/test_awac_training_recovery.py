@@ -1,4 +1,19 @@
-"""Regression checks for the reviewed AWAC recovery module."""
+"""Regression checks for the reviewed AWAC recovery module.
+
+Name: test_awac_training_recovery.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Acceptance test
+Trigger: OpenCode verification suite
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: AWAC training recovery fixtures and the implementation under test
+Outputs: AWAC training recovery assertions and test result
+Logging: Test runner output and errors
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Runs the test cases and any fixture setup and teardown.
+Recovery: Reset the affected fixture and repeat the failing case.
+"""
 
 import ast
 from contextlib import closing, contextmanager

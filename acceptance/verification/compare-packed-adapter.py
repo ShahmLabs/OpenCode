@@ -1,4 +1,19 @@
-"""Compare the base and a local LoRA sidecar on the held-out coding fixtures."""
+"""Compare the base and a local LoRA sidecar on the held-out coding fixtures.
+
+Name: compare-packed-adapter.py
+Component: OpenCode Acceptance
+Maintainer: HomeLab
+Execution: Manual
+Trigger: Developer or acceptance runner
+Dependencies: Python and the OpenCode workspace
+Permissions: Local evaluator account
+Inputs: packed adapter inputs and pinned reference data
+Outputs: compare packed adapter results
+Logging: Caller output and diagnostics
+ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+SideEffects: Reads model artifacts and reports comparison results.
+Recovery: Preserve the failing output and repeat with the same inputs.
+"""
 
 import argparse
 import base64
