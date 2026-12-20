@@ -6,7 +6,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
+import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -157,8 +157,8 @@ export default {
         const calls = prepareCalls(proposed, (alone, reason) => {
           if (reason === 'format') {
             hint = formatHint;
-          } else if (reason === 'timer' || reason === 'browser-ref') {
-            hint = reason === 'timer' ? timerHint : browserRefHint;
+          } else if (reason === 'timer' || reason === 'browser-ref' || reason === 'browser-css') {
+            hint = reason === 'timer' ? timerHint : reason === 'browser-css' ? cssHint : browserRefHint;
             if (turn) turn.warning = hint;
           } else {
             hint = continueAuth;
@@ -509,6 +509,10 @@ export default {
           turn.state.browser.order = ['opera'];
           turn.warning = 'The isolated browser reached sign-in. Use Browse on the same authorized origin for authenticated work. Check the intended account before acting.';
         }
+      }
+      if (event.tool === 'shell' && /^docker(?:\.exe)? exec\s/i.test(event.input.command) &&
+          event.result?.metadata?.exit && event.result.content?.some(p => /No such container\b/i.test(p.text))) {
+        turn.warning = 'The named container does not exist. Check the current project’s running containers before retrying. Never guess a replacement.';
       }
       recordResult(turn.state, event);
       if (turn.advisories?.delete(event.id)) {

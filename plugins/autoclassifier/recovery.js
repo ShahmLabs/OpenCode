@@ -94,6 +94,9 @@ export function outcome(event) {
   const body = result?.structuredContent ?? result?.output;
   if (body?.error || body?.ok === false || body?.success === false || Number(body?.status) >= 400) return 'failed';
   if (result?.output?.shellID && exit == null) return 'running';
+  // Error lines in retrieved logs describe the application, not the log reader.
+  if (event.tool === 'shell' && exit === 0 && /^try \{ docker(?:\.exe)? logs .* \} catch \{ throw \}; exit \$LASTEXITCODE$/i.test(event.input?.command))
+    return 'completed';
   if (!inspect.test(event.tool) && /^(?:shell|execute|browse_|windows-mcp_)/.test(event.tool)) {
     if (/^Skipped[.: ]/i.test(text)) return 'skipped';
     if (/^(?:HTTP(?:\/[\d.]+)? [45]\d\d|(?:Type|Reference|Syntax|ModuleNotFound)?Error:|fatal:|Cannot find module |[\w.-]+: .*not recognized)/im.test(text)) return 'failed';

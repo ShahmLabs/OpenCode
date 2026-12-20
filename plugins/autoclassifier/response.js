@@ -5,12 +5,28 @@ export const timerHint = 'Code Mode has no timers. Do not use setTimeout, setInt
 
 export const browserRefHint = 'Built-in browser.fill and browser.click require tabID and ref from the latest snapshot of that tab. CSS selectors are invalid for these actions. Never guess refs. If needed, inspect the tab first. No part of the rejected script ran.';
 
+export const cssHint = 'querySelector requires standard CSS. Use a fresh snapshot and element refs, or inspect textContent on matching elements. No part of the rejected script ran.';
+
 function codeIssue(code) {
   // Do not mistake quoted page code or comments for Code Mode calls.
   const source = code.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
     token => token === '"selector"' || token === "'selector'" ? 'selector' : ' ');
+  if (/\btools\.browser\.evaluate\s*\(/.test(source) && /\bquerySelector(?:All)?\s*\(\s*['"][^'"\n]*:contains\(/i.test(code)) return 'browser-css';
   if (/\btools\.browser\.(?:fill|click)\s*\(\s*\{[^{}]*?\bselector\s*:/.test(source)) return 'browser-ref';
   if (/(?:^|[^\w$.])(?:setTimeout|setInterval|sleep)\s*\(/.test(source)) return 'timer';
+}
+
+function windowsCommand(cmd) {
+  // PowerShell 5.1 treats merged stderr as failure even when Docker exited zero.
+  const logs = /^(docker(?:\.exe)? logs [\w][\w.-]* 2>&1) \| (?:Select-String (?:-Pattern )?("[^"\r\n$\x60]+"|'[^'\r\n]+') \| )?Select-Object -Last (\d+)$/i.exec(cmd);
+  if (logs) {
+    const filter = logs[2] ? 'Select-String -ErrorAction Stop -Pattern ' + logs[2] + ' | ' : '';
+    return 'try { ' + logs[1] + ' | ForEach-Object { $_.ToString() } | ' + filter +
+      'Select-Object -ErrorAction Stop -Last ' + logs[3] + ' } catch { throw }; exit $LASTEXITCODE';
+  }
+  // Only native curl syntax. Leave Invoke-WebRequest parameters alone.
+  return cmd.replace(/^curl(?= +-(?:[sSfLkIi]+|-(?:silent|fail|head|location)) +)/i, 'curl.exe')
+    .replace(/^(curl\.exe +-[sSfLkIi]+ +-o +)\/dev\/null(?= +)/i, '$1NUL');
 }
 
 // The UI records model calls before execute.before. Validate complete arguments
@@ -30,7 +46,7 @@ function prepareCall(call) {
   if (fn.name === 'execute' && typeof input.code === 'string') return codeIssue(input.code);
   if (typeof cmd === 'string') {
     // Translate only a terminal, simple, case-insensitive grep pipeline.
-    const native = cmd.replace(/\|\s*grep\s+-i\s+(['"])([\w .-]+(?:\\\|[\w .-]+)*)\1\s*$/i,
+    const native = windowsCommand(cmd).replace(/\|\s*grep\s+-i\s+(['"])([\w .-]+(?:\\\|[\w .-]+)*)\1\s*$/i,
       (_, quote, pattern) => "| Select-String -Pattern '" + pattern.replaceAll('\\|', '|') + "'");
     if (native !== cmd) fn.arguments = JSON.stringify({ ...input, command: native });
   }

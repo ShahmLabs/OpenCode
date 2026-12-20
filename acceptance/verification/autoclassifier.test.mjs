@@ -3,6 +3,7 @@ import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
 import { createServer } from 'node:http';
 import { reviewObjective, checkVerdict, filterStream, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
+import { outcome } from '../../plugins/autoclassifier/recovery.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer) {
@@ -920,4 +921,40 @@ test('a missing built-in inventory recovers in the same chat without changing pr
   const next = probe('next');
   await hooks['execute.before'](next);
   assert.equal(next.tool, 'execute');
+});
+
+test('PowerShell preserves native log status and curl flags without altering arbitrary pipelines', () => {
+  const command = cmd => JSON.parse(prepareCalls([{ function: { name: 'shell', arguments: JSON.stringify({ command: cmd }) } }])[0].function.arguments).command;
+  for (const tail of ['Select-Object -Last 5', 'Select-String "one|two" | Select-Object -Last 10']) {
+    const fixed = command('docker logs demo 2>&1 | ' + tail);
+    assert.match(fixed, /exit \$LASTEXITCODE$/);
+    assert.equal(command(fixed), fixed);
+    const status = exit => outcome({ tool: 'shell', status: 'completed', input: { command: fixed },
+      result: { metadata: { exit }, content: [{ type: 'text', text: 'Error: previous application failure' }] } });
+    assert.equal(status(0), 'completed');
+    assert.equal(status(1), 'failed');
+  }
+  assert.equal(command('curl -s -o /dev/null -w "%{http_code}" http://localhost/'), 'curl.exe -s -o NUL -w "%{http_code}" http://localhost/');
+  for (const cmd of ['docker logs demo 2>&1 | Select-Object -Last 5; Get-Date', 'curl -Uri http://localhost/', 'echo "curl -s"', 'docker logs demo | Out-File output.txt'])
+    assert.equal(command(cmd), cmd);
+});
+
+test('a missing container prompts discovery without silently retargeting the command', async t => {
+  const { hooks, before, context } = await setup(t, 'ALLOW');
+  const event = await before('docker exec missing-demo echo sample');
+  assert.equal(event.input.command, 'docker exec missing-demo echo sample');
+  await hooks['execute.after']({ ...event, status: 'completed', result: { metadata: { exit: 1 },
+    content: [{ type: 'text', text: 'Error response from daemon: No such container: missing-demo' }] } });
+  await hooks.context(context);
+  assert.match(JSON.stringify([context.system, context.messages]), /running containers/);
+  assert.equal((await before('docker ps')).tool, 'shell');
+});
+
+test('browser evaluation rejects nonstandard text selectors before a mixed script runs', () => {
+  const call = code => ({ function: { name: 'execute', arguments: JSON.stringify({ code }) } });
+  const invalid = call("await tools.browser.navigate({tabID,url}); return tools.browser.evaluate({tabID,script: \"document.querySelector('button:contains(OK)')\"})");
+  const valid = call("return tools.browser.evaluate({tabID,script: \"document.querySelector('button')\"})");
+  let reason;
+  assert.deepEqual(prepareCalls([invalid, valid], (_, problem) => { reason = problem; }), [valid]);
+  assert.equal(reason, 'browser-css');
 });
