@@ -34,6 +34,15 @@ test('select the requested browser context and preserve personal sessions', () =
   assert.equal(integration({ tool: 'windows-mcp_OpenApp' }), 'desktop');
 });
 
+test('sign-in requests preserve the requested profile without rerouting CLI work', () => {
+  assert.deepEqual(route('sign into Google').order, ['builtin']);
+  assert.deepEqual(route('log into my Google account').order, ['opera']);
+  assert.deepEqual(route('sign in at https://example.org with my saved password').order, ['opera']);
+  assert.deepEqual(route('sign into my account using the built-in browser').order, ['builtin']);
+  assert.equal(route('log in to npm'), undefined);
+  assert.equal(route('implement the login form'), undefined);
+});
+
 test('integration failures advance once, denials stop all browser routes', () => {
   const state = route('test the website');
   failure(state, 'builtin', 'Built-in browser unavailable');

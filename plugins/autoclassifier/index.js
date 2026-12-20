@@ -5,10 +5,10 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
-import { route, integration, failure, readyOpera, browserInspection, projectBrowser } from './browser.js';
+import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, reviewObjective, checkVerdict, credentialBlock, authUnavailable } from './response.js';
+import { filterStream, reviewObjective, checkVerdict } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { checkSession } from './session-auth.js';
 
@@ -139,9 +139,6 @@ export default {
     await ctx.session.hook('http.request', event => {
       const turn = turns.get(event.sessionID);
       const state = turn?.state;
-      if (turn?.credentialBlocked && event.kind === 'primary') {
-        return respond(event, { role: 'assistant', content: turn.credentialBlocked }, 'stop');
-      }
       if (event.kind !== 'primary' || !state?.correction || state.restricted || !unchanged(state)) return runHelper(event);
       // A correction of a file-only report can reuse the checked rows verbatim.
       respond(event, { role: 'assistant', content: state.correction }, 'stop');
@@ -247,11 +244,8 @@ export default {
       }
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
-      if (previous?.credentialBlocked) {
-        event.system.push({ type: 'text', text: previous.credentialBlocked });
-        event.tools = {};
-      } else if (/\b(?:log ?in|sign ?in|authenticate|credentials?|password|api key)\b/i.test(goal ?? '')) {
-        event.system.push({ type: 'text', text: 'Use an authorized session or service-native credential binding first. Git uses its credential manager, gh uses GitHub CLI auth, npm uses its configured registry identity. For browser tasks verify the requested profile is signed in. Use only the intended account and destination. Never read or print secret values. A masked display is not an input. Verify access before asking for manual sign-in.' });
+      if (signIn.test(goal ?? '') || previous?.sessionChecked) {
+        event.system.push({ type: 'text', text: 'Use the authorized service client or requested browser profile. Check the intended site and account first. Reuse an existing session, account chooser, SSO or browser autofill. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
       }
       if (memoryPaused) {
         event.system.push({ type: 'text', text: 'The host is below its memory floor. Stop and report incomplete work. Do not try alternative scripts or edits.' });
@@ -268,12 +262,12 @@ export default {
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
       turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, allowed: new Set(),
-        memoryPaused, credentialBlocked: previous?.credentialBlocked, sessionChecked: previous?.sessionChecked });
+        memoryPaused, sessionChecked: previous?.sessionChecked });
       if (turns.size > 128) turns.delete(turns.keys().next().value);
     }, { providerID: 'ollama' });
 
     await ctx.session.hook('experimental.idle', async ({ sessionID, background }) => {
-      if (turns.get(sessionID)?.credentialBlocked) return;
+      if (turns.get(sessionID)?.sessionChecked && malformed.has(sessionID)) return;
       if (!background.length && malformed.get(sessionID) === 1) {
         malformed.set(sessionID, 2);
         return ctx.session.synthetic({ sessionID, description: 'Repair tool format', delivery: 'steer', resume: true,
@@ -291,7 +285,10 @@ export default {
       }
       if (turn?.review) return skip(event, 'Skipped while the plan was under review.');
       const masked = /\[(?:REDACTED|MASKED)\]/i;
-      if (turn?.credentialBlocked) return skip(event, turn.credentialBlocked);
+      if (turn?.sessionChecked && (
+        (tool === 'shell' && /\b(?:login|auth|password|token)\b.*(?:--file\b|@[^\s]+\.json\b)/i.test(input.command)) ||
+        (/^(?:write|edit|apply_patch)$/.test(tool) && /\b(?:password|secret|token|authorization)["']?\s*[:=]\s*["'][^"'\r\n]+["']/i.test(input.content ?? input.newString ?? input.patch ?? ''))
+      )) return skip(event, 'Do not stage credentials in files. Use the authorized sign-in integration.');
       if (/^(edit|write|apply_patch)$/.test(tool) && masked.test(JSON.stringify(input)) &&
           (masked.test(input.oldString ?? '') || /(?:password|secret|token|cookie|authorization|bearer|api[_-]?key|credential|VALUES\s*\()[^\n]{0,100}\[(?:REDACTED|MASKED)\]/i.test(JSON.stringify(input)))) {
         if (turn) {
@@ -319,16 +316,17 @@ export default {
             return skip(event, turn.warning);
           }
           if (session?.status === 'unknown') {
-            turn.credentialBlocked = authUnavailable;
-            return skip(event, authUnavailable);
+            return skip(event, 'Sign-in status is unknown. Check service availability. Do not assume credentials are missing.');
           }
-          if (!session && (integration(event) || /\b(?:sign ?in|log ?in|authenticate|credentials?)\b/i.test(turn.goal))) {
-            turn.warning = 'Check the authorized account using the selected browser profile or the service’s own signed-in client. Use its existing session directly. Do not read secrets, submit placeholders or create workaround files. If no authorized session is available request manual entry in the app.';
+          if (session?.status === 'missing')
+            return skip(event, session.client + ' has no usable sign-in. Ask for sign-in there if needed. Continue independent work.');
+          if (!session) {
+            turn.warning = 'Only this action was skipped. A masked field does not indicate a missing login. Check the existing session in the authorized profile or service client. Leave populated fields intact. Do not create workaround files, read secrets or retry the placeholder.';
             return skip(event, turn.warning);
           }
         }
-        if (turn) turn.credentialBlocked = credentialBlock;
-        return skip(event, credentialBlock);
+        if (turn) turn.state.repeats = (turn.state.repeats ?? 0) + 1;
+        return skip(event, 'Do not repeat this login attempt. Verify the existing session and continue independent work.');
       }
       if (tool === 'execute' && typeof input?.code === 'string') {
         // Correct only a standalone page read, before classification and permissions.

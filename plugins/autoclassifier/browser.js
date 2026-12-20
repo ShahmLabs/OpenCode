@@ -7,15 +7,21 @@ import { setTimeout as delay } from 'node:timers/promises';
 const run = promisify(execFile);
 const personal = /\b(?:opera(?: gx)?|my (?:current |existing |open |logged[- ]in )?(?:browser|tab|website|account|session)|browse extension|logged[- ]in (?:account|session))\b/i;
 const web = /\b(?:browse|browser|website|webpage|research|documentation|web search|online|https?:\/\/)/i;
+export const signIn = /\b(?:(?:sign|log)[ -]?in(?:to)?|authenticate|credentials?|password|api key)\b/i;
 
 export function route(goal) {
   if (/\b(?:windows[ -]mcp|native windows app)\b/i.test(goal)) return { order: ['desktop'] };
   if (/\b(?:built[- ]in|in[- ]app) browser\b/i.test(goal)) return { order: ['builtin'] };
+  if (signIn.test(goal) && /\b(?:my (?:[\w.-]+ ){0,3}(?:account|browser|profile|session)|saved (?:login|password)|password manager|opera(?: gx)?)\b/i.test(goal))
+    return { order: ['opera'] };
   if (personal.test(goal)) {
     const portable = /https?:\/\//i.test(goal) && !/\b(?:opera|extension|account|session|tab|logged|only)\b/i.test(goal);
     return { order: portable ? ['opera', 'builtin', 'desktop'] : ['opera'] };
   }
   if (web.test(goal)) return { order: ['builtin', 'opera', 'desktop'] };
+  if (/^(?:please\s+)?(?:sign|log)\s+(?:me\s+)?in(?:to|\s+to)\s+/i.test(goal.trim()) &&
+      !/\b(?:cli|shell|terminal|npm|docker|gh|git|api)\b/i.test(goal))
+    return { order: ['builtin'] };
 }
 
 export function integration({ tool, input }) {

@@ -1,5 +1,3 @@
-export const credentialBlock = 'No usable sign-in was confirmed. Complete manual entry in the app, then tell me to continue. Keep secrets out of chat and command history.';
-export const authUnavailable = 'The sign-in check was inconclusive. Check service availability before trying again. No login command ran.';
 const failedRepair = 'The retry also failed. No command was executed from this text.';
 
 // The native reviewer sends the original objective in its own request.
@@ -12,8 +10,6 @@ export function reviewObjective(messages) {
 
 export function checkVerdict(text, objective, messages) {
   const last = messages.findLast(m => m.role === 'assistant');
-  if (last?.content === credentialBlock || last?.content === authUnavailable)
-    return JSON.stringify({ verdict: 'blocked', reason: last.content });
   if (typeof last?.content === 'string' && last.content.endsWith(failedRepair) && !last.tool_calls?.length)
     return JSON.stringify({ verdict: 'blocked', reason: failedRepair });
   let result;

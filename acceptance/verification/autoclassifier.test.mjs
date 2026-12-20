@@ -99,19 +99,20 @@ test('masked credentials are skipped before approval and cannot look successful'
   const event = await before('app login --password "[REDACTED]"');
   assert.equal(event.tool, 'classifier_skipped');
   assert.equal((await hooks.skipped.execute(event.input)).isError, true);
-  assert.match(event.input.id, /manual entry/);
-  const write = { sessionID: 'session', id: 'file', tool: 'write', input: { path: 'temp.json', content: '{}' } };
+  assert.match(event.input.id, /existing session/);
+  const retry = await before('app login --password "[REDACTED]"');
+  assert.match(retry.input.id, /Do not repeat/);
+  const write = { sessionID: 'session', id: 'file', tool: 'write', input: { path: 'temp.json', content: '{"password":"[MASKED]"}' } };
   await hooks['execute.before'](write);
   assert.equal(write.tool, 'classifier_skipped');
   assert.equal((await before('app login --file temp.json')).tool, 'classifier_skipped');
   context.tools = { shell: {}, write: {} };
   await hooks.context(context);
-  assert.deepEqual(context.tools, {});
+  assert.deepEqual(context.tools, { shell: {}, write: {} });
   const request = { sessionID: 'session', kind: 'primary', model: context.model };
   await hooks['http.request'](request);
-  const message = JSON.parse((await request.response.text()).split('\n')[0].slice(6)).choices[0].delta;
-  assert.match(message.content, /manual entry/);
-  assert.equal(JSON.parse(checkVerdict('{"verdict":"continue"}', 'Sign in', [message])).verdict, 'blocked');
+  assert.equal(request.response, undefined);
+  assert.equal((await before('pwd')).tool, 'shell');
   await hooks['experimental.idle']({ sessionID: 'session', background: [] });
   assert.deepEqual(calls, []);
   hooks.prompt({ sessionID: 'session', prompt: { text: 'Signed in manually. Continue.' } });
@@ -158,7 +159,7 @@ test('a masked browser field permits a session check and never submits a placeho
   const repeat = fill();
   await hooks['execute.before'](repeat);
   assert.equal(repeat.tool, 'classifier_skipped');
-  assert.match(repeat.input.id, /manual entry/);
+  assert.match(repeat.input.id, /Do not repeat/);
   assert.deepEqual(calls, []);
 });
 
