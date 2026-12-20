@@ -895,3 +895,18 @@ test('timer scripts are replaced before opening tabs, with no execution of the o
   await hooks['experimental.idle']({ sessionID: 'session', background: [] });
   assert.deepEqual(calls, []);
 });
+
+test('reject selector-based actions before navigation, preserving waits and literal examples', () => {
+  const call = code => ({ function: { name: 'execute', arguments: JSON.stringify({ code }) } });
+  const safe = [
+    call('await tools.browser.wait({tabID, selector: "#search"});'),
+    call('await tools.browser.fill({tabID, ref, text: "selector: example"});'),
+    call('return "tools.browser.click({selector: x})"; // tools.browser.fill({selector: x})'),
+  ];
+  for (const action of ['fill({tabID: tab.id, selector: "#search", value: "sample"})', 'click({"selector": "#go", tabID})']) {
+    const invalid = call('await tools.browser.navigate({tabID, url}); await tools.browser.' + action);
+    let reason;
+    assert.deepEqual(prepareCalls([invalid, ...safe], (_, issue) => { reason = issue; }), safe);
+    assert.equal(reason, 'browser-ref');
+  }
+});

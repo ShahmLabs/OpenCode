@@ -7,7 +7,7 @@ import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow 
 import { route, integration, failure, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
+import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -181,9 +181,9 @@ export default {
         const calls = prepareCalls(proposed, (alone, reason) => {
           if (reason === 'format') {
             hint = formatHint;
-          } else if (reason === 'timer') {
-            if (turn) turn.warning = timerHint;
-            hint = timerHint;
+          } else if (reason === 'timer' || reason === 'browser-ref') {
+            hint = reason === 'timer' ? timerHint : browserRefHint;
+            if (turn) turn.warning = hint;
           } else {
             hint = continueAuth;
             return recoverAuth(turn, body.tools, alone);
@@ -300,7 +300,7 @@ export default {
         const instruction = {
           builtin: localTest
             ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. List with return await tools.browser.tabs.list({}); use the matching tab ID directly. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); open a tab only for a new origin. After a snapshot, act on the visible controls or report the specific blocker. Do not loop over list, open and snapshot. Read with return (await tools.browser.snapshot({tabID: tab.id})).content; use search({namespace:"browser"}) for exact signatures. Never export cookies.',
+            : 'Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. List with return await tools.browser.tabs.list({}); use the matching tab ID directly. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); open a tab only for a new origin. For fill and click use tabID and ref from that tab’s latest snapshot. Never pass a CSS selector as a ref. After a snapshot, act on the visible controls or report the specific blocker. Do not loop over list, open and snapshot. Read with return (await tools.browser.snapshot({tabID: tab.id})).content; use search({namespace:"browser"}) for exact signatures. Never export cookies.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];

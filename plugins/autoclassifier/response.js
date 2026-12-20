@@ -3,10 +3,14 @@ import { placeholder, masked } from './session-auth.js';
 export const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
 export const timerHint = 'Code Mode has no timers. Do not use setTimeout, setInterval or sleep. Check existing tabs, reuse matching IDs and verify readiness with a separate snapshot. No part of the rejected script ran.';
 
-function unsupportedTimer(code) {
+export const browserRefHint = 'Built-in browser.fill and browser.click require tabID and ref from the latest snapshot of that tab. CSS selectors are invalid for these actions. Never guess refs. If needed, inspect the tab first. No part of the rejected script ran.';
+
+function codeIssue(code) {
   // Do not mistake quoted page code or comments for Code Mode calls.
-  const source = code.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, ' ');
-  return /(?:^|[^\w$.])(?:setTimeout|setInterval|sleep)\s*\(/.test(source);
+  const source = code.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
+    token => token === '"selector"' || token === "'selector'" ? 'selector' : ' ');
+  if (/\btools\.browser\.(?:fill|click)\s*\(\s*\{[^{}]*?\bselector\s*:/.test(source)) return 'browser-ref';
+  if (/(?:^|[^\w$.])(?:setTimeout|setInterval|sleep)\s*\(/.test(source)) return 'timer';
 }
 
 // The UI records model calls before execute.before. Validate complete arguments
@@ -23,7 +27,7 @@ function prepareCall(call) {
   const inlineSecret = typeof cmd === 'string' && /\bcurl(?:\.exe)?\b/i.test(cmd) &&
     /(?:["'](?:password|token|secret|api[_-]?key)["']\s*:\s*["'][^"']+|\bAuthorization:\s*(?:Bearer|Basic)\s+\S+)/i.test(cmd.replaceAll('\\"', '"'));
   if (inlineSecret || placeholder(fn.name, input)) return 'auth';
-  if (fn.name === 'execute' && typeof input.code === 'string' && unsupportedTimer(input.code)) return 'timer';
+  if (fn.name === 'execute' && typeof input.code === 'string') return codeIssue(input.code);
   if (typeof cmd === 'string') {
     // Translate only a terminal, simple, case-insensitive grep pipeline.
     const native = cmd.replace(/\|\s*grep\s+-i\s+(['"])([\w .-]+(?:\\\|[\w .-]+)*)\1\s*$/i,
