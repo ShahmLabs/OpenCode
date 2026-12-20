@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
+import { checkSession } from '../../plugins/autoclassifier/session-auth.js';
 import { reviewObjective, checkVerdict, filterStream } from '../../plugins/autoclassifier/response.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
@@ -116,6 +117,49 @@ test('masked credentials are skipped before approval and cannot look successful'
   hooks.prompt({ sessionID: 'session', prompt: { text: 'Signed in manually. Continue.' } });
   await hooks.context(context);
   assert.equal((await before('echo "[REDACTED]"')).tool, 'shell');
+});
+
+test('native sign-in checks expose only status and respect service scope', async () => {
+  const invoked = [];
+  const run = async (exe, args) => {
+    invoked.push(args);
+    return { stdout: 'private-account', stderr: 'dummy-secret' };
+  };
+  const command = 'gh auth login --with-token [REDACTED]';
+  const goal = 'Sign in to GitHub';
+  const status = await checkSession(command, goal, undefined, run);
+  assert.deepEqual(status, { client: 'GitHub CLI (github.com)', status: 'active' });
+  assert.deepEqual(invoked, [['auth', 'status', '--active', '--hostname', 'github.com']]);
+  for (const other of [command + ' --hostname elsewhere', command + '; other', 'npm login'])
+    assert.equal(await checkSession(other, goal, undefined, run), undefined);
+  assert.equal(invoked.length, 1);
+  for (const [stderr, expected] of [['ENEEDAUTH', 'missing'], ['ETIMEDOUT', 'unknown']]) {
+    const result = await checkSession('npm login', 'Sign in to npm', undefined, async () => {
+      throw Object.assign(new Error('dummy-secret'), { stderr });
+    });
+    assert.deepEqual(result, { client: 'npm (configured registry)', status: expected });
+  }
+});
+
+test('a masked browser field permits a session check and never submits a placeholder', async t => {
+  const { hooks, context, calls } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  hooks.prompt({ sessionID, prompt: { text: 'Sign in using the built-in browser' } });
+  await hooks.context(context);
+  const fill = () => ({ sessionID, tool: 'browser_fill', input: { value: '[MASKED]' }, id: 'fill' });
+  const first = fill();
+  await hooks['execute.before'](first);
+  assert.equal(first.tool, 'classifier_skipped');
+  assert.match(first.input.id, /existing session/);
+  await hooks.context(context);
+  const check = { sessionID, tool: 'browser_tabs_list', input: {}, id: 'inventory' };
+  await hooks['execute.before'](check);
+  assert.equal(check.tool, 'browser_tabs_list');
+  const repeat = fill();
+  await hooks['execute.before'](repeat);
+  assert.equal(repeat.tool, 'classifier_skipped');
+  assert.match(repeat.input.id, /manual entry/);
+  assert.deepEqual(calls, []);
 });
 
 test('goal context survives steering without duplicating its text', async t => {
