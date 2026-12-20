@@ -127,7 +127,9 @@ test('reassessment permits one new recovery and preserves unrelated work', () =>
   recordResult(state, { tool: 'read', input: { path: 'config.json' }, status: 'completed' });
   assert.equal(checkCall(state, shell('verify')), undefined);
   recordResult(state, shell('verify'));
-  assert.match(checkCall(state, shell('rtk verify')), /failed twice/);
+  assert.equal(checkCall(state, shell('rtk verify')), undefined);
+  recordResult(state, shell('rtk verify'));
+  assert.match(checkCall(state, shell('verify --quiet')), /failed twice/);
   assert.equal(checkCall(state, shell('git status')), undefined);
 });
 
@@ -171,4 +173,40 @@ test('a Code Mode reference error is terminal even when it mentions setTimeout',
   assert.deepEqual(state.recovery.pending, {});
   for (const message of ['TimeoutError: navigation', 'Operation timed out', 'ETIMEDOUT'])
     assert.equal(outcome({ ...failed, error: { message } }), 'timed out');
+});
+
+test('invalid wait arguments are terminal even when the schema lists timeout', async () => {
+  const state = workflow('Inspect the browser');
+  const input = { tabID: 'invalid', timeout: 10000 };
+  const wait = { id: 'nested', tool: 'browser_wait', input };
+  const script = { id: 'script', tool: 'execute', input: { code: 'await tools.browser.wait({tabID:"invalid",timeout:10000})' } };
+  const result = { metadata: { error: true, toolCalls: [{ tool: 'browser.wait', status: 'error', input }] },
+    content: [{ type: 'text', text: 'Error: Invalid arguments for tool "browser_wait":\nExpected input: { timeout?: number }' }] };
+  assert.equal(outcome({ ...script, status: 'completed', result }), 'failed');
+  start(state, script);
+  start(state, wait);
+  await reconcile(state, async () => [{ content: [{ type: 'tool', id: script.id, state: { ...result, status: 'completed' } }] }], Date.now() + 91000);
+  assert.deepEqual(state.recovery.pending, {});
+  assert.match(checkCall(state, script), /already failed/);
+});
+
+test('JavaScript logical OR does not truncate an operation like a shell pipeline', () => {
+  const state = workflow('Inspect a page');
+  const script = code => ({ tool: 'execute', input: { code: 'const f = e => e.message || e; ' + code } });
+  const pending = script('await tools.browser.click({tabID, ref})');
+  start(state, pending);
+  assert.match(checkCall(state, pending), /pending/);
+  assert.equal(checkCall(state, script('return tools.browser.snapshot({tabID})')), undefined);
+});
+
+test('one failed inspection after reassessment cannot block a different filter', () => {
+  const state = workflow('Read logs');
+  recordResult(state, shell('check one'));
+  recordResult(state, shell('check two'));
+  recordResult(state, { tool: 'read', input: { path: 'config' }, status: 'completed' });
+  recordResult(state, shell('docker logs demo | Select-Object -Last 5'));
+  recordResult(state, shell('docker logs demo | Select-String example'));
+  assert.equal(checkCall(state, shell('docker logs demo | Select-Object -Last 15')), undefined);
+  start(state, shell('docker logs demo | Select-Object -Last 25'));
+  assert.match(checkCall(state, shell('docker logs demo | Select-Object -Last 30')), /pending/);
 });

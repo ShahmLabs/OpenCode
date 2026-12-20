@@ -57,9 +57,15 @@ export function strategy({ tool, input = {} }) {
   const module = code.match(/(?:\bimport\s+|\brequire\s*\(\s*['"]|\bfrom\s+['"]?|\b(?:pip3?|npm|pnpm|yarn|uv pip)\s+(?:install|add|i)\s+)([\w.-]+)/)?.[1];
   const dependency = /\bpassword_hash\b|\bbcrypt\b/.test(code) ? 'bcrypt' : module;
   if (dependency) return hash([cwd, 'dependency', dependency]);
+  if (tool === 'execute') return operation({ tool, input });
   const task = code.replace(/^rtk\s+/, '')
     .replace(/\s+/g, ' ').replace(/(?:\s+[>|].*)$/, '').replace(/\s+--(?:verbose|quiet|debug)\b/g, '');
   return hash([cwd, task]);
+}
+
+// Keep pending and denied commands grouped, but distinguish corrected pipeline filters.
+function retryGroup(event, group) {
+  return event.tool === 'shell' && event.input?.command?.includes('|') ? operation(event) : group;
 }
 
 export function outcome(event) {
@@ -74,6 +80,7 @@ export function outcome(event) {
   if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
     if (inventoryProbe(event.tool, event.input) && /\[browser\.(?:not_attached|disconnected)\]|unknown tool ['"]browser\.tabs\.list['"]|built-in browser unavailable/i.test(text)) return 'disconnected';
+    if (/^(?:Error: )?Invalid arguments for tool\b/i.test(text)) return 'failed';
     if (/^\s*(?:Reference|Syntax|Type)Error:/im.test(text)) return 'failed';
     if (/\b(?:timed? ?out|timeout(?:error)?|etimedout)\b/i.test(text)) return 'timed out';
     if (/interrupt|aborted|cancelled/i.test(text)) return 'interrupted';
@@ -108,6 +115,16 @@ export function start(state, event) {
   r.pending[key] = { tool: event.tool, since: Date.now(), strategy: strategy(event), status: 'pending', call: event.id };
 }
 
+// A rejected wait has no live job. Its nested ID is absent from session history.
+function clearRejectedWait(pending, result) {
+  if (!/^(?:Error: )?Invalid arguments for tool ["']browser_wait["']/i.test(result?.content?.[0]?.text)) return;
+  for (const call of result?.metadata?.toolCalls ?? []) {
+    if (call.tool !== 'browser.wait' || call.status !== 'error' || !call.input) continue;
+    const key = operation({ tool: 'browser_wait', input: call.input });
+    if (pending[key]?.tool === 'browser_wait' && !pending[key].job) delete pending[key];
+  }
+}
+
 export async function reconcile(state, readMessages, now = Date.now()) {
   const r = state.recovery;
   if (!r) return;
@@ -131,6 +148,7 @@ export async function reconcile(state, readMessages, now = Date.now()) {
       continue;
     }
     if (!['completed', 'failed', 'denied', 'cancelled'].includes(status)) continue;
+    if (item.tool === 'execute' && status === 'failed') clearRejectedWait(r.pending, result);
     delete r.pending[key];
     r.last = { tool: item.tool, status };
     if (status === 'completed') state.failures.delete(key);
@@ -152,15 +170,17 @@ export function guard(state, event) {
   if (state.browser?.detached && inventoryProbe(event.tool, event.input)) return;
   if (r.unchanged >= 4 && r.lastKey === operation(event)) return 'Repeated unchanged result. Reassess before continuing.';
   if (inspect.test(event.tool)) return;
-  const active = Object.values(r.pending).find(item => item.strategy === group);
+  const active = r.pending[operation(event)] ?? Object.values(r.pending).find(item => item.strategy === group);
   if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
-  if (r.attempts[group] >= 2 && !r.reassessed) return 'This strategy failed twice. Inspect new evidence before trying a corrected approach.';
-  if (r.diagnose && r.diagnose === group) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
+  const retry = retryGroup(event, group);
+  if (r.attempts[retry] >= 2 && !r.reassessed) return 'This strategy failed twice. Inspect new evidence before trying a corrected approach.';
+  if (r.diagnose && r.diagnose === retry) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
 }
 
 export function observe(state, event) {
   const r = state.recovery ??= { pending: {}, attempts: {}, evidence: [], unchanged: 0, plan: [] };
   const key = operation(event), group = strategy(event), status = outcome(event);
+  const retry = retryGroup(event, group);
   const output = event.result?.output;
   const job = event.input?.shellID ?? output?.shellID;
   if (job && Number.isInteger(output?.exit ?? event.result?.metadata?.exit)) {
@@ -193,19 +213,20 @@ export function observe(state, event) {
     for (const [id, item] of Object.entries(r.pending))
       if (item.call === event.id && item.tool === event.tool && !item.job) delete r.pending[id];
   }
+  if (event.tool === 'execute' && status === 'failed') clearRejectedWait(r.pending, event.result);
   delete r.pending[key];
   if (status === 'cancelled') state.controlStopped = true;
   if (status !== 'completed') {
     if (status === 'failed' || status === 'denied') {
-      r.attempts[group] = r.reassessed ? 2 : (r.attempts[group] ?? 0) + 1;
+      r.attempts[retry] = (r.attempts[retry] ?? 0) + 1;
       delete r.reassessed;
       if (status === 'denied') (r.denied ??= []).push(group);
       if (event.tool === 'authorized_session' && status === 'failed') return status;
       r.unchanged++;
       r.blocker ??= event.tool + ' ' + status;
       const error = [event.error?.message, text].join(' ');
-      const signature = hash(error.trim().toLowerCase().replace(/\b(?:\d+|0x[\da-f]+)\b/g, '#').slice(0, 180));
-      if (error.trim() && signature === r.error) r.diagnose = group;
+      const signature = hash([retry, error.trim().toLowerCase().replace(/\b(?:\d+|0x[\da-f]+)\b/g, '#').slice(0, 180)]);
+      if (error.trim() && signature === r.error) r.diagnose = retry;
       r.error = signature;
       r.hypothesis = /not recognized|command not found|cannot find module|ModuleNotFoundError/i.test(error)
         ? 'Check executable, dependency and active environment'
@@ -226,7 +247,7 @@ export function observe(state, event) {
       delete r.diagnose;
     } else if (!inspect.test(event.tool)) {
       delete r.reassessed;
-      delete r.attempts[group];
+      delete r.attempts[retry];
     }
     r.evidence = [...r.evidence.slice(-15), evidence];
     r.unchanged = 0;
