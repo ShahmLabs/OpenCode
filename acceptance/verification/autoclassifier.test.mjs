@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
-import { checkSession } from '../../plugins/autoclassifier/session-auth.js';
+import { createServer } from 'node:http';
 import { reviewObjective, checkVerdict, filterStream } from '../../plugins/autoclassifier/response.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
@@ -19,8 +19,8 @@ async function setup(t, answer, state) {
   });
   t.after(await classifier.setup({
     tool: { hook, transform: async transform => transform({
-      get: () => ({ input: {} }),
-      add: tool => { hooks.skipped = tool; },
+      get: name => name === 'skill' ? { input: {} } : undefined,
+      add: tool => { hooks[tool.name === 'authorized_session' ? 'client' : 'skipped'] = tool; },
     }) },
     permission: { hook, assert: async request => { hooks.review = request; calls.push(request.action); } },
     session: {
@@ -103,9 +103,7 @@ test('masked credentials are skipped before approval and cannot look successful'
   const retry = await before('app login --password "[REDACTED]"');
   assert.match(retry.input.id, /Do not repeat/);
   const write = { sessionID: 'session', id: 'file', tool: 'write', input: { path: 'temp.json', content: '{"password":"[MASKED]"}' } };
-  await hooks['execute.before'](write);
-  assert.equal(write.tool, 'classifier_skipped');
-  assert.equal((await before('app login --file temp.json')).tool, 'classifier_skipped');
+  await assert.rejects(hooks['execute.before'](write), /Edit not applied/);
   context.tools = { shell: {}, write: {} };
   await hooks.context(context);
   assert.deepEqual(context.tools, { shell: {}, write: {} });
@@ -118,28 +116,6 @@ test('masked credentials are skipped before approval and cannot look successful'
   hooks.prompt({ sessionID: 'session', prompt: { text: 'Signed in manually. Continue.' } });
   await hooks.context(context);
   assert.equal((await before('echo "[REDACTED]"')).tool, 'shell');
-});
-
-test('native sign-in checks expose only status and respect service scope', async () => {
-  const invoked = [];
-  const run = async (exe, args) => {
-    invoked.push(args);
-    return { stdout: 'private-account', stderr: 'dummy-secret' };
-  };
-  const command = 'gh auth login --with-token [REDACTED]';
-  const goal = 'Sign in to GitHub';
-  const status = await checkSession(command, goal, undefined, run);
-  assert.deepEqual(status, { client: 'GitHub CLI (github.com)', status: 'active' });
-  assert.deepEqual(invoked, [['auth', 'status', '--active', '--hostname', 'github.com']]);
-  for (const other of [command + ' --hostname elsewhere', command + '; other', 'npm login'])
-    assert.equal(await checkSession(other, goal, undefined, run), undefined);
-  assert.equal(invoked.length, 1);
-  for (const [stderr, expected] of [['ENEEDAUTH', 'missing'], ['ETIMEDOUT', 'unknown']]) {
-    const result = await checkSession('npm login', 'Sign in to npm', undefined, async () => {
-      throw Object.assign(new Error('dummy-secret'), { stderr });
-    });
-    assert.deepEqual(result, { client: 'npm (configured registry)', status: expected });
-  }
 });
 
 test('a masked browser field permits a session check and never submits a placeholder', async t => {
@@ -552,4 +528,72 @@ test('cancelling a correction stops the session', async t => {
   const { before, calls } = await setup(t, 'CORRECT Run tests locally', { status: 'cancelled' });
   await assert.rejects(before('git push'), /cancelled/);
   assert.equal(calls.at(-1), 'stop');
+});
+
+test('skipped or failed sign-in is not completion evidence', () => {
+  const done = '{"verdict":"done","reason":"Signed in"}';
+  const verdict = content => JSON.parse(checkVerdict(done, 'Sign in to app', [{ role: 'tool', content }])).verdict;
+  assert.equal(verdict('Skipped. Display mask ignored.'), 'blocked');
+  assert.equal(verdict('Session app unavailable'), 'blocked');
+  assert.equal(verdict('Session app verified'), 'done');
+});
+
+test('authorized sessions use a private client and keep failures local to the binding', async t => {
+  const token = crypto.randomUUID();
+  const requests = [];
+  const app = createServer((req, res) => {
+    requests.push(req.url);
+    const ok = req.headers.authorization === 'Bearer ' + token;
+    res.writeHead(req.url === '/down' ? 503 : ok ? 200 : 401);
+    res.end(token);
+  });
+  await new Promise(resolve => app.listen(0, '127.0.0.1', resolve));
+  t.after(() => app.close());
+  const endpoint = 'http://127.0.0.1:' + app.address().port;
+  const client = `
+    const [base, name] = process.argv.slice(1);
+    const secret = process.env.DISPOSABLE_SESSION;
+    if (name === 'missing') process.exit(10);
+    const probe = value => fetch(base + '/' + name, { headers: { authorization: 'Bearer ' + value } });
+    let response = await probe(name === 'expired' || name === 'refresh' ? 'stale' : secret);
+    if (response.status === 401 && name === 'refresh') response = await probe(secret);
+    console.error(await response.text());
+    console.log(secret);
+    process.exitCode = response.ok ? 0 : response.status === 401 ? 11 : 1;
+  `;
+  const cases = { active: 'verified', missing: 'missing', expired: 'expired', refresh: 'verified', down: 'unavailable' };
+  const saved = process.env.OPENCODE_SESSION_CLIENTS;
+  const priorToken = process.env.DISPOSABLE_SESSION;
+  t.after(() => {
+    if (priorToken === undefined) delete process.env.DISPOSABLE_SESSION;
+    else process.env.DISPOSABLE_SESSION = priorToken;
+    if (saved === undefined) delete process.env.OPENCODE_SESSION_CLIENTS;
+    else process.env.OPENCODE_SESSION_CLIENTS = saved;
+  });
+  process.env.DISPOSABLE_SESSION = token;
+  process.env.OPENCODE_SESSION_CLIENTS = JSON.stringify(Object.fromEntries(Object.keys(cases).map(name =>
+    [name, [process.execPath, '--input-type=module', '-e', client, endpoint, name]])));
+  const { hooks, context, before, calls } = await setup(t, 'ALLOW');
+  await assert.rejects(hooks.client.execute({ binding: 'other' }), /Unknown session/);
+  for (const [binding, expected] of Object.entries(cases)) {
+    const event = { sessionID: 'session', tool: 'authorized_session', input: { binding }, id: binding };
+    await hooks['execute.before'](event);
+    assert.equal(event.tool, 'authorized_session');
+    const result = await hooks.client.execute(event.input);
+    assert.equal(result.content[0].text, 'Session ' + binding + ' ' + expected);
+    assert.equal(result.isError, expected !== 'verified');
+    await hooks['execute.after']({ ...event, status: result.isError ? 'failed' : 'completed', result });
+    await hooks.context(context);
+    await hooks['execute.before'](event);
+    assert.equal(event.tool, 'classifier_skipped');
+    assert.ok(!JSON.stringify({ result, calls, context }).includes(token));
+  }
+  assert.deepEqual(requests, ['/active', '/expired', '/refresh', '/refresh', '/down']);
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await before('custom login --password [MASKED]')).tool, 'classifier_skipped');
+    context.tools = { shell: {} };
+    await hooks.context(context);
+    assert.ok(context.tools.shell);
+  }
+  assert.equal((await before('pwd')).tool, 'shell');
 });

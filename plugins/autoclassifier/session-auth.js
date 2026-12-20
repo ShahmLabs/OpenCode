@@ -1,33 +1,52 @@
-import { execFile } from 'node:child_process';
-import { join } from 'node:path';
-import { promisify } from 'node:util';
+import { spawn } from 'node:child_process';
+import { operation } from './recovery.js';
+import { isAbsolute } from 'node:path';
 
-const run = promisify(execFile);
+export const masked = /\[(?:REDACTED|MASKED)\]/i;
 
-// Only the service's own client handles its credentials. Never pass a model
-// command, workspace configuration or a model-selected host to this check.
-export async function checkSession(command, goal, signal, execute = run) {
-  if (!/\b(?:log ?in|sign ?in|authenticate|auth|setup|set up)\b/i.test(goal) ||
-      /\b(?:don't|do not|never|without|offline)\b/i.test(goal)) return;
-  const github = /^\s*gh(?:\.exe)?\s+auth\s+login\b/i.test(command) && /\bgithub\b/i.test(goal);
-  const npm = /^\s*npm(?:\.cmd)?\s+login\b/i.test(command) && /\bnpm\b/i.test(goal);
-  if ((!github && !npm) || /[;&|<>\r\n]|\x60|--(?:registry|hostname|scope)|\s-h\b|:\/\//i.test(command) ||
-      /:\/\//.test(goal) || /\b(?:enterprise|private registry|switch accounts?)\b/i.test(goal)) return;
-  const env = process.env;
-  if (github && env.GH_HOST && env.GH_HOST.toLowerCase() !== 'github.com') return;
-  const client = github ? 'GitHub CLI (github.com)' : 'npm (configured registry)';
-  const exe = github ? join(env.ProgramFiles, 'GitHub CLI', 'gh.exe') : join(env.ProgramFiles, 'nodejs', 'node.exe');
-  const args = github ? ['auth', 'status', '--active', '--hostname', 'github.com'] :
-    [join(env.ProgramFiles, 'nodejs', 'node_modules', 'npm', 'bin', 'npm-cli.js'), 'whoami',
-      '--no-update-notifier', '--fetch-retries=0', '--logs-max=0', '--loglevel=error'];
-  try {
-    await execute(exe, args, { cwd: env.USERPROFILE, windowsHide: true, timeout: 10000, signal,
-      env: { ...env, GH_PROMPT_DISABLED: '1', GH_DEBUG: '', GH_NO_UPDATE_NOTIFIER: '1' } });
-    return { client, status: 'active' };
-  } catch (error) {
-    signal?.throwIfAborted();
-    // A timeout, service error or missing client is not an authentication failure.
-    const missing = /not logged into|not logged in|ENEEDAUTH|E401\b|token .* is invalid/i.test(error.stderr ?? '');
-    return { client, status: missing ? 'missing' : 'unknown' };
-  }
+// Only the operator supplies bindings. The client owns the destination, credentials,
+// refresh and authenticated probe. Neither its output nor its errors enter tool history.
+export function sessionTool(bindings = process.env.OPENCODE_SESSION_CLIENTS) {
+  if (!bindings) return;
+  let clients;
+  try { clients = JSON.parse(bindings); } catch { return; }
+  const names = Object.keys(clients ?? {}).filter(name => {
+    const spec = clients[name];
+    return /^[\w.-]+$/.test(name) && Array.isArray(spec) && spec.every(s => typeof s === 'string' && !masked.test(s)) &&
+      spec.length && isAbsolute(spec[0]);
+  });
+  if (!names.length) return;
+  return {
+    name: 'authorized_session', options: { codemode: false },
+    description: 'Verify or establish the requested session using its configured client. Use the matching binding once before manual sign-in. Only verified proves authentication.',
+    input: { type: 'object', additionalProperties: false, required: ['binding'],
+      properties: { binding: { type: 'string', enum: names } } },
+    async execute({ binding }) {
+      if (!names.includes(binding)) throw Error('Unknown session binding');
+      const [file, ...args] = clients[binding];
+      const code = await new Promise(resolve => {
+        const child = spawn(file, args, { cwd: process.env.USERPROFILE, windowsHide: true,
+          stdio: 'ignore', timeout: 30000 });
+        child.once('error', () => resolve(null));
+        child.once('exit', resolve);
+      });
+      const status = ({ 0: 'verified', 10: 'missing', 11: 'expired', 12: 'interaction_required' })[code] ?? 'unavailable';
+      return { isError: status !== 'verified', content: [{ type: 'text', text: 'Session ' + binding + ' ' + status }] };
+    },
+  };
+}
+
+export function placeholder(tool, input) {
+  if (tool === 'local_browser') return input.steps?.some(s => s.action === 'fill' && masked.test(s.value));
+  if (tool === 'shell') return masked.test(input.command) && !/^\s*(?:echo|Write-Output|rg|grep)\s+[^;&|\r\n`$]*$/i.test(input.command);
+  if (tool === 'execute') return masked.test(input.code);
+  if (/^(?:read|grep|glob|skill|question|todowrite|edit|write|apply_patch)$/.test(tool)) return false;
+  return masked.test(JSON.stringify(input));
+}
+
+export function attemptKey(tool, input, mask) {
+  if (tool === 'authorized_session' || mask) return operation({ tool, input });
+  if (tool === 'shell' && /^\s*[\w.-]+(?:\s+auth)?\s+(?:login|signin|sign-in|authenticate)(?:\s|$)/i.test(input.command) ||
+      /(?:^|[_.-])(?:login|signin|authenticate)$/i.test(tool))
+    return operation({ tool, input });
 }

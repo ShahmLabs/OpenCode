@@ -18,10 +18,10 @@ export function route(goal) {
     const portable = /https?:\/\//i.test(goal) && !/\b(?:opera|extension|account|session|tab|logged|only)\b/i.test(goal);
     return { order: portable ? ['opera', 'builtin', 'desktop'] : ['opera'] };
   }
+  if (/^(?:please\s+)?(?:sign|log)\s+(?:me\s+)?in(?:to|\s+(?:at|to))\s+/i.test(goal.trim()) &&
+      !/\b(?:cli|shell|terminal|command line|api|localhost|127\.0\.0\.1)\b/i.test(goal))
+    return { order: ['opera'] };
   if (web.test(goal)) return { order: ['builtin', 'opera', 'desktop'] };
-  if (/^(?:please\s+)?(?:sign|log)\s+(?:me\s+)?in(?:to|\s+to)\s+/i.test(goal.trim()) &&
-      !/\b(?:cli|shell|terminal|npm|docker|gh|git|api)\b/i.test(goal))
-    return { order: ['builtin'] };
 }
 
 export function integration({ tool, input }) {

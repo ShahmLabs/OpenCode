@@ -189,6 +189,7 @@ export function observe(state, event) {
       r.attempts[group] = r.reassessed ? 2 : (r.attempts[group] ?? 0) + 1;
       delete r.reassessed;
       if (status === 'denied') (r.denied ??= []).push(group);
+      if (event.tool === 'authorized_session' && status === 'failed') return status;
       r.unchanged++;
       r.blocker ??= event.tool + ' ' + status;
       const error = [event.error?.message, text].join(' ');

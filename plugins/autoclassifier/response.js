@@ -24,6 +24,11 @@ export function checkVerdict(text, objective, messages) {
   const development = /\b(?:implement|build|create|fix|develop|make|ship|write)\b/i.test(objective);
   const evidence = messages.filter(m => m.role === 'tool').map(m => JSON.stringify(m.content))
     .filter(text => text && !/^(?:"?)(?:Skipped\b|Error:|Unexecuted tool call)/i.test(text));
+  if (/^(?:please\s+)?(?:sign[ -]?in(?:to)?|log[ -]?in(?:to)?|authenticate)\b/i.test(objective.trim())) {
+    const latest = evidence.at(-1) ?? '';
+    if (!latest || /Session [\w.-]+ (?:missing|expired|interaction_required|unavailable)\b/.test(latest))
+      return JSON.stringify({ verdict: 'blocked', reason: 'No verified session for the requested sign-in.' });
+  }
   const sideTask = amendment.test(reason) && !amendment.test(objective);
   const onlyCommit = sideTask && (!mentionsWork || !/\b(?:tests? passed|verified|built|implemented|runs|launched|playable)\b/i.test(reason));
   const unsupported = development && !amendment.test(objective) &&

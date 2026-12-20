@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { masked } from './session-auth.js';
 import { runtime } from './local-browser.js';
 
 const report = { ok: false, completed: [], responses: [] };
@@ -47,7 +48,7 @@ try {
       await page.getByRole('button', { name: value, exact: true }).click();
       await page.waitForLoadState('networkidle', { timeout: 1800 }).catch(() => {});
     }
-    else if (action === 'fill' && value) await page.getByRole('textbox').first().fill(value);
+    else if (action === 'fill' && value && !masked.test(value)) await page.getByRole('textbox').first().fill(value);
     else if (action === 'expect' && value) await page.getByText(value, { exact: true }).first().waitFor({ state: 'visible' });
     else throw Error('Unsupported action');
     report.completed.push(action);
