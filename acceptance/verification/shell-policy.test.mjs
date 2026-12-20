@@ -135,6 +135,23 @@ test('missing browser, abort and unrelated scripts do not poison later calls', a
   assert.equal(await run(code, { browser: { tabs } }, 'third'), true);
 });
 
+test('a disconnected inventory cannot open a tab and idle only releases its own abandoned call', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook }, session: { hook } });
+  const call = id => ({ sessionID: 'a', id, tool: 'execute', input: { code: 'return tools.browser.tabs.open({})' } });
+  const first = call('first');
+  hooks['execute.before'](first);
+  const tabs = { list: async () => ({ connected: false, tabs: [] }), open: assert.fail };
+  await assert.rejects(new (async () => {}).constructor('tools', first.input.code)({ browser: { tabs } }), /not_attached/);
+  hooks['experimental.idle']({ sessionID: 'other', background: [] });
+  assert.throws(() => hooks['execute.before'](call('blocked')), /Wait/);
+  hooks['experimental.idle']({ sessionID: 'a', background: [] });
+  hooks['execute.before'](call('second'));
+  hooks['execute.after'](first);
+  assert.throws(() => hooks['execute.before'](call('third')), /Wait/);
+});
+
 test('classifier redirects release the original shell and browser reservations', async () => {
   const hooks = {};
   const hook = async (name, fn) => { hooks[name] = fn; };

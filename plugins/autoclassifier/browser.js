@@ -54,13 +54,28 @@ export function browserInspection(tool, input) {
     /^const\s+tabs\s*=\s*await\s+tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);\s*return\s+tabs(?:\.length)?;?$/.test(code);
 }
 
-export function failure(route, mode, message, local = false) {
+export function inventoryProbe(tool, input) {
+  return browserInspection(tool, input) && (tool === 'execute' || tool === 'browser_tabs_list' || tool === 'browser.tabs.list');
+}
+
+export function inventoryConnection(event) {
+  if (!inventoryProbe(event.tool, event.input) || event.status !== 'completed' ||
+      event.result?.metadata?.error || event.result?.isError) return;
+  let value = event.result?.output ?? event.result?.structuredContent ?? event.result?.content?.[0]?.text;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { return; }
+  }
+  if (value?.connected === false) return false;
+  if (Array.isArray(value?.tabs) || Array.isArray(value)) return true;
+}
+
+export function failure(route, mode, message) {
   if (!mode || mode !== route?.order[0]) return;
   if (/denied|cancelled|user_stopped_control|permission required/i.test(message)) {
     route.order = [];
-  } else if (mode === 'builtin' && /browser\.not_attached|no browser is attached to this session/i.test(message)) {
+  } else if (mode === 'builtin' && /browser\.(?:not_attached|disconnected)|no browser is attached to this session/i.test(message)) {
     route.detached = true;
-    if (!local) route.order.shift();
+    route.failures = 0;
   } else if (/built-in browser unavailable|unknown tool namespace ['"]browser['"]|unknown tool ['"]browser\.tabs\.list['"]|unknown tab inventory|not connected|unsupported browser|disconnected|stale tab|no such tab|browser unavailable|Object prototype may only/i.test(message)) {
     route.failures = (route.failures ?? 0) + 1;
     if (route.failures >= 2 || /unknown tool|unavailable|unsupported|prototype/i.test(message)) {

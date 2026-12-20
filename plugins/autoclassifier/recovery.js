@@ -1,3 +1,4 @@
+import { inventoryConnection, inventoryProbe } from './browser.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
@@ -72,12 +73,14 @@ export function outcome(event) {
   if (/user_stopped_control|user stopped windows mcp computer control/i.test(text)) return 'cancelled';
   if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
+    if (inventoryProbe(event.tool, event.input) && /\[browser\.(?:not_attached|disconnected)\]/i.test(text)) return 'disconnected';
     if (/^\s*(?:Reference|Syntax|Type)Error:/im.test(text)) return 'failed';
     if (/\b(?:timed? ?out|timeout(?:error)?|etimedout)\b/i.test(text)) return 'timed out';
     if (/interrupt|aborted|cancelled/i.test(text)) return 'interrupted';
     return 'failed';
   }
   if (event.status !== 'completed') return event.status ?? 'unverified';
+  if (inventoryConnection(event) === false) return 'disconnected';
   const calls = result?.metadata?.toolCalls;
   if (calls?.some(call => call.status === 'error' || call.status === 'failed')) return 'failed';
   if (text === 'null' && calls?.length && calls.every(call => call.tool === 'browser.tabs.list')) return 'failed';
@@ -98,6 +101,8 @@ export function outcome(event) {
 }
 
 export function start(state, event) {
+  // Tab inventory is read-only. A cancelled probe must never own a pending action.
+  if (inventoryProbe(event.tool, event.input)) return;
   const r = state.recovery ??= { pending: {}, attempts: {}, evidence: [], unchanged: 0, plan: [] };
   const key = operation(event);
   r.pending[key] = { tool: event.tool, since: Date.now(), strategy: strategy(event), status: 'pending', call: event.id };
@@ -142,9 +147,10 @@ export async function reconcile(state, readMessages, now = Date.now()) {
 export function guard(state, event) {
   const r = state.recovery;
   if (!r) return;
-  if (r.unchanged >= 4 && r.lastKey === operation(event)) return 'Repeated unchanged result. Reassess before continuing.';
   const group = strategy(event);
   if (r.denied?.includes(group)) return 'Permission denied for this operation. Do not try another tool.';
+  if (state.browser?.detached && inventoryProbe(event.tool, event.input)) return;
+  if (r.unchanged >= 4 && r.lastKey === operation(event)) return 'Repeated unchanged result. Reassess before continuing.';
   if (inspect.test(event.tool)) return;
   const active = Object.values(r.pending).find(item => item.strategy === group);
   if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
@@ -177,7 +183,7 @@ export function observe(state, event) {
   r.last = { tool: event.tool, status };
   r.lastKey = key;
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
-    'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool)) {
+    'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool) && !inventoryProbe(event.tool, event.input)) {
     r.pending[key] = { tool: event.tool, since: r.pending[key]?.since ?? Date.now(), strategy: group, status,
       job, call: event.id, pid: Number.isSafeInteger(output?.pid) && output.pid > 0 ? output.pid : undefined };
     return status;

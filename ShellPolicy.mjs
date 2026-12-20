@@ -71,6 +71,7 @@ function limitedOpen(tools) {
   function open(input) {
     const result = opening.then(async () => {
       const state = await tabs.list({});
+      if (state?.connected === false) throw new Error('[browser.not_attached] No tab opened. Check the desktop session before retrying.');
       const live = Array.isArray(state) ? state : state?.tabs;
       if (!Array.isArray(live)) throw new Error('Built-in browser returned an unknown tab inventory.');
       const site = origin(input?.url);
@@ -129,6 +130,7 @@ export default {
     const shells = new Map();
     await ctx.session?.hook('experimental.idle', ({ sessionID, background }) => {
       if (background.length) return;
+      browserCalls.get(sessionID)?.();
       for (const [id, pid] of shells) {
         if (pid === null && id.startsWith(sessionID + ':')) {
           shells.delete(id);

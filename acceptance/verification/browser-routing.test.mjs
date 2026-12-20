@@ -54,18 +54,22 @@ test('integration failures advance once, denials stop all browser routes', () =>
   assert.deepEqual(state.order, []);
 });
 
-test('detached desktop routes to isolated projects or the next authorized browser once', () => {
+test('desktop detachment preserves the selected browser for reconnection', () => {
   const message = '[browser.not_attached] No browser is attached to this session.';
   const local = route('check http://127.0.0.1:8787/function/tasks');
-  failure(local, 'builtin', message, true);
+  failure(local, 'builtin', message);
   assert.equal(local.detached, true);
   assert.equal(local.order[0], 'builtin');
   const web = route('test the website');
   failure(web, 'builtin', message);
   failure(web, 'builtin', message);
-  assert.equal(web.order[0], 'opera');
+  assert.equal(web.order[0], 'builtin');
   const explicit = route('use the built-in browser');
   failure(explicit, 'builtin', message);
+  assert.deepEqual(explicit.order, ['builtin']);
+  failure(explicit, 'builtin', '[browser.disconnected] The action may already have run.');
+  assert.equal(explicit.detached, true);
+  failure(explicit, 'builtin', 'permission denied');
   assert.deepEqual(explicit.order, []);
   assert.deepEqual(route('sign in to http://localhost:8787').order, ['opera']);
 });

@@ -142,7 +142,7 @@ export function recordResult(state, event) {
     }
   }
   if (status !== 'completed') {
-    if (status === 'running' || status === 'pending') return;
+    if (status === 'running' || status === 'pending' || status === 'disconnected') return;
     if (event.tool === 'read' && event.input.path && /file not found|ENOENT/i.test(event.error?.message ?? '')) {
       const path = resolve(state.directory, event.input.path).toLowerCase();
       state.missing.add(path);

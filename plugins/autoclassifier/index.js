@@ -4,7 +4,7 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
-import { route, integration, failure, readyOpera, browserInspection, projectBrowser, signIn } from './browser.js';
+import { route, integration, failure, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, noAction } from './response.js';
@@ -238,6 +238,7 @@ export default {
         state.browser = route(goal);
       }
       if (state.goal !== goal && route(goal)) state.browser = route(goal);
+      if (state.browser?.detached) delete state.browser.probed;
       store(event.sessionID)?.save(state);
       turns.set(event.sessionID, { goal: state.goal, state });
     });
@@ -289,7 +290,7 @@ export default {
         event.system.push({ type: 'text', text: state.environment + '. Check relevant dependencies before trying another runtime.' });
       }
       state.browser ??= route(goal ?? '');
-      const localTest = !!event.tools?.local_browser && (!native || state.browser?.detached === true) &&
+      const localTest = !!event.tools?.local_browser && ((!native && !previous?.nativeBrowser) || state.browser?.detached === true) &&
         projectBrowser(state.goal, state.browser?.order[0]);
       if (!localTest && event.tools) delete event.tools.local_browser;
       if (state.browser) {
@@ -301,7 +302,12 @@ export default {
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
-        event.system.push({ type: 'text', text: instruction ?? 'Browser control stopped. Explain the blocker without retrying.' });
+        if (state.browser.detached && next === 'builtin') {
+          event.system.push({ type: 'text', text: state.browser.probed
+            ? 'Desktop is still disconnected. Continue independent work. Check tabs again only after reconnection.' +
+              (localTest ? ' Use local_browser for isolated project checks.' : '')
+            : 'Desktop disconnected. Check once with return await tools.browser.tabs.list({}); connected:false means disconnected, even with zero tabs. If connected, reuse current IDs and inspect the page before continuing. Never replay unverified actions. Otherwise continue independent work while the session reconnects.' });
+        } else event.system.push({ type: 'text', text: instruction ?? 'Browser control stopped. Explain the blocker without retrying.' });
       }
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
@@ -320,7 +326,7 @@ export default {
       }
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
-      turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, allowed: new Set(),
+      turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, nativeBrowser: previous?.nativeBrowser, allowed: new Set(),
         memoryPaused, checkedBrowse: previous?.checkedBrowse, authRecovery: previous?.authRecovery, attempts: previous?.attempts ?? new Set() });
       if (turns.size > 128) turns.delete(turns.keys().next().value);
     }, { providerID: 'ollama' });
@@ -372,7 +378,8 @@ export default {
         return skip(event, reason);
       };
       if (mode && turn.state.controlStopped) return stopCall('User stopped control. Do not retry through another tool.');
-      if (mode && turn.localTest && tool !== 'local_browser')
+      const reconnect = browser?.order[0] === 'builtin' && inventoryProbe(tool, input);
+      if (mode && turn.localTest && tool !== 'local_browser' && !reconnect)
         throw new Error('Desktop tabs are unavailable in this CLI project. Use local_browser with the running project URL and typed steps. Keep personal windows untouched.');
       if (mode && browser && mode !== browser.order[0]) {
         const next = browser.order[0];
@@ -474,7 +481,7 @@ export default {
         turn.attempts.add(key);
       }
       start(turn.state, event);
-      if (sessionID.startsWith('ses_')) {
+      if (sessionID.startsWith('ses_') && !inventoryProbe(tool, input)) {
         const timer = setTimeout(async () => {
           if (controller.signal.aborted || !turn.allowed.has(id)) return;
           if (await reconcile(turn.state, () => ctx.session.context({ sessionID }))) store(sessionID)?.save(turn.state);
@@ -518,7 +525,20 @@ export default {
           turn.state.controlStopped = true;
           turn.warning = 'Acknowledge that the user stopped computer control. Continue independent work only.';
         }
-        failure(turn.state.browser, mode, message, local && projectBrowser(turn.state.goal, mode));
+        const browser = turn.state.browser;
+        const connected = inventoryConnection(event);
+        if (browser?.order[0] === 'builtin' && connected === true) {
+          turn.nativeBrowser = true;
+          delete browser.detached;
+          delete browser.probed;
+          browser.failures = 0;
+          turn.localTest = false;
+        } else if (connected === false) {
+          failure(browser, mode, '[browser.not_attached]');
+          if (browser?.detached) browser.probed = true;
+        } else if (connected === undefined) {
+          failure(browser, mode, message);
+        }
         if (event.tool === 'local_browser' && /"controls":.*\["BUTTON","(?:sign in|log in|login)"\]/i.test(message) &&
             turn.state.browser?.order.includes('opera')) {
           turn.state.browser.order = ['opera'];

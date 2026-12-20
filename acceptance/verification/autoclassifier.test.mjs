@@ -65,6 +65,39 @@ test('local app inspection skips classification but form actions still receive r
   await assert.rejects(hooks['execute.before'](action), /not selected/);
 });
 
+test('native inventory reconnects after detachment without opening a tab or switching profiles', async t => {
+  const { hooks, context, calls } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  hooks.prompt({ sessionID, prompt: { text: 'Test the built-in browser' } });
+  const prompt = async () => {
+    context.system = [];
+    await hooks.context(context);
+    return context.system.map(p => p.text).join(' ');
+  };
+  await prompt();
+  const probe = async (id, connected) => {
+    const e = { sessionID, id, tool: 'execute', input: { code: 'return await tools.browser.tabs.list({});' } };
+    await hooks['execute.before'](e);
+    assert.equal(e.tool, 'execute');
+    await hooks['execute.after']({ ...e, status: 'completed', result: {
+      metadata: { toolCalls: [{ tool: 'browser.tabs.list', status: 'completed' }] },
+      content: [{ type: 'text', text: JSON.stringify({ connected, tabs: [] }) }],
+    } });
+  };
+  const abandoned = { sessionID, id: 'abandoned', tool: 'execute', input: { code: 'return await tools.browser.tabs.list({});' } };
+  await hooks['execute.before'](abandoned);
+  await hooks['experimental.idle']({ sessionID, background: [] });
+  await probe('offline', false);
+  assert.match(await prompt(), /still disconnected/);
+  await probe('again', false);
+  await prompt();
+  await probe('back', true);
+  const guidance = await prompt();
+  assert.doesNotMatch(guidance, /disconnected|Opera GX|control stopped/);
+  assert.match(guidance, /reuse the existing tab/);
+  assert.deepEqual(calls, []);
+});
+
 test('edited-file checkpoints preserve the model prefix and the original tool result', () => {
   const state = workflow('Fix a regression');
   const first = [], second = [];
