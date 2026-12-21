@@ -22,7 +22,7 @@ import { randomUUID } from 'node:crypto';
 
 const [source, destination, mode] = process.argv.slice(2);
 const config = JSON.parse(await readFile(source, 'utf8'));
-const modelId = config.model.slice('ollama/'.length);
+const modelId = config.model.slice('ollama/'.length).split('#', 1)[0];
 const ollama = config.providers.ollama;
 const statusUrl = new URL('../api/ps', `${ollama.settings.baseURL}/`);
 

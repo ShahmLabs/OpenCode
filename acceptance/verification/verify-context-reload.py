@@ -62,7 +62,7 @@ def verify(executable, profile, workspace, watchdog):
         config["mcp"] = {"servers": {}}
         config["plugins"] = []
         config_file.write_text(json.dumps(config), encoding="utf-8")
-        model = config["model"].removeprefix("ollama/")
+        model = config["model"].removeprefix("ollama/").partition("#")[0]
         source = root / "profile.json"
         limit = config["providers"]["ollama"]["models"][model]["limit"]
         if limit.get("context") != 131072 or limit.get("input") != 131072:
@@ -196,6 +196,7 @@ def verify(executable, profile, workspace, watchdog):
                                 time.sleep(.4)
                             matched = bool(observed and observed.get("context") == observed.get("input") == context)
                             written = json.loads(config_file.read_text(encoding="utf-8-sig"))
+                            assert written["model"] == config["model"]
                             assert written["compaction"]["buffer"] == "5%"
                             compaction = any(isinstance(url, str) and url.endswith("/plugins/compaction-64k/")
                                              for url in written.get("plugins", []))

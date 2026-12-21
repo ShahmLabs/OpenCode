@@ -52,7 +52,7 @@ function Test-OpenCodeIdle($ProfileRoot, $Port) {
 
 function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelper) {
     $source = Get-Content -Raw -LiteralPath $SourceProfile -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-    $model = $source.model -creplace '^ollama/', ''
+    $model = ($source.model -creplace '^ollama/', '').Split('#')[0]
     $gateway = [uri]($source.providers.ollama.settings.baseURL.TrimEnd('/') + '/')
     if ($gateway.Scheme -cne 'http' -or $gateway.Host -cne '127.0.0.1') { return }
     $status = Invoke-RestMethod -UseBasicParsing -Uri ([uri]::new($gateway, '../api/ps')) -TimeoutSec 2 -MaximumRedirection 0 -ErrorAction Stop
