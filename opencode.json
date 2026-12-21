@@ -30,10 +30,11 @@
       },
       "models": {
         "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs": {
+          "body": { "reasoning_effort": "high" },
           "variants": [
             { "id": "auto", "body": { "reasoning_effort": "auto" } },
             { "id": "low", "body": { "reasoning_effort": "low" } },
-            { "id": "medium" },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
             { "id": "high", "body": { "reasoning_effort": "high" } },
             { "id": "xhigh", "body": { "reasoning_effort": "xhigh" } },
             { "id": "ultra", "body": { "reasoning_effort": "ultra" } }
