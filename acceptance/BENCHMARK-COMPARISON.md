@@ -574,7 +574,7 @@ The seeded-cache candidate served the 27B at 131,072 tokens on CUDA0 alongside t
 
 The benchmark used `/api/chat` with thinking disabled per request. The server kept its normal thinking default. The two models had the same inventory before and after the trial. HEVC remained drained and both markers were present. The candidate passed the 40 TPS decode and 1 GiB free dedicated VRAM gates under the observed combined load. The near-limit turn still spent 171.66 seconds in prefill. The test used the original checkpoint with no adapter.
 
-Run [the combined serving verifier](verification/verify-awac-combined-serving.py) against the pinned AWAC launcher with a fresh output directory. Live evidence is at `D:/AI/OpenCode-FineTuning/combined-serving-20261209-235114`, including `results.json`, both one-second resource traces, and the offline `job-queue-score.tap`. [Rollback](ROLLBACK.md#awac-128k-mtp-serving-profile)
+Run [the combined serving verifier](verification/VerifyAWACCombinedServing.py) against the pinned AWAC launcher with a fresh output directory. Live evidence is at `D:/AI/OpenCode-FineTuning/combined-serving-20261209-235114`, including `results.json`, both one-second resource traces, and the offline `job-queue-score.tap`. [Rollback](ROLLBACK.md#awac-128k-mtp-serving-profile)
 
 #### Automatic compaction on the live MTP runner
 
@@ -788,7 +788,7 @@ All runs used the pinned CUDA 27B at residency epoch 453. The [runner](Invoke-Cl
 
 ## Combined production replay after the desktop policy rollout
 
-The [production verifier](verification/verify-awac-combined-serving.py) exercised the original CUDA 27B and Intel 4B in sequence, with both models resident. It passed the 4B checks before and after, both CPU-projector image checks, and both near-limit recall requests. A separate offline Node verifier passed all three checks on the generated job-queue implementation. Before and after inventories matched at epoch 453, and live OpenCode showed 131,072 tokens for context and input.
+The [production verifier](verification/VerifyAWACCombinedServing.py) exercised the original CUDA 27B and Intel 4B in sequence, with both models resident. It passed the 4B checks before and after, both CPU-projector image checks, and both near-limit recall requests. A separate offline Node verifier passed all three checks on the generated job-queue implementation. Before and after inventories matched at epoch 453, and live OpenCode showed 131,072 tokens for context and input.
 
 The first recall prompt used 120,289 tokens, with 164.00 seconds of prefill and 57.73 tokens/s decode. The same prompt repeated with 0.136 seconds of prefill at 58.20 tokens/s decode. The short coding request decoded at 110.01 tokens/s. Across 181 one-second RAM samples, the minimum available physical RAM was 4,564 MiB and peak commit was 62,546 MiB. Minimum free dedicated VRAM was 2,121 MiB, which kept 1,097 MiB of headroom above the 1 GiB floor. AWAC reported zero active HEVC jobs, both drain requests remained present, and the latest four Kuma Ollama readiness heartbeats showed up, including the first heartbeat after the replay. The recorded controller log did not change during this workload. Results, samples, independent coding tests and heartbeat evidence are in `D:/AI/OpenCode-FineTuning/combined-serving-20261210-053439`.
 

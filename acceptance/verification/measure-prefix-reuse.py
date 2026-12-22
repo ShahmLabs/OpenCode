@@ -24,7 +24,7 @@ import time
 from uuid import uuid4
 
 
-BASELINE = run_path(str(Path(__file__).with_name("verify-awac-combined-serving.py")))
+BASELINE = run_path(str(Path(__file__).with_name("VerifyAWACCombinedServing.py")))
 FIELDS = {"ticket": "NORTH-2461", "module": "lib/reconcile-queue.mjs", "limit": 83}
 
 

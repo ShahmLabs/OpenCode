@@ -1,18 +1,20 @@
-"""Check inference and resource headroom through the combined live AWAC gateway.
-
-Name: verify-awac-combined-serving.py
+"""Summary: Check the combined AWAC gateway and its resource headroom.
+Description: Require a reviewed launcher and both HEVC drain markers before testing long-context, vision, coding and small-model requests.
+Name: VerifyAWACCombinedServing.py
 Component: OpenCode Acceptance
 Maintainer: HomeLab
-Execution: Manual
-Trigger: Developer or acceptance runner
-Dependencies: Python and the OpenCode workspace
-Permissions: Local evaluator account
-Inputs: verify AWAC combined serving configuration and local workspace
-Outputs: verify AWAC combined serving results
-Logging: Caller output and diagnostics
-ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
-SideEffects: Runs the local check and may create evidence in the evaluation workspace.
-Recovery: Preserve the failing output and repeat with the same inputs.
+Execution: Manual Python evaluation on Windows
+Trigger: Operator during a reviewed HEVC drain
+Parameters: Required output directory, which must not already exist
+Dependencies: Python, local AWAC gateway, compare-packed-adapter.py, Windows memory APIs and nvidia-smi
+Permissions: Read the installed controller and HEVC state, call the local gateway and create the report directory
+Inputs: Launcher digest, model inventory, drain requests and held-out test cases
+Outputs: results.json, dedicated-vram.csv, windows-memory.csv and a JSON summary
+Logging: Console diagnostics and files under the output directory
+ExitCodes: 0 for a passing run, 1 for a failed check or uncaught exception and 2 for invalid arguments
+SideEffects: Sends inference requests and samples GPU and host memory. Does not create drain markers.
+Recovery: Keep partial evidence and verify the approved launcher, HEVC state and resident models before retrying.
+Example: python -B VerifyAWACCombinedServing.py --help
 """
 
 import argparse
@@ -37,7 +39,7 @@ MTP_LAUNCHER_PIN = "6aaea11656a40240b9e03d2623fff41517f9817167e264d2f9a2520772e0
 ACQUISITION_RECOVERY_LAUNCHER_PIN = "eda24458cd662c557430bd8c11b5006054083eb9db67838568fa55441d3548de"
 DEVICE_PROBE_RETRY_LAUNCHER_PIN = "a57e3161ee63416de7caaa9e950b73d536e58877798a505c651efd014568575e"
 GATEWAY_CHALLENGE_RETRY_LAUNCHER_PIN = "4291b30ae6bb47a50fee44b4ec1ec3fee6b1f449e78ffa1d37470906a84be334"
-HEVC_STATE = Path("D:/Docker/Automation/Media-HEVC-Worker")
+HEVC_STATE = Path("D:/Services/HEVC/State")
 LOCAL = build_opener(ProxyHandler({}))
 CASES = run_path(str(Path(__file__).with_name("compare-packed-adapter.py")))
 
@@ -51,7 +53,7 @@ def request(path, body=None, timeout=30):
 
 
 def launcher_digest():
-    launcher = Path(os.environ["ProgramFiles"]) / "AWAC/Start-AWACController.ps1"
+    launcher = Path(os.environ["ProgramFiles"]) / "HomeLab/AWAC/Controller/Start-AWACController.ps1"
     return sha256(launcher.read_bytes()).hexdigest()
 
 
@@ -60,7 +62,7 @@ def inventory():
                                  DEVICE_PROBE_RETRY_LAUNCHER_PIN, GATEWAY_CHALLENGE_RETRY_LAUNCHER_PIN):
         raise RuntimeError("The reviewed 128K MTP baseline is not installed.")
     if not all((HEVC_STATE / name).is_file() for name in
-               ("coordinator-stop.request", "maintenance-drain.request.json")):
+               ("CoordinatorStop.request", "MaintenanceDrain.request.json")):
         raise RuntimeError("Both HEVC drain requests must be present during 27B serving.")
     models = {row["name"]: row for row in request("api/ps")["models"]}
     large, small = models[MODEL], models[SMALL]
