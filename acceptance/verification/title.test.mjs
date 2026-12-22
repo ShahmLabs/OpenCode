@@ -46,6 +46,28 @@ test('only the resident helper receives the task, with one bounded duplicate ret
   assert.equal(calls, 2);
 });
 
+test('automatic titles leave standalone 4B idle and stale model epochs fall back without retrying', async () => {
+  const models = [{ name: 'qwen3.5:4b-q4_K_M', residency_epoch: 719 }];
+  const sent = [];
+  const request = async (url, options) => {
+    if (url.endsWith('/ps')) return Response.json({ awac_resident_epoch: true, models });
+    sent.push(JSON.parse(options.body));
+    return new Response(null, { status: 409 });
+  };
+  const title = 'Check current stock levels';
+  const generate = () => titleFor(prompt(title), 'New conversation', request);
+  assert.equal(await generate(), title);
+  assert.equal(sent.length, 0);
+  models.push({ name: 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs' });
+  assert.equal(await generate(), title);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].awac_resident_epoch, 719);
+  assert.equal(JSON.parse(sent[0].messages[1].content).initial, undefined);
+  delete models[0].residency_epoch;
+  assert.equal(await generate(), title);
+  assert.equal(sent.length, 1);
+});
+
 test('the first regeneration after restart compares against the saved title', async t => {
   t.mock.method(globalThis, 'fetch', offline);
   let handler;
