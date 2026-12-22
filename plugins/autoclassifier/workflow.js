@@ -301,6 +301,20 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
   return [...issues];
 }
 
+function reportedUnavailable(state, text) {
+  if (!state.files || !/\bjson\b/i.test(state.goal) ||
+      !/\b(?:use|return|write|put)\s+null\s+for\s+(?:missing|unavailable|inaccessible|unknown|denied)\b/i.test(state.goal) ||
+      /\b(?:not|never|don't)\s+(?:use|return|write|put)\s+null\b/i.test(state.goal)) return false;
+  try {
+    const result = JSON.parse(text);
+    if (!result || typeof result !== 'object' || Array.isArray(result)) return false;
+    const fields = Object.values(result);
+    return fields.length > 0 && fields.every(value => value === null);
+  } catch {
+    return false;
+  }
+}
+
 export async function checkHandoff(session, sessionID, state) {
   if (!state || (!state.restricted && !state.report && !state.save && !state.failures.size && !state.partial)) return;
   const messages = await session.context({ sessionID });
@@ -333,7 +347,7 @@ export async function checkHandoff(session, sessionID, state) {
       issues.push('Grep returned only substring matches for ' + number + '. Recheck the actual setting against earlier file reads. User insistence is not evidence.');
     }
   }
-  if (state.failures.size && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
+  if (state.failures.size && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
     issues.push('Explain which checks failed and whether they recovered.');
   }
   if (state.report && !state.sources.size && /\b(?:searched|examined sources|sources examined|sources checked|search results|across available sources)\b/i.test(text)) {

@@ -428,6 +428,25 @@ test('reports check labels, exact observed URLs, inconsistent fields and the han
   assert.match(reportIssues(range, new Set(['policy.js:64'])).join(), /path:line/);
 });
 
+test('explicit JSON nulls can report inaccessible sources without a second reply', async () => {
+  for (const [instruction, text, expected] of [
+    ['Use null for inaccessible values.', '{"limit":null}', 0],
+    ['Use null for inaccessible values.', '{"limit":42}', 1],
+    ['Use null for inaccessible values.', 'null result', 1],
+    ['Do not use null.', '{"limit":null}', 1],
+    ['', '{"limit":null}', 1],
+  ]) {
+    const state = workflow('Research the limit. Read config.py only. Return JSON. ' + instruction);
+    state.failures.set('read', 'read denied');
+    const replies = [];
+    await checkHandoff({
+      context: async () => [{ type: 'assistant', content: [{ type: 'text', text }] }],
+      synthetic: async event => replies.push(event),
+    }, 'session', state);
+    assert.equal(replies.length, expected);
+  }
+});
+
 test('idle does not steer a failed tool response into a second handoff turn', async () => {
   const state = workflow('Check the app');
   state.failures.set('previous', 'execute failed');
