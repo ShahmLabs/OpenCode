@@ -30,7 +30,7 @@ set "OPENCODE_EXE=D:\AI\OpenCode\Runtime\node_modules\@opencode\cli-windows-x64-
 set "OPENCODE_PROFILE=%XDG_CONFIG_HOME%\opencode"
 if not exist "%OPENCODE_PROFILE%" mkdir "%OPENCODE_PROFILE%"
 if not exist "D:\AI\OpenCode\Runtime\ShellBudget\powershell.exe" (
-  call "%~dp0Build-ShellBudget.cmd" || exit /b 1
+  call "%~dp0BuildShellBudget.cmd" || exit /b 1
 )
 if not exist "%OPENCODE_PROFILE%\plugins" (
   mkdir "%OPENCODE_PROFILE%\plugins" || exit /b 1

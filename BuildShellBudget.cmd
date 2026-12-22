@@ -1,6 +1,6 @@
 @rem Summary: Compile the PowerShell wrapper for the launcher.
 @rem Description: Locate the Visual Studio x64 build tools, initialize the compiler and compile ShellBudget.cpp into the managed runtime.
-@rem Name: Build-ShellBudget.cmd
+@rem Name: BuildShellBudget.cmd
 @rem Component: OpenCode
 @rem Maintainer: HomeLab
 @rem Execution: Windows host
@@ -14,7 +14,7 @@
 @rem ExitCodes: 1 on setup failure, otherwise the compiler exit code.
 @rem SideEffects: ShellBudget executable and object
 @rem Recovery: Rebuild from the last known source.
-@rem Example: Build-ShellBudget.cmd
+@rem Example: BuildShellBudget.cmd
 @echo off
 setlocal
 set "dest=D:\AI\OpenCode\Runtime\ShellBudget"
