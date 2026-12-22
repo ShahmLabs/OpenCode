@@ -1,20 +1,31 @@
 <#
 .SYNOPSIS
 Coordinate the local adapter training and evaluation pilot.
+.DESCRIPTION
+Check local model artifacts and AWAC availability, acquire the training lease and run the selected training or evaluation mode. Release the lease in the cleanup path.
+.PARAMETER PilotRoot
+Pilot files and run outputs. Defaults to D:\AI\OpenCode\FineTuning.
+.PARAMETER Steps
+Training steps per run, from 1 to 20. Defaults to 1.
+.PARAMETER ReleaseOnly
+Recover a saved training lease without starting a new run.
+.EXAMPLE
+.\Invoke-QloraPilot.ps1 -Packed -Steps 1
 .NOTES
 Name: Invoke-QloraPilot.ps1
 Component: OpenCode Acceptance
 Maintainer: HomeLab
 Execution: Manual
 Trigger: Developer or acceptance runner
-Dependencies: PowerShell and the OpenCode workspace
-Permissions: Local evaluator account
+Parameters: Train by default with the configured batch size. Adapter evaluation uses a 131072-token context by default. Comparison and recovery switches default to off.
+Dependencies: PowerShell, AWAC MCP Python and controller, WSL for training and the local llama-server for evaluation
+Permissions: Local evaluator account with access to the controller, checkpoint, lease directory and pilot outputs
 Inputs: Pilot configuration, model weights and synthetic examples
 Outputs: Adapter artifacts and evaluation evidence
-Logging: Caller output and diagnostics
-ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
-SideEffects: May use the GPU and write checkpoints or reports.
-Recovery: Check the training lease and last valid checkpoint before resuming.
+Logging: Console diagnostics, training logs under PilotRoot and evaluation reports
+ExitCodes: Returns normally on success. Throws on failed preflight or runner errors.
+SideEffects: Requests AWAC maintenance, saves an encrypted lease locally and may write adapter and benchmark outputs.
+Recovery: Check the GPU is idle and use -ReleaseOnly if the launcher reports a saved lease.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Train')]
 param(
@@ -62,7 +73,7 @@ param(
     [string] $ComparePromptCache,
     [Parameter(Mandatory, ParameterSetName = 'Recovery')]
     [switch] $ReleaseOnly,
-    [string] $PilotRoot = 'D:/AI/OpenCode-FineTuning'
+    [string] $PilotRoot = 'D:/AI/OpenCode/FineTuning'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -86,7 +97,7 @@ if ($ValidateProjectorCache -and (!$CompareProjector -or $CompareProjectorCache 
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
-$awacPython = 'D:/AI/AWAC-MCP/.venv/Scripts/python.exe'
+$awacPython = 'D:/Projects/AWAC/MCP/.venv/Scripts/python.exe'
 $privateDirectory = Join-Path $env:LOCALAPPDATA 'OpenCode-FineTuning'
 $leaseFile = Join-Path $privateDirectory 'awac-training-lease.xml'
 $pipeClient = @'
@@ -216,7 +227,7 @@ try {
         $benchmark = if ($ComparePromptCache -or $ShortMtpComparison -or $EvaluateWorkflowCoding) {
             Get-Item -LiteralPath "$PSScriptRoot/verification/compare-packed-adapter.py"
         } else {
-            Get-Item -LiteralPath "$root/pilot/verification/compare-packed-adapter.py"
+            Get-Item -LiteralPath "$root/pilot/verification/ComparePackedAdapter.py"
         }
         if (!(Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'The native runner is missing.' }
     }
@@ -281,7 +292,7 @@ try {
             $run = "$pilotKind-pilot-" + (Get-Date -Format 'yyyyMMdd-HHmmss')
             $log = Join-Path $root "$run.log"
             $arguments = @('-d', 'kali-linux', '--exec', 'bash', '-c', $training, 'pilot',
-                "$linuxRoot/pilot/run-qlora-pilot.py", $linuxCheckpoint, "$linuxRoot/$run", '--steps', $Steps)
+                "$linuxRoot/pilot/RunQLoRAPilot.py", $linuxCheckpoint, "$linuxRoot/$run", '--steps', $Steps)
             if ($usePacked) { $arguments += '--packed' }
             if ($CompareQueryValue) { $arguments += '--query-value' }
             if ($batch) { $arguments += @('--microbatch', $batch) }

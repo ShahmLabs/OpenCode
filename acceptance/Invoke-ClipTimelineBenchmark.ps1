@@ -1,24 +1,37 @@
 <#
 .SYNOPSIS
 Benchmark the clip timeline fixture and record its results.
+.DESCRIPTION
+Run the selected held-out prompt against the resident model and verify generated code with an isolated Docker container.
+.PARAMETER OutputRoot
+Parent of the timestamped report. Defaults to D:\AI\OpenCode\FineTuning.
+.PARAMETER Case
+Held-out prompt to compare. Defaults to clip-timeline.
+.PARAMETER Seed
+Sampling seed. Defaults to 3407.
+.PARAMETER Reverse
+Reverse the variant order. Off by default.
+.EXAMPLE
+.\Invoke-ClipTimelineBenchmark.ps1 -Case clip-timeline -Seed 3407
 .NOTES
 Name: Invoke-ClipTimelineBenchmark.ps1
 Component: OpenCode Acceptance
 Maintainer: HomeLab
 Execution: Manual
 Trigger: Developer or acceptance runner
-Dependencies: PowerShell and the OpenCode workspace
-Permissions: Local evaluator account
-Inputs: Invoke ClipTimelineBenchmark configuration and local workspace
-Outputs: Invoke ClipTimelineBenchmark results
-Logging: Caller output and diagnostics
-ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
-SideEffects: Runs the local check and may create evidence in the evaluation workspace.
-Recovery: Preserve the failing output and repeat with the same inputs.
+Parameters: OutputRoot, Case, Seed and Reverse as described above
+Dependencies: PowerShell, local inference gateway, held-out fixtures, Docker and the local verifier image
+Permissions: Access to the local gateway, Docker and the report directory
+Inputs: Selected prompt, verifier, model digest and seed
+Outputs: Per-variant request and reply files, verification output and comparison.json
+Logging: Console summary and verifier.tap in each variant directory
+ExitCodes: Verifier exits 0 and 1 are recorded as outcomes. Other verifier exits throw.
+SideEffects: Sends local inference requests, runs disposable containers and writes a timestamped report.
+Recovery: Preserve the report and check the active model and verifier image before repeating the case.
 #>
 [CmdletBinding()]
 param(
-    [string] $OutputRoot = 'D:/AI/OpenCode-FineTuning',
+    [string] $OutputRoot = 'D:/AI/OpenCode/FineTuning',
     [ValidateSet('clip-timeline', 'shortcut-registry', 'material-ledger', 'retry_window')]
     [string] $Case = 'clip-timeline',
     [int] $Seed = 3407,

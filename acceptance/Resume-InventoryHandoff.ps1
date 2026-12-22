@@ -1,20 +1,31 @@
 <#
 .SYNOPSIS
 Resume the inventory task from the previous session handoff.
+.DESCRIPTION
+Check the cancelled final turn, copy the session database and resume the saved OpenCode session in a separate PowerShell process.
+.PARAMETER Trace
+Required capture identifier in test28-yyyyMMdd-HHmmss format.
+.PARAMETER EvidenceRoot
+Capture root under the local application data directory for the 2026-12-08 run.
+.PARAMETER OutputRoot
+Destination for recovery evidence. Defaults to D:\AI\OpenCode\Acceptance\2026-12-08.
+.EXAMPLE
+.\Resume-InventoryHandoff.ps1 -Trace test28-20261208-120000
 .NOTES
 Name: Resume-InventoryHandoff.ps1
 Component: OpenCode Acceptance
 Maintainer: HomeLab
 Execution: Manual
 Trigger: Developer or acceptance runner
-Dependencies: PowerShell and the OpenCode workspace
-Permissions: Local evaluator account
-Inputs: Resume InventoryHandoff configuration and local workspace
-Outputs: Resume InventoryHandoff results
-Logging: Caller output and diagnostics
-ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
-SideEffects: May launch OpenCode sessions, invoke local models and write session evidence.
-Recovery: Check for an active session before resuming or repeating a case.
+Parameters: Trace is required. EvidenceRoot and OutputRoot default to the local capture and D-drive report directories.
+Dependencies: PowerShell, Node.js with node:sqlite, the local OpenCode listener and the captured workspace
+Permissions: Read the saved capture and session database and write to the workspace and output directory
+Inputs: run.json, run.stdout.jsonl, original database and inventory workspace
+Outputs: Session database copy and recovered turn evidence under OutputRoot
+Logging: resumed.jsonl, resumed.stderr.txt and console status
+ExitCodes: Returns normally after verification. Throws on incompatible captures or verification failure.
+SideEffects: Changes process environment variables and launches OpenCode using the copied database.
+Recovery: Preserve the original trace and inspect the recovered output before retrying in a fresh process.
 #>
 # Run in a separate PowerShell process. This recovers evidence and does not change the original checkpoint.
 [CmdletBinding()]
@@ -23,7 +34,7 @@ param(
     [ValidatePattern('^test28-\d{8}-\d{6}$')]
     [string] $Trace,
     [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
-    [string] $OutputRoot = 'D:/AI/OpenCode-Acceptance/2026-12-08'
+    [string] $OutputRoot = 'D:/AI/OpenCode/Acceptance/2026-12-08'
 )
 
 $ErrorActionPreference = 'Stop'
