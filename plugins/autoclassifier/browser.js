@@ -1,11 +1,12 @@
 /**
  * Summary: Select a browser route and classify integration failures.
+ * Description: Choose the browser integration from the user goal and tool event. Classify connection and control failures for the caller.
  * Name: browser.js
  * Component: OpenCode
  * Maintainer: HomeLab
  * Execution: Imported module
  * Trigger: autoclassifier plugin hooks
- * Parameters: Supplied by the host
+ * Parameters: route(goal) takes the request text. Integration checks take tool events. readyOpera uses the host runner and filesystem by default.
  * Dependencies: OpenCode and the local JavaScript runtime
  * Permissions: Current user with access to the managed workspace
  * Inputs: Browser request and integration status
@@ -14,6 +15,7 @@
  * ExitCodes: Module errors propagate to the host
  * SideEffects: Can launch a browser integration process.
  * Recovery: Check the requested route and current browser session before retrying.
+ * Example: route('Open the website in Opera')
  */
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';

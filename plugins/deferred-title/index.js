@@ -1,11 +1,12 @@
 /**
  * Summary: Defer title generation to the configured local helper model.
+ * Description: Use prompt, title and idle events to request a session title and apply the result through the host.
  * Name: index.js
  * Component: OpenCode
  * Maintainer: HomeLab
  * Execution: Imported module
  * Trigger: deferred-title plugin hooks
- * Parameters: Supplied by the host
+ * Parameters: titleFor(messages, previous, request) uses fetch by default. setup(ctx) requires the plugin context.
  * Dependencies: OpenCode and the local JavaScript runtime
  * Permissions: Current user with access to the managed workspace
  * Inputs: Session events and current title
@@ -14,6 +15,7 @@
  * ExitCodes: Module errors propagate to the host
  * SideEffects: Can update a session title after the helper responds.
  * Recovery: Use the session rename command to correct an unwanted title.
+ * Example: Call plugin.setup(ctx) when OpenCode registers the title hooks.
  */
 const model = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs';
 const helper = 'qwen3.5:4b-q4_K_M';

@@ -1,11 +1,12 @@
 /**
  * Summary: Check review verdicts and prepare tool calls for the next turn.
+ * Description: Check the proposed verdict against the objective and message history. Prepare calls for recovery and identify notices emitted by the host.
  * Name: response.js
  * Component: OpenCode
  * Maintainer: HomeLab
  * Execution: Imported module
  * Trigger: autoclassifier plugin hooks
- * Parameters: Supplied by the host
+ * Parameters: checkVerdict(text, objective, messages) and prepareCalls(calls, recover) require the caller to supply the review context.
  * Dependencies: OpenCode and the local JavaScript runtime
  * Permissions: Current user with access to the managed workspace
  * Inputs: Model response, tool calls and reviewer verdict
@@ -14,6 +15,7 @@
  * ExitCodes: Module errors propagate to the host
  * SideEffects: Transforms the response stream and pending actions.
  * Recovery: Inspect the last accepted response before resuming.
+ * Example: formatNotice('Review complete')
  */
 import { delayPrefix } from './recovery.js';
 import { placeholder, masked } from './session-auth.js';

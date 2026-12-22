@@ -1,11 +1,12 @@
 /**
  * Summary: Handle authenticated session requests and masked placeholders.
+ * Description: Read the configured session bindings and identify masked placeholders in tool inputs before dispatch.
  * Name: session-auth.js
  * Component: OpenCode
  * Maintainer: HomeLab
  * Execution: Imported module
  * Trigger: autoclassifier plugin hooks
- * Parameters: Supplied by the host
+ * Parameters: sessionTool(bindings) defaults to OPENCODE_SESSION_CLIENTS. placeholder(tool, input) requires the tool name and input object.
  * Dependencies: OpenCode and the local JavaScript runtime
  * Permissions: Current user with access to the managed workspace
  * Inputs: Session tool request and operation context
@@ -14,6 +15,7 @@
  * ExitCodes: Module errors propagate to the host
  * SideEffects: May launch a local provider process.
  * Recovery: Recheck the provider session without logging credentials.
+ * Example: placeholder('read', { path: 'README.md' })
  */
 import { spawn } from 'node:child_process';
 import { operation } from './recovery.js';

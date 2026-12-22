@@ -1,20 +1,20 @@
 @rem Summary: Compile the PowerShell wrapper for the launcher.
-@rem Description: OpenCode.cmd uses shellbudget.cpp to produce shellbudget executable and object.
+@rem Description: Locate the Visual Studio x64 build tools, initialize the compiler and compile ShellBudget.cpp into the managed runtime.
 @rem Name: Build-ShellBudget.cmd
 @rem Component: OpenCode
 @rem Maintainer: HomeLab
 @rem Execution: Windows host
-@rem Trigger: OpenCode.cmd
-@rem Parameters: No required CLI parameters
+@rem Trigger: OpenCode.cmd when the ShellBudget build is required
+@rem Parameters: None
 @rem Dependencies: Visual Studio C++ tools
 @rem Permissions: Current user with access to the managed profile
 @rem Inputs: ShellBudget.cpp
 @rem Outputs: ShellBudget executable and object
 @rem Logging: Caller diagnostics and errors
-@rem ExitCodes: Check host or child process status on failure
+@rem ExitCodes: 1 on setup failure, otherwise the compiler exit code.
 @rem SideEffects: ShellBudget executable and object
 @rem Recovery: Rebuild from the last known source.
-@rem Example: Inspect Build-ShellBudget.cmd before invoking through OpenCode.cmd
+@rem Example: Build-ShellBudget.cmd
 @echo off
 setlocal
 set "dest=D:\AI\OpenCode\Runtime\ShellBudget"

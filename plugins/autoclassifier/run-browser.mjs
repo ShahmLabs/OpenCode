@@ -1,19 +1,22 @@
 /**
- * Run the autoclassifier browser checks.
+ * Summary: Run browser checks against a local Compose project.
  *
+ * Description: Validate a loopback URL and its published Compose port before opening the page. Return the completed steps and result as JSON.
  * Name: run-browser.mjs
  * Component: OpenCode Autoclassifier
  * Maintainer: HomeLab
- * Execution: Manual
+ * Execution: Node.js child process
  * Trigger: Developer or acceptance runner
  * Dependencies: Node.js and the OpenCode workspace
  * Permissions: Local evaluator account
- * Inputs: run browser configuration and local workspace
- * Outputs: run browser results
+ * Inputs: Standard input JSON and Docker port inventory for the current project.
+ * Outputs: JSON report on standard output.
  * Logging: Caller output and diagnostics
- * ExitCodes: Success completes normally. Inspect errors and the runner status on failure.
+ * ExitCodes: Inspect report.ok in stdout JSON. A handled failure can exit normally.
  * SideEffects: May launch a browser or desktop session and interact with the test target.
  * Recovery: Close the test target and restore the fixture before repeating.
+ * Parameters: Read one JSON object with url and steps from standard input. Both are required. Accept at most 16 steps.
+ * Example: From a Compose project publishing port 8080, pipe '{"url":"http://localhost:8080","steps":[]}' to node D:/AI/OpenCode/Workspace/plugins/autoclassifier/run-browser.mjs.
  */
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';

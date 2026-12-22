@@ -1,11 +1,11 @@
 @rem Summary: Prepare the managed profile and run the selected client.
-@rem Description: Operator or watchdog uses cli options and workspace configuration to produce synchronized profile and service or client process.
+@rem Description: Configure the managed XDG and UV paths, synchronize the workspace profile and start the desktop or command-line client.
 @rem Name: OpenCode.cmd
 @rem Component: OpenCode
 @rem Maintainer: HomeLab
 @rem Execution: Windows host
 @rem Trigger: Operator or watchdog
-@rem Parameters: CLI options and workspace configuration
+@rem Parameters: desktop starts the GUI. service selects the installed service CLI when available. Other arguments pass to the default CLI.
 @rem Dependencies: Node.js and OpenCode
 @rem Permissions: Current user with access to the managed profile
 @rem Inputs: CLI options and workspace configuration
@@ -14,7 +14,7 @@
 @rem ExitCodes: Check host or child process status on failure
 @rem SideEffects: Synchronized profile and service or client process
 @rem Recovery: Stop the service and restore the profile copy.
-@rem Example: Inspect OpenCode.cmd before invoking through Operator or watchdog
+@rem Example: OpenCode.cmd --version
 @echo off
 setlocal
 set "XDG_CONFIG_HOME=D:\AI\OpenCode\Runtime\config"
