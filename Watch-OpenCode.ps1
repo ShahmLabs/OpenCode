@@ -84,8 +84,20 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
 }
 
 while ($true) {
+    if ($interactiveSession -eq 0) {
+        try {
+            $scheduler = New-Object -ComObject Schedule.Service -ErrorAction Stop
+            $scheduler.Connect()
+            if ($scheduler.GetFolder('\HomeLab\AI\OpenCode').GetTask('MonitorSession').State -eq 4) {
+                # The launcher watches for sign-out without keeping PowerShell resident.
+                exit 75
+            }
+        } catch {
+            # Keep monitoring if Task Scheduler is unavailable.
+        }
+    }
     try {
-        $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/" -TimeoutSec 3
+        $null = Invoke-WebRequest -Method Head -UseBasicParsing -Uri "http://127.0.0.1:$port/" -TimeoutSec 3
         $failures = 0
     } catch {
         $failures++

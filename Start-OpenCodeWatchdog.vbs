@@ -23,4 +23,21 @@ Set files = CreateObject("Scripting.FileSystemObject")
 script = files.BuildPath(files.GetParentFolderName(WScript.ScriptFullName), "Watch-OpenCode.ps1")
 command = """" & shell.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\WindowsPowerShell\v1.0\powershell.exe""" _
     & " -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File """ & script & """"
-WScript.Quit shell.Run("""C:\Program Files\Python313\pythonw.exe"" -I -S -B -c ""import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))"" " & command, 0, True)
+
+Function SessionRunning()
+    Dim scheduler
+    On Error Resume Next
+    SessionRunning = False
+    Set scheduler = CreateObject("Schedule.Service")
+    scheduler.Connect
+    SessionRunning = (scheduler.GetFolder("\HomeLab\AI\OpenCode").GetTask("MonitorSession").State = 4)
+End Function
+
+Dim result
+Do
+    result = shell.Run("""C:\Program Files\Python313\pythonw.exe"" -I -S -B -c ""import sys,subprocess as s;sys.exit(s.call(sys.argv[1:],creationflags=s.CREATE_NO_WINDOW))"" " & command, 0, True)
+    If result <> 75 Then WScript.Quit result
+    Do While SessionRunning()
+        WScript.Sleep 10000
+    Loop
+Loop
