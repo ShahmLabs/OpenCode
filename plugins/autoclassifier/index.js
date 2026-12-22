@@ -322,7 +322,7 @@ export default {
           (state.findings && unchanged(state))) {
         event.tools = {};
       } else if (state.files && event.tools) {
-        event.tools = { read: event.tools.read };
+        event.tools = event.tools.read ? { read: event.tools.read } : {};
       }
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;

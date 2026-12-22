@@ -331,6 +331,20 @@ test('a failed command stays blocked through context refresh and continuation', 
   assert.equal((await before('npm test -- --verbose')).tool, 'shell');
 });
 
+test('named-file research excludes vault context and unavailable tools', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  hooks.prompt({ sessionID: 'session', prompt: { text: 'Research the cap. Use policy.js only. Return JSON.' } });
+  for (const available of [true, false]) {
+    const tools = available ? { read: {}, shell: {} } : { shell: {} };
+    const event = { ...context, system: [], tools };
+    await hooks.context(event);
+    const prompt = event.system.map(part => part.text).join('\n');
+    assert.match(prompt, /Only read these files/);
+    assert.doesNotMatch(prompt, /Obsidian memory/);
+    assert.deepEqual(Object.keys(event.tools), available ? ['read'] : []);
+  }
+});
+
 test('a file-only review keeps citations, missing files and scope through conflicting follow-ups', () => {
   const state = workflow('Research the cap. Use policy.js, config.json and missing.md only.');
   const read = path => ({ tool: 'read', input: { path } });
