@@ -129,6 +129,7 @@
   ],
   "mcp": {
     "servers": {
+      "flipper": {"type":"local","command":["C:/Users/LabUser/AppData/Local/Microsoft/WinGet/Packages/astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe/uv.exe","run","--script","D:/AI/OpenCode/Workspace/FlipperMcp/server.py"],"timeout":90000},
       "awac": {
         "type": "local",
         "command": [
