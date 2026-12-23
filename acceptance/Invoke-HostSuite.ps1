@@ -20,7 +20,7 @@ Recovery: Check for an active session before resuming or repeating a case.
 param(
     [string[]] $Tests = @('09','10','11','12','13','14','15','16','17','18','19'),
     [string] $PromptFile = (Join-Path $env:USERPROFILE 'Downloads/OpenCode-Remaining-18-Prompts.md'),
-    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
+    [string] $EvidenceRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08',
     [int] $TimeoutSeconds = 240,
     [int] $WaitForRunnerSeconds = 0,
     [switch] $Resume,
@@ -216,7 +216,7 @@ if ($ReplayHeldOutTrace) {
         }
         $run = Get-Content -Raw -LiteralPath "$directory/run.json" | ConvertFrom-Json
         $workspacePath = if ($UseArchivedWorkspace) { "$archiveRoot/WORKSPACES/$name" } else {
-            "$env:LOCALAPPDATA/OpenCode-Acceptance-Runs/$name/workspace"
+            "D:/AI/OpenCode/Acceptance/Runs/$name/workspace"
         }
         $workspaceItem = Get-Item -LiteralPath $workspacePath -Force
         $workspace = $workspaceItem.FullName
@@ -274,7 +274,7 @@ if ($ReplayHeldOutTrace) {
 }
 
 $runScript = Join-Path $PSScriptRoot 'Invoke-HostBaseline.ps1'
-$base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
+$base = 'D:/AI/OpenCode/Runtime'
 $profileDigest = (Get-FileHash -LiteralPath "$base/config/opencode/opencode.json").Hash
 $cli = Get-Item -LiteralPath "$base/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe"
 if ($AcpPromptFile) {

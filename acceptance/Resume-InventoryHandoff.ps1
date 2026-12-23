@@ -6,9 +6,9 @@ Check the cancelled final turn, copy the session database and resume the saved O
 .PARAMETER Trace
 Required capture identifier in test28-yyyyMMdd-HHmmss format.
 .PARAMETER EvidenceRoot
-Capture root under the local application data directory for the 2026-12-08 run.
+Capture root under D:/AI/OpenCode/Acceptance/HostEvidence for the 2026-12-08 run.
 .PARAMETER OutputRoot
-Destination for recovery evidence. Defaults to D:\AI\OpenCode\Acceptance\2026-12-08.
+Destination for recovery evidence. Defaults to D:\AI\OpenCode\Acceptance\HostEvidence\2026-12-08.
 .EXAMPLE
 .\Resume-InventoryHandoff.ps1 -Trace test28-20261208-120000
 .NOTES
@@ -33,8 +33,8 @@ param(
     [Parameter(Mandatory)]
     [ValidatePattern('^test28-\d{8}-\d{6}$')]
     [string] $Trace,
-    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
-    [string] $OutputRoot = 'D:/AI/OpenCode/Acceptance/2026-12-08'
+    [string] $EvidenceRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08',
+    [string] $OutputRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -50,7 +50,7 @@ if (!$run.acp -or !$run.inventoryBoundarySmoke -or !$run.workspaceVerification -
     throw 'The capture must contain a verified inventory workspace and only its final ACP turn cancelled.'
 }
 $session = $run.sanitizedSessionExport.session
-$workspace = Join-Path $env:LOCALAPPDATA "OpenCode-Acceptance-Runs/$Trace/workspace"
+$workspace = "D:/AI/OpenCode/Acceptance/Runs/$Trace/workspace"
 $listener = Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort 28894 -State Listen
 $executable = (Get-Process -Id $listener.OwningProcess).Path
 if ($session -notmatch '^ses_[a-z0-9]+$' -or $workspace -ine $run.workspace -or $executable -ine $run.executable) {

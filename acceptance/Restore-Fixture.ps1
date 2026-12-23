@@ -22,7 +22,7 @@ param(
     [Parameter(Mandatory)]
     [string] $Destination,
 
-    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08')
+    [string] $EvidenceRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08'
 )
 
 $ErrorActionPreference = 'Stop'

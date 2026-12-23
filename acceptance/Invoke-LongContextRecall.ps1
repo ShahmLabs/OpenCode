@@ -18,7 +18,7 @@ Recovery: Check for an active session before resuming or repeating a case.
 #>
 [CmdletBinding()]
 param(
-    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
+    [string] $EvidenceRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08',
     [int] $Seed = 139126
 )
 

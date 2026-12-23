@@ -78,7 +78,7 @@ param(
 
     [int] $TimeoutSeconds = 240,
 
-    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08')
+    [string] $EvidenceRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -126,8 +126,8 @@ if ($ImpeccableBrowser -and $Test -ne '18') {
 if ($EccProjectMemory -and $Test -ne '17') {
     throw 'The isolated ECC project memory is scoped to test 17.'
 }
-$base = Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B'
-$runRoot = Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance-Runs'
+$base = 'D:/AI/OpenCode/Runtime'
+$runRoot = 'D:/AI/OpenCode/Acceptance/Runs'
 $run = Join-Path $runRoot ("test$Test-" + [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss'))
 $trace = Join-Path $EvidenceRoot ("EXECUTION-TRACES/" + (Split-Path -Leaf $run))
 $document = Get-Content -Raw -LiteralPath $PromptFile

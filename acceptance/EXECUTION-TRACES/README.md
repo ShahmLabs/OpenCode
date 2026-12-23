@@ -1,10 +1,10 @@
 # Execution traces
 
-Private trace root on the evaluation host is `%LOCALAPPDATA%/OpenCode-Acceptance/2026-12-08/EXECUTION-TRACES`.
+On the evaluation host, new traces go to D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08/EXECUTION-TRACES. Run workspaces go to D:/AI/OpenCode/Acceptance/Runs.
 
 ## Verified D drive archive
 
-The private archive at `D:/AI/OpenCode-Acceptance/2026-12-08` contains the execution traces, pristine workspace and evaluator materials, and the checkpoint snapshots. Its `archive-sha256.csv` records byte counts and SHA-256 hashes for all 3,494 copied files. The destination permits access to the owner, SYSTEM and administrators. The durable Git checkout is `D:/AI/OpenCode-Local27B` and does not require the original checkout to read its history. The Desktop checkout, its launcher dependencies, and the active trace paths remain in use. The offline caches are outside this archive.
+The historical archive is at D:/AI/OpenCode/Acceptance/2026-12-08. Its archive-sha256.csv is a historical inventory. The local archive is incomplete. Check the requested trace and workspace against that receipt before replay. For archived replay, pass the archive directory as -EvidenceRoot with -UseArchivedWorkspace. The active checkout is D:/AI/OpenCode/Workspace.
 
 The D drive checkout generated the same 128K configuration as the Desktop checkout apart from the relocated title plugin path. A private OpenCode session loaded that plugin from D:, initialized its own Guardian state and returned the requested model response without tool calls. The installed production configuration hash stayed unchanged. The live skills junction, title plugin reference and scheduled OpenCode watchdogs still point at the Desktop checkout. The portability evidence is in `D:/AI/OpenCode-Acceptance/2026-12-08/launcher-portability-20261210-071029`.
 

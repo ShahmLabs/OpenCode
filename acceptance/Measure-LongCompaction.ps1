@@ -18,7 +18,7 @@ Recovery: Check for an active session before resuming or repeating a case.
 #>
 [CmdletBinding()]
 param(
-    [string] $EvidenceRoot = (Join-Path $env:LOCALAPPDATA 'OpenCode-Acceptance/2026-12-08'),
+    [string] $EvidenceRoot = 'D:/AI/OpenCode/Acceptance/HostEvidence/2026-12-08',
     [ValidateSet(65536, 131072)] [int] $Context = 131072,
     [ValidateSet(65536, 131072)] [int] $RunnerContext = $Context,
     [ValidateRange(2000, 5700)] [int] $Records = 2600,
@@ -27,7 +27,7 @@ param(
     [ValidateRange(0, 5500)] [int] $FirstTurnRecords = 0,
     [ValidateRange(0, 60)] [int] $InterTurnSeconds = 40,
     [switch] $Automatic,
-    [string] $OpenCodeExecutable = (Join-Path $env:LOCALAPPDATA 'OpenCode-Local27B/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe'),
+    [string] $OpenCodeExecutable = 'D:/AI/OpenCode/Runtime/node_modules/@opencode/cli-windows-x64-baseline/bin/opencode.exe',
     [switch] $RequireExactRecall,
     [string] $VerifyTrace
 )
