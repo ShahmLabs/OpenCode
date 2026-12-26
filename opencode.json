@@ -118,9 +118,9 @@
     { "action": "windows-mcp_SelectTab", "resource": "*", "effect": "allow" },
     { "action": "windows-mcp_FocusWindow", "resource": "*", "effect": "allow" },
     { "action": "windows-mcp_OpenApp", "resource": "*", "effect": "allow" },
-    { "action": "awac_*", "resource": "*", "effect": "allow" },
-    { "action": "homelab_*", "resource": "*", "effect": "ask" },
-    { "action": "homelab_homelab_status", "resource": "*", "effect": "allow" },
+    { "action": "labmcp_discover", "resource": "*", "effect": "allow" },
+    { "action": "labmcp_change", "resource": "*", "effect": "ask" },
+    { "action": "labmcp_read", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_list_libraries", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_search_docs", "resource": "*", "effect": "allow" },
     { "action": "browse_status", "resource": "*", "effect": "allow" },
@@ -131,26 +131,6 @@
     "servers": {
       "labmcp": {"type": "local", "command": ["D:/Projects/LabMCP/.venv/Scripts/pythonw.exe", "-I", "-B", "D:/Projects/LabMCP/server.py"], "timeout": 1900000},
       "flipper": {"type":"local","command":["C:/Users/LabUser/AppData/Local/Microsoft/WinGet/Packages/astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe/uv.exe","run","--script","D:/AI/OpenCode/Workspace/FlipperMcp/server.py"],"timeout":90000},
-      "awac": {
-        "type": "local",
-        "command": [
-          "D:/Projects/AWAC/MCP/.venv/Scripts/pythonw.exe",
-          "-B",
-          "D:/Projects/AWAC/MCP/server.py",
-          "--opencode-read-only"
-        ],
-        "timeout": 250000
-      },
-      "homelab": {
-        "type": "local",
-        "command": [
-          "{env:LOCALAPPDATA}/HomelabVisualizer/mcp-runtime/Scripts/pythonw.exe",
-          "-I",
-          "-B",
-          "D:/AI/OpenCode/Workspace/Start-HomelabMcp.pyw"
-        ],
-        "timeout": 250000
-      },
       "docs-mcp-server": {
         "type": "remote",
         "url": "http://127.0.0.1:6280/mcp",

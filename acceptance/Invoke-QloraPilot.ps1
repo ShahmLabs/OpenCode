@@ -97,7 +97,7 @@ if ($ValidateProjectorCache -and (!$CompareProjector -or $CompareProjectorCache 
 if ($CompareMtp -and $PSCmdlet.ParameterSetName -eq 'Train' -and !$CompareQueryValue) {
     throw 'Training with MTP evaluation requires -CompareQueryValue.'
 }
-$awacPython = 'D:/Projects/AWAC/MCP/.venv/Scripts/python.exe'
+$awacPython = 'D:/Projects/LabMCP/.venv/Scripts/python.exe'
 $privateDirectory = Join-Path $env:LOCALAPPDATA 'OpenCode-FineTuning'
 $leaseFile = Join-Path $privateDirectory 'awac-training-lease.xml'
 $pipeClient = @'
