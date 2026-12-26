@@ -99,6 +99,41 @@ test('a rejected proposal returns a diagnostic to the native tool loop without r
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test('consecutive rejected browser fills change approach without pausing or exposing the input', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  const tools = ['execute', 'read', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));
+  const request = new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST',
+    body: JSON.stringify({ messages: [], tools }) });
+  const read = { type: 'function', id: 'ok', function: { name: 'read', arguments: '{"path":"fixture.txt"}' } };
+  fetch.mock.mockImplementation(async (_, options) => {
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.tools, tools);
+    assert.equal(body.tool_choice, 'auto');
+    assert.doesNotMatch(options.body, /MASKED|private-fixture/);
+    return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [read] } }] });
+  });
+  for (const expected of ['authentication', 'change-auth', 'read', 'authentication']) {
+    await hooks.context({ sessionID, model: { id: 'active-model' }, messages: [], system: [] });
+    const bad = { type: 'function', id: 'bad', function: { name: 'execute',
+      arguments: JSON.stringify({ code: 'await tools.browser.fill({ref:"private-fixture",value:"[MASKED]"})' }) } };
+    const event = { sessionID, request, response: Response.json({ choices: [{ finish_reason: 'tool_calls',
+      message: { tool_calls: [bad] } }] }) };
+    await hooks['http.response'](event);
+    const [choice] = (await event.response.json()).choices;
+    assert.equal(choice.finish_reason, 'tool_calls');
+    assert.doesNotMatch(JSON.stringify(choice), /MASKED|private-fixture/);
+    const [call] = choice.message.tool_calls;
+    const input = JSON.parse(call.function.arguments);
+    assert.equal(call.function.name === 'tool_feedback' ? input.id : call.function.name, expected);
+    const action = { sessionID, tool: call.function.name, input, id: call.id };
+    await hooks['execute.before'](action);
+    await hooks['execute.after']({ ...action, status: 'completed', result: { content: [] } });
+  }
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(calls, []);
+});
+
 test('a provider repair failure resumes once, and a superseding user prompt cancels the redirect', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const sessionID = 'session';

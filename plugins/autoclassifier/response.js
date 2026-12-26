@@ -158,10 +158,10 @@ export function checkVerdict(text, objective, messages) {
 }
 
 // Regenerate from the original request. Never parse assistant prose into commands.
-export async function retryStructured(request, body, hint) {
+export async function retryStructured(request, body, hint, replan = false) {
   const messages = hint ? [...body.messages, { role: 'user', content: hint }] : body.messages;
   const finish = 'respond_without_action';
-  const tools = [...body.tools, { type: 'function', function: {
+  const tools = replan ? body.tools : [...body.tools, { type: 'function', function: {
     name: finish, description: 'Reply without acting if no tool is needed, an action is uncertain or already ran, or more information is needed.',
     parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
   } }];
@@ -170,18 +170,24 @@ export async function retryStructured(request, body, hint) {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(240000)]),
     body: JSON.stringify({ ...body, messages, stream: false, stream_options: undefined, tools,
-      tool_choice: 'required', parallel_tool_calls: false }),
+      tool_choice: replan ? 'auto' : 'required', parallel_tool_calls: false }),
   });
   if (!reply.ok) return { content: repairUnavailable };
   const choice = (await reply.json()).choices?.[0];
   const calls = choice?.message?.tool_calls;
+  if (replan && choice?.finish_reason === 'stop' && !calls?.length) {
+    const text = choice.message?.content;
+    if (typeof text === 'string' && text.trim() && !text.includes('<tool_call>')) return { content: text };
+    return;
+  }
   if (choice?.finish_reason !== 'tool_calls' || calls?.length !== 1) return;
   const [call] = calls;
   const fn = call.function;
   if (!fn?.name || call.type !== 'function' || typeof fn.arguments !== 'string') return;
   const args = JSON.parse(fn.arguments);
   if (!args || typeof args !== 'object' || Array.isArray(args)) return;
-  if (fn.name === finish) {
+  if (fn.name === 'tool_feedback') return;
+  if (!replan && fn.name === finish) {
     if (typeof args.text === 'string' && args.text.trim() && !args.text.includes('<tool_call>')) return { content: args.text };
     return;
   }

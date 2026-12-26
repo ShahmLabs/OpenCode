@@ -150,10 +150,14 @@ export default {
     const turns = new Map();
     const repairing = new Set();
     const redirected = new WeakSet();
+    const diagnostics = new WeakMap();
+    const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified. Never call tool_feedback yourself.';
+    const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Reuse the existing built-in browser tab and check for an account chooser or authorized autofill. If neither is available, continue independent work and identify the specific interaction needed.';
     const formatHint = 'The previous action did not run. Use one advertised function via structured tool calling. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
     const feedback = new Map([
       [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
+      [changeRoute, 'change-route'], [changeAuth, 'change-auth'],
     ]);
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
@@ -206,15 +210,19 @@ export default {
         const redirect = () => {
           if (!redirected.has(turn.state)) turn.redirect = hint;
         };
-        if (repairing.has(event.sessionID)) return redirect();
-        repairing.add(event.sessionID);
-        // Keep the next decision in the native tool loop, with the original tools and prompt cache.
-        if (!turn.state.files && body.tools.some(t => t.function?.name === 'tool_feedback')) {
+        // A diagnostic isn't progress. Escalate consecutive proposals without an idle restart.
+        const nativeFeedback = !turn.state.files && body.tools.some(t => t.function?.name === 'tool_feedback');
+        const previous = diagnostics.get(turn.state);
+        if (nativeFeedback && previous !== 'redirected') {
+          diagnostics.set(turn.state, previous ? 'redirected' : hint);
+          if (previous === hint) hint = hint === continueAuth ? changeAuth : changeRoute;
           return { call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
             function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(hint) ?? 'format' }) } } };
         }
-        if (turn.state.controlStopped || turn.memoryPaused) return redirect();
-        const result = await retryStructured(event.request, body, hint).catch(error => ({
+        if (repairing.has(event.sessionID) || turn.state.controlStopped || turn.memoryPaused) return redirect();
+        repairing.add(event.sessionID);
+        if (nativeFeedback) hint = hint === continueAuth ? changeAuth : changeRoute;
+        const result = await retryStructured(event.request, body, hint, nativeFeedback).catch(error => ({
           content: error?.name === 'TimeoutError' ? repairTimeout : repairUnavailable,
         }));
         event.request.signal.throwIfAborted();
@@ -288,6 +296,7 @@ export default {
         state.controlStopped = false;
         state.browser = route(goal);
       }
+      diagnostics.delete(state);
       if (state.goal !== goal && route(goal)) state.browser = route(goal);
       if (state.browser?.detached) delete state.browser.probed;
       store(event.sessionID)?.save(state);
@@ -561,6 +570,7 @@ export default {
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
       repairing.delete(event.sessionID);
+      if (event.status === 'completed') diagnostics.delete(turn.state);
       redirected.delete(turn.state);
       delete turn.redirect;
       clearTimeout(turn.timers?.get(event.id));
