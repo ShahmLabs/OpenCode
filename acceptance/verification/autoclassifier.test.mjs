@@ -134,6 +134,28 @@ test('consecutive rejected browser fills change approach without pausing or expo
   assert.deepEqual(calls, []);
 });
 
+test('only log reads sanitize disposable output and never rewrite file inputs', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const value = 'DisposableOnly91Fixture123456789012345';
+  const line = 'Authorization: Bearer ' + value;
+  for (const [tool, input, log] of [
+    ['read', { path: 'fixture.txt' }, false],
+    ['read', { path: 'events.log.1' }, true],
+    ['read', { path: 'logs/events.txt' }, true],
+    ['shell', { command: 'docker compose logs --tail 5' }, true],
+    ['shell', { command: 'Get-WinEvent -MaxEvents 1' }, true],
+    ['write', { path: '.env', content: 'API_KEY=' + value }, false],
+    ['edit', { path: 'config.txt', oldString: 'old', newString: value }, false],
+  ]) {
+    const before = structuredClone(input);
+    const event = { sessionID: 'session', tool, input, status: 'completed',
+      result: { content: [{ type: 'text', text: line }] } };
+    await hooks['execute.after'](event);
+    assert.deepEqual(event.input, before);
+    assert.equal(event.result.content[0].text.includes(value), !log);
+  }
+});
+
 test('provider context omits masked output lines without changing stored results, instructions or calls', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const original = [

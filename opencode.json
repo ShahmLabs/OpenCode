@@ -200,6 +200,7 @@
       "package": "opencode-guardian@0.19.0",
       "options": {
         "preflight": { "enabled": false },
+        "secrets": { "enabled": false },
         "remediationBudget": 0
       }
     }

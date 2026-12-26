@@ -92,6 +92,14 @@ function skip(event, reason) {
   event.input = { id: reason };
 }
 
+function logRead(tool, input) {
+  if (['write', 'edit', 'apply_patch'].includes(tool)) return false;
+  if (/(?:^|[._-])(?:logs?|journal|eventlog)(?:$|[._-])/i.test(tool)) return true;
+  const source = input?.command ?? input?.code ?? input?.path ?? input?.filePath ?? input?.url ?? input?.pattern;
+  if (typeof source !== 'string') return false;
+  return /(?:^|[\\/\s'"])(?:logs?|journal)(?:[\\/\s'"]|$)|\.(?:log|jsonl|ndjson|evtx)(?:\b|$)|\b(?:journalctl|Get-WinEvent|Get-EventLog|wevtutil|dmesg)\b/i.test(source);
+}
+
 async function requestReview(permission, request) {
   const { sessionID, source } = request;
   let timer;
@@ -147,6 +155,8 @@ export default {
     const version = (await readdir(cache)).filter(name => /^\d+$/.test(name)).sort().at(-1);
     const { evaluatePreflight, GuardianPreflightError } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/preflight.js')).href);
+    const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
+      join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
     const repairing = new Set();
     const redirected = new WeakSet();
@@ -381,7 +391,7 @@ export default {
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
       if (common || signIn.test(goal ?? '') || previous?.attempts?.size) {
-        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. Private lines omitted from reads do not establish whether credentials exist. Never quote or fill display masks. A repeated page read cannot retrieve private input. Distinguish outages from expired sessions. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
+        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. Private lines omitted from reads do not establish whether credentials exist. Never quote or fill display masks. A repeated page read cannot retrieve private input. Distinguish outages from expired sessions. Leave populated fields intact. Never echo secrets or submit masks. Explicit file writes may use the exact user-supplied value only at the requested destination. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
       }
       if (memoryPaused) {
         event.system.push({ type: 'text', text: 'The shell paused under memory pressure. Avoid retrying or starting heavy work. Continue with existing evidence or lightweight independent checks.' });
@@ -573,6 +583,12 @@ export default {
           !turns.get(event.sessionID).inspections?.has(event.source.id)) event.effect = 'allow';
     });
     await ctx.tool.hook('execute.after', event => {
+      // Log readers can run outside a tracked agent turn.
+      if (logRead(event.tool, event.input)) {
+        if (event.result) event.result = sanitizeToolResultWithMeta(event.result).sanitized;
+        if (typeof event.error === 'string') event.error = sanitizeString(event.error).sanitized;
+        else if (event.error?.message) event.error.message = sanitizeString(event.error.message).sanitized;
+      }
       const turn = turns.get(event.sessionID);
       if (turn && event.tool === 'shell' && /Shell paused under critical memory pressure/.test(event.error?.message))
         turn.memoryPaused = true;
