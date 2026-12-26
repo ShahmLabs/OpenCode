@@ -18,6 +18,7 @@
  * Example: Load through the OpenCode plugin configuration
  */
 import { controlError, inventoryConnection, inventoryProbe } from './browser.js';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
@@ -237,32 +238,71 @@ export function guard(state, event) {
   if (r.diagnose && r.diagnose === retry) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
 }
 
+// Compare complete call/result pairs. Never infer success from the number of calls.
+function step(messages, i) {
+  const source = messages[i - 1], reply = messages[i];
+  if (source?.role !== 'assistant' || reply?.role !== 'tool' ||
+      !Array.isArray(source.content) || !Array.isArray(reply.content) || !reply.content.length) return;
+  const calls = source.content.filter(p => p.type !== 'reasoning');
+  if (calls.length !== reply.content.length || !calls.every((call, j) => {
+    const part = reply.content[j];
+    return call.type === 'tool-call' && call.name && call.id && call.id === part.id &&
+      part.type === 'tool-result' && part.result;
+  })) return;
+  return calls.map(({ name, input }, j) => [name, input, reply.content[j].result]);
+}
+
+// Keep one complete cycle and its multiplicity in the outgoing view only.
+function compactCycles(messages) {
+  const steps = new Map();
+  const at = i => {
+    if (!steps.has(i)) steps.set(i, step(messages, i));
+    return steps.get(i);
+  };
+  for (let end = messages.length - 1; end > 0; end--) {
+    if (!at(end)) continue;
+    for (let width = 1; width <= 4 && end >= 4 * width - 1; width++) {
+      const span = width * 2;
+      const same = offset => {
+        for (let j = 0; j < span; j += 2) {
+          const current = at(end - j);
+          if (!current || !isDeepStrictEqual(current, at(end - offset - j))) return false;
+        }
+        return true;
+      };
+      let count = 1;
+      while (end >= (count + 1) * span - 1 && same(count * span)) count++;
+      if (count === 1) continue;
+      const last = messages[end], part = last.content.at(-1), result = part.result;
+      const note = '\n\nWorkflow context (separate from tool output)\nRepeated tool sequence: ' + count +
+        ' identical cycles of ' + width + ' step(s). Count possible side effects from every attempt. Repetition is not proof of success. ' +
+        'Reconsider the outstanding goal from the evidence above. What different action would advance it? ' +
+        'If the answer is already available, use it. A repeat may be useful if something changed.';
+      let value = result.value;
+      if (typeof value === 'string') value += note;
+      else if (result.type === 'content' && Array.isArray(value)) value = [...value, { type: 'text', text: note }];
+      else if (typeof value?.error?.message === 'string')
+        value = { ...value, error: { ...value.error, message: value.error.message + note } };
+      else break;
+      messages[end] = { ...last, content: [...last.content.slice(0, -1), { ...part, result: { ...result, value } }] };
+      for (let j = end - 1; j > end - span; j -= 2)
+        messages[j] = { ...messages[j], content: messages[j].content.filter(p => p.type !== 'reasoning') };
+      const start = end - count * span + 1;
+      messages.splice(start, (count - 1) * span);
+      end = start;
+      break;
+    }
+  }
+}
+
 // Only coalesce confirmed read-only calls. Never persist live tab handles in a checkpoint.
 const pageReads = new WeakMap();
 
 export function pageContext(state, messages) {
-  // Collapse identical inspection and pending pairs even after a reload. The transcript stays intact.
-  let previous;
-  for (let i = (messages?.length ?? 0) - 1; i > 0; i--) {
-    const result = messages[i], source = messages[i - 1];
-    const part = result.role === 'tool' && result.content?.length === 1 && result.content[0];
-    const value = part?.result?.value;
-    const text = Array.isArray(value) && value.length === 1 ? value[0].text : value?.error?.message ?? value;
-    const pending = text === 'Skipped. ' + pendingNotice;
-    if ((!pending && !(typeof text === 'string' && text.startsWith('[RootWebArea]'))) || source.role !== 'assistant' || !Array.isArray(source.content)) {
-      previous = undefined;
-      continue;
-    }
-    const parts = source.content.filter(p => p.type !== 'reasoning');
-    const call = parts.length === 1 && parts[0];
-    const code = call?.type === 'tool-call' && call.id && call.id === part.id && call.name === 'execute' && call.input?.code;
-    if (code && code === previous?.code && text === previous.text && (pending || tabInspection(call.input)))
-      messages.splice(i - 1, 2);
-    previous = { code, text };
-    i--;
-  }
+  if (!Array.isArray(messages)) return;
+  compactCycles(messages);
   const run = pageReads.get(state);
-  if (!run || run.ids.length < 2 || !Array.isArray(messages)) return;
+  if (!run || run.ids.length < 2) return;
   const latest = messages.at(-1);
   if (latest?.role !== 'tool' || latest.content?.at(-1)?.id !== run.ids.at(-1)) return;
   const earlier = new Set(run.ids.slice(0, -1));

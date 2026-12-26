@@ -338,3 +338,31 @@ test('consecutive pending notices retain the latest pair and respect user bounda
   pageContext({}, messages);
   assert.deepEqual(messages.map(m => m.content.at(-1)?.id), [2, 2, undefined, 46, 46]);
 });
+
+test('repeated decisions collapse across tools without losing changed evidence or the transcript', () => {
+  const pair = (name, id, input, value) => [
+    { role: 'assistant', content: [{ type: 'reasoning', text: 'repeat ' + id }, { type: 'tool-call', name, input, id }] },
+    { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value } }] },
+  ];
+  const cycle = id => [...pair('shell', 's' + id, { command: 'pwd' }, 'here'),
+    ...pair('custom_lookup', 'c' + id, { key: 'x' }, 'unchanged')];
+  const history = [...cycle(1), ...cycle(2), ...cycle(3), ...pair('shell', 's4', { command: 'pwd' }, 'elsewhere')];
+  const view = history.slice();
+  pageContext({}, view);
+  assert.deepEqual(view.map(m => m.content.at(-1).id), ['s3','s3','c3','c3','s4','s4']);
+  assert.match(view[3].content[0].result.value, /3 identical cycles of 2/);
+  assert.equal(view[0].content.length, 1);
+  assert.equal(view.at(-1).content[0].result.value, 'elsewhere');
+  assert.equal(history.length, 14);
+  assert.equal(history[11].content[0].result.value, 'unchanged');
+  assert.equal(history[8].content.length, 2);
+  for (const change of ['input', 'result', 'pair', 'text']) {
+    const calls = [...cycle(1), ...cycle(2)];
+    if (change === 'input') calls[4].content[1].input.command = 'dir';
+    if (change === 'result') calls[7].content[0].result.value = 'different';
+    if (change === 'pair') calls[5].content[0].id = 'mismatch';
+    if (change === 'text') calls[4].content.push({ type: 'text', text: 'New information' });
+    pageContext({}, calls);
+    assert.equal(calls.length, 8, change);
+  }
+});

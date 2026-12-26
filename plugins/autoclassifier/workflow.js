@@ -98,6 +98,7 @@ export function newAdvice(state, text) {
 }
 
 export function addContext(state, system, messages, warning) {
+  const page = pageContext(state, messages);
   const last = messages?.at(-1);
   const result = last?.role === 'tool' && last.content.at(-1)?.result;
   const error = result?.type === 'error' && result.value?.error;
@@ -106,7 +107,6 @@ export function addContext(state, system, messages, warning) {
   if (/^Permission denied: (read|external_directory)$/.test(error?.message)) {
     updates.push({ type: 'text', text: 'This read was denied. Do not retry the file, list its directory or switch tools to access it. Continue only independent work. If all requested sources were denied, finish now and report unknown values in the requested format.' });
   }
-  const page = pageContext(state, messages);
   if (page) updates.push({ type: 'text', text: page });
   if (warning && newAdvice(state, warning)) updates.push({ type: 'text', text: warning });
   if (updates === system) {
