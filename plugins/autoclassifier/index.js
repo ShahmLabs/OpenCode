@@ -92,6 +92,27 @@ function skip(event, reason) {
   event.input = { id: reason };
 }
 
+async function requestReview(permission, request) {
+  const { sessionID, source } = request;
+  let timer;
+  try {
+    const expired = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new DOMException('Review expired', 'TimeoutError')), 60000);
+    });
+    await Promise.race([permission.assert(request), expired]);
+  } catch (error) {
+    if (error.name !== 'TimeoutError') throw error;
+    // Close only this pending prompt. A late answer cannot execute the original action.
+    const pending = await permission.list({ sessionID });
+    const match = (pending.data ?? pending).find(p => p.action === 'review' &&
+      p.source?.id === source.id && p.source.messageID === source.messageID);
+    if (match) await permission.reply({ sessionID, requestID: match.id, decision: 'reject' });
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function classify(chatModel, goal, tool, input) {
   const content = JSON.stringify({ goal: goal.slice(-4000), tool, input: JSON.stringify(input).slice(0, 4000) });
   // Keep the main prompt resident. Reserve space for instructions and output in the helper's 4K window.
@@ -128,7 +149,12 @@ export default {
       join(cache, version, 'node_modules/opencode-guardian/dist/preflight.js')).href);
     const turns = new Map();
     const repairing = new Set();
+    const redirected = new WeakSet();
     const formatHint = 'The previous action did not run. Use one advertised function via structured tool calling. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
+    const feedback = new Map([
+      [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
+      [cssHint, 'selector'], [continueAuth, 'authentication'],
+    ]);
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
     const local = available(ctx.location?.directory);
@@ -140,6 +166,17 @@ export default {
       if (!skill) return;
       native = tools.list?.().some(t => t.namespace === 'browser' || /^browser[._]/.test(t.name));
       if (local && !tools.get('local_browser')) tools.add(localBrowser(ctx.location.directory));
+      tools.add({
+        name: 'tool_feedback',
+        description: 'Internal diagnostic for a rejected proposal. No action is executed.',
+        input: skill.input,
+        options: { codemode: false },
+        execute: async ({ id }) => {
+          const hint = [...feedback].find(([, code]) => code === id)?.[0] ?? formatHint;
+          return { isError: true, content: [{ type: 'text', text: hint +
+            ' Choose a different authorized step and continue independent work. Do not replay the rejected action.' }] };
+        },
+      });
       tools.add({
         name: skippedTool,
         description: 'Report a skipped tool call. Reserved for the intent classifier.',
@@ -163,16 +200,30 @@ export default {
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
       const retry = async hint => {
-        if (repairing.has(event.sessionID) || !turn?.model || turn.state.controlStopped || turn.state.restricted ||
-            turn.memoryPaused || turn.clarify ||
+        if (!turn?.model || turn.state.restricted || turn.clarify ||
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
+        const redirect = () => {
+          if (!redirected.has(turn.state)) turn.redirect = hint;
+        };
+        if (repairing.has(event.sessionID)) return redirect();
         repairing.add(event.sessionID);
+        // Keep the next decision in the native tool loop, with the original tools and prompt cache.
+        if (!turn.state.files && body.tools.some(t => t.function?.name === 'tool_feedback')) {
+          return { call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
+            function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(hint) ?? 'format' }) } } };
+        }
+        if (turn.state.controlStopped || turn.memoryPaused) return redirect();
         const result = await retryStructured(event.request, body, hint).catch(error => ({
           content: error?.name === 'TimeoutError' ? repairTimeout : repairUnavailable,
         }));
         event.request.signal.throwIfAborted();
-        if (turns.get(event.sessionID) === turn) return result;
+        if (turns.get(event.sessionID) !== turn) return;
+        if (!result || formatNotice(result.content) || (result.call && !prepareCalls([result.call]).length)) {
+          redirect();
+          return { content: result?.content || noAction };
+        }
+        return result;
       };
       const validate = async proposed => {
         let hint;
@@ -189,7 +240,7 @@ export default {
         });
         if (calls.length) return { calls };
         const result = await retry(hint);
-        return { calls: result?.call ? prepareCalls([result.call]) : [], content: result?.content };
+        return { calls: result?.call ? [result.call] : [], content: result?.content };
       };
       if (type.includes('text/event-stream')) {
         event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate);
@@ -300,7 +351,7 @@ export default {
         const instruction = {
           builtin: localTest
             ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'When using the built-in browser, remember that Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). First return (await tools.browser.snapshot({tabID: tab.id})).content directly. This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. After a click return the full snapshot content directly. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
+            : 'For web pages, prefer the built-in browser over curl, fetch or raw HTTP requests. Respect a requested profile and use direct requests for API tasks. Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). First return (await tools.browser.snapshot({tabID: tab.id})).content directly. This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. After a click return the full snapshot content directly. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
@@ -317,8 +368,7 @@ export default {
         event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. A mask is display-only. Do not report it as a blocker. Distinguish outages from expired sessions. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
       }
       if (memoryPaused) {
-        event.system.push({ type: 'text', text: 'The host is below its memory floor. Stop and report incomplete work. Do not try alternative scripts or edits.' });
-        event.tools = {};
+        event.system.push({ type: 'text', text: 'The shell paused under memory pressure. Avoid retrying or starting heavy work. Continue with existing evidence or lightweight independent checks.' });
       }
       if (previous?.clarify || state.restricted || (state.checked && state.report && !state.save) ||
           (state.findings && unchanged(state))) {
@@ -334,11 +384,25 @@ export default {
     }, { providerID: 'ollama' });
 
     await ctx.session.hook('experimental.idle', async ({ sessionID, background }) => {
-      if (!background.length) await checkHandoff(ctx.session, sessionID, turns.get(sessionID)?.state);
+      if (background.length) return;
+      const turn = turns.get(sessionID);
+      if (turn?.redirect && !redirected.has(turn.state)) {
+        const hint = turn.redirect;
+        delete turn.redirect;
+        const history = await ctx.session.context({ sessionID });
+        const last = history.findLast(m => m.type === 'assistant' || m.type === 'user');
+        if (turns.get(sessionID) !== turn || last?.type !== 'assistant' ||
+            !last.content.some(part => part.type === 'text' && formatNotice(part.text.trim()))) return;
+        redirected.add(turn.state);
+        return ctx.session.synthetic({ sessionID, description: 'Continue independent work', delivery: 'steer', resume: true,
+          text: hint + ' Choose a different approach. Continue independent work or explain the precise unresolved dependency.' });
+      }
+      await checkHandoff(ctx.session, sessionID, turn?.state);
     });
     await ctx.tool.hook('execute.before', async event => {
       const { sessionID, tool, input, id, messageID, agent } = event;
       const turn = turns.get(sessionID);
+      if (tool === 'tool_feedback') return;
       if (tool === 'local_browser' && (!turn?.localTest || turn.state.controlStopped))
         throw new Error('Local project browser is not selected for this session.');
       if (tool === 'subagent' && input.agent === 'helper' && Buffer.byteLength(input.prompt ?? '') > 2800) {
@@ -445,14 +509,16 @@ export default {
         const operation = publishing || (tool === 'shell' &&
           input.command?.match(/^\s*(?:rtk\s+)?(docker compose (?:up|down|build|restart)|git (?:reset|clean|commit|pull|merge|rebase)|curl(?:\.exe)?|(?:Get|Remove|Set)-Item|Invoke-WebRequest|python(?:\.exe)?|node|npm (?:install|run|test))(?=\s|$)/i)?.[1]);
         try {
-          await ctx.permission.assert({ sessionID, agent, action: 'review',
+          await requestReview(ctx.permission, { sessionID, agent, action: 'review',
             resources: [(operation || tool) + ' — ' + reason],
             source: { type: 'tool', messageID, id }, metadata: { finding: finding ?? 'classifier', reason } });
         } catch (error) {
           recordResult(turn.state, { ...event, status: 'denied' });
           if (mode && browser) browser.order = [];
           store(sessionID)?.save(turn.state);
-          throw error;
+          if (event.signal?.aborted || controller.signal.aborted) throw error;
+          const cause = error.name === 'TimeoutError' ? 'Review timed out' : 'Permission was not granted';
+          return skip(event, cause + '. This action did not run. Respect that decision and continue independent work.');
         }
       }
       if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
@@ -495,6 +561,8 @@ export default {
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
       repairing.delete(event.sessionID);
+      redirected.delete(turn.state);
+      delete turn.redirect;
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
       turn.inspections?.delete(event.id);

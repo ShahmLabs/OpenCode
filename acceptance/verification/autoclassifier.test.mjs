@@ -24,7 +24,7 @@ import { outcome } from '../../plugins/autoclassifier/recovery.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
 async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
-  const hooks = {};
+  const hooks = { history: [] };
   const hook = async (name, fn) => { hooks[name] = fn; };
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_, options) => {
@@ -38,11 +38,12 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   t.after(await classifier.setup({
     tool: { hook, transform: async transform => transform({
       get: name => name === 'skill' ? { input: {} } : undefined,
-      add: tool => { hooks[tool.name === 'authorized_session' ? 'client' : 'skipped'] = tool; },
+      add: tool => { hooks[tool.name === 'authorized_session' ? 'client' : tool.name === 'tool_feedback' ? 'feedback' : 'skipped'] = tool; },
     }) },
-    permission: { hook, assert: async request => { hooks.review = request; calls.push(request.action); } },
+    permission: hooks.permission = { hook, assert: async request => { hooks.review = request; calls.push(request.action); } },
     session: {
       hook,
+      context: async () => hooks.history,
       synthetic: async event => calls.push(event.text),
       interrupt: async () => calls.push('stop'),
     },
@@ -75,6 +76,75 @@ test('ordinary prompts share a prefix across debugging, browser and login tasks'
   assert.deepEqual(await prefix('Inspect a browser tab', 'browser'), common);
   assert.deepEqual(await prefix('Sign in using the built-in browser', 'login'), common);
   assert.match(JSON.stringify(await prefix('Sign in to the app in Opera GX', 'profile')), /Opera GX/);
+});
+
+test('a rejected proposal returns a diagnostic to the native tool loop without replaying its arguments', async t => {
+  const { hooks, context, calls } = await setup(t, 'ALLOW');
+  assert.match(JSON.stringify(context.system), /prefer the built-in browser/);
+  const request = new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST', body: JSON.stringify({
+    messages: [], tools: ['shell', 'tool_feedback'].map(name => ({ type: 'function', function: { name } })),
+  }) });
+  const event = { sessionID: 'session', request, response: Response.json({ choices: [{ finish_reason: 'tool_calls',
+    message: { tool_calls: [{ type: 'function', id: 'bad', function: { name: 'shell',
+      arguments: JSON.stringify({ command: 'app login [MASKED]' }) } }] } }] }) };
+  await hooks['http.response'](event);
+  const [choice] = (await event.response.json()).choices;
+  assert.equal(choice.finish_reason, 'tool_calls');
+  const [call] = choice.message.tool_calls;
+  assert.equal(call.function.name, 'tool_feedback');
+  assert.doesNotMatch(JSON.stringify(choice), /MASKED|app login/);
+  const result = await hooks.feedback.execute(JSON.parse(call.function.arguments));
+  assert.match(result.content[0].text, /native provider/);
+  assert.deepEqual(calls, []);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('a provider repair failure resumes once, and a superseding user prompt cancels the redirect', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  const fail = async () => {
+    const request = new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST',
+      body: JSON.stringify({ messages: [], tools: [{ type: 'function', function: { name: 'read' } }] }) });
+    const event = { sessionID, request, response: Response.json({ choices: [{ finish_reason: 'tool_calls',
+      message: { tool_calls: [{ function: { name: 'read', arguments: '{' } }] } }] }) };
+    await hooks['http.response'](event);
+    const [choice] = (await event.response.json()).choices;
+    assert.equal(choice.message.content, repairUnavailable);
+    hooks.history = [{ type: 'assistant', content: [{ type: 'text', text: choice.message.content }] }];
+  };
+  const idle = () => hooks['experimental.idle']({ sessionID, background: [] });
+  await fail();
+  await idle();
+  await idle();
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /Continue independent work/);
+  hooks.prompt({ sessionID, prompt: { text: 'Check another file' } });
+  await hooks.context({ sessionID, model: { id: 'active-model' }, messages: [], system: [] });
+  await fail();
+  hooks.prompt({ sessionID, prompt: { text: 'Stop' } });
+  await idle();
+  assert.equal(calls.length, 1);
+});
+
+test('expired reviews close only their own request and return control without permission', async t => {
+  const { hooks, before } = await setup(t, 'ASK disclosure');
+  const replies = [];
+  hooks.permission.assert = () => new Promise(() => {});
+  hooks.permission.list = async () => [
+    { action: 'review', id: 'unrelated', source: { id: 'other' } },
+    { action: 'review', id: 'pending', source: { id: 'call' } },
+  ];
+  hooks.permission.reply = async reply => replies.push(reply);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = before('npm test');
+  await new Promise(resolve => setImmediate(resolve));
+  t.mock.timers.tick(60000);
+  const event = await pending;
+  assert.equal(event.tool, 'classifier_skipped');
+  assert.match(event.input.id, /timed out.*continue independent/i);
+  assert.deepEqual(replies, [{ sessionID: 'session', requestID: 'pending', decision: 'reject' }]);
+  assert.equal((await before('pwd')).tool, 'shell');
 });
 
 test('local app inspection skips classification but form actions still receive risk review', async t => {
