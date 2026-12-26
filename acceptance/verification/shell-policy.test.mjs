@@ -341,3 +341,21 @@ test('the permission hook matches a shell call and preserves explicit decisions'
     assert.match(denied.message, reason);
   }
 });
+
+test('terminal browser history releases an abandoned owner without unlocking an active call', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  const part = { type: 'tool', id: 'abandoned', state: { status: 'running' } };
+  await policy.setup({ tool: { hook }, permission: { hook }, session: { hook, context: async () => [{ content: [part] }] } });
+  const call = id => ({ sessionID: 'demo', id, tool: 'execute', input: { code: 'return tools.browser.tabs.list({})' } });
+  hooks['execute.before'](call('abandoned'));
+  await hooks.context({ sessionID: 'demo' });
+  assert.throws(() => hooks['execute.before'](call('concurrent')), /Wait/);
+  part.state.status = 'error';
+  await hooks.context({ sessionID: 'other' });
+  assert.throws(() => hooks['execute.before'](call('unrelated')), /Wait/);
+  await hooks.context({ sessionID: 'demo' });
+  hooks['execute.before'](call('next'));
+  hooks['execute.after'](call('abandoned'));
+  assert.throws(() => hooks['execute.before'](call('late')), /Wait/);
+});

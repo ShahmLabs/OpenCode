@@ -147,6 +147,14 @@ export default {
     const commands = new Map();
     const browserCalls = new Map();
     const shells = new Map();
+    // An interrupted Code Mode call can miss both execute.after and idle.
+    await ctx.session?.hook('context', async ({ sessionID }) => {
+      const owner = browserCalls.get(sessionID);
+      if (!owner?.id || !ctx.session.context) return;
+      const messages = await ctx.session.context({ sessionID }).catch(() => []);
+      if (messages.some(m => m.content?.some(p => p.type === 'tool' && p.id === owner.id &&
+          ['completed', 'error'].includes(p.state?.status)))) owner();
+    });
     await ctx.session?.hook('experimental.idle', ({ sessionID, background }) => {
       if (background.length) return;
       browserCalls.get(sessionID)?.();
