@@ -84,11 +84,14 @@ test('pending and interrupted work cannot be resubmitted or mistaken for success
   assert.equal(outcome({ ...call, result: { content: [{ type: 'text', text: 'Skipped. No action.' }] } }), 'skipped');
 });
 
-test('four unchanged results trigger reassessment, distinct reads still work', () => {
+test('unchanged results prompt reassessment without blocking subsequent reads', () => {
   const state = workflow('Inspect the repository');
   const read = { tool: 'read', input: { path: 'README.md' }, status: 'completed' };
   for (let i = 0; i < 5; i++) recordResult(state, read);
-  assert.match(checkCall(state, read), /unchanged/);
+  const hints = [];
+  recoveryContext(state, hints, []);
+  assert.match(hints[0].text, /previous result/);
+  assert.equal(checkCall(state, read), undefined);
   assert.equal(checkCall(state, { ...read, input: { path: 'package.json' } }), undefined);
 });
 
@@ -232,7 +235,7 @@ test('new browser refs on the same page provide advice without blocking the next
   const state = workflow('Inspect the browser');
   function inspectPage(ref, count = 3) {
     const text = '  @e' + ref + ' [button] Items ' + count;
-    const event = { tool: 'execute', input: { code: 'return tools.browser.snapshot({tabID:"tab-1"})' },
+    const event = { tool: 'execute', input: { code: 'return tools.browser.snapshot({tabID:"tab-1"}) // attempt ' + ref },
       status: 'completed', result: { metadata: { toolCalls: [{ tool: 'browser.snapshot', status: 'completed' }] },
         content: [{ type: 'text', text }] } };
     assert.ok(!checkCall(state, event));
@@ -243,6 +246,59 @@ test('new browser refs on the same page provide advice without blocking the next
     return updates.some(p => p.text.includes('Same visible page'));
   }
   assert.equal(inspectPage(1), false);
-  for (let i = 2; i <= 7; i++) assert.equal(inspectPage(i), true);
+  for (let i = 2; i <= 7; i++) {
+    recordResult(state, { tool: 'execute', input: { code: 'return await tools.browser.tabs.list({});' },
+      status: 'completed', result: { content: [{ type: 'text', text: '{"connected":true,"tabs":[]}' }] } });
+    assert.equal(inspectPage(i), true);
+  }
   assert.equal(inspectPage(8, 4), false);
+});
+
+test('a stale document permits a new snapshot of the same tab without replaying the click', () => {
+  const state = workflow('Inspect a local browser page');
+  const snapshot = { tool: 'browser_snapshot', input: { tabID: 'tab-1' } };
+  const error = { message: '[browser.document_changed] The page navigated' };
+  start(state, snapshot);
+  recordResult(state, { ...snapshot, status: 'error', error });
+  assert.equal(checkCall(state, snapshot), undefined);
+  start(state, snapshot);
+  recordResult(state, { ...snapshot, status: 'completed', result: { content: [{ type: 'text', text: 'Ready' }] } });
+  assert.equal(checkCall(state, snapshot), undefined);
+  const click = { tool: 'browser_click', input: { tabID: 'tab-1', ref: '@e1' } };
+  recordResult(state, { ...click, status: 'error', error });
+  assert.match(checkCall(state, click), /already failed/);
+});
+
+test('only a successful same-tab snapshot retry counts as recovery and survives through close', () => {
+  const state = workflow('Inspect the browser');
+  const read = { tool: 'browser.snapshot', input: { tabID: 'one' }, status: 'completed' };
+  const calls = [{ ...read, status: 'error' }, { tool: 'browser.tabs.list', status: 'completed' }, read];
+  const event = { tool: 'execute', status: 'completed', input: { code: 'return tools.browser.snapshot({tabID:"one"})' },
+    result: { metadata: { toolCalls: calls }, content: [{ type: 'text', text: 'Heading' }] } };
+  assert.equal(outcome(event), 'completed');
+  recordResult(state, event);
+  recordResult(state, { ...event, input: { code: 'return tools.browser.tabs.close({tabID:"one"})' },
+    result: { metadata: { toolCalls: [{ tool: 'browser.tabs.close', status: 'completed' }] } } });
+  const hints = [];
+  recoveryContext(state, hints, []);
+  assert.match(hints[0].text, /Recovered error: browser\.snapshot failed, then the snapshot retry succeeded/);
+  calls[2] = { ...read, input: { tabID: 'two' } };
+  assert.equal(outcome(event), 'failed');
+  calls[2] = read;
+  event.result.content[0].text = 'null';
+  assert.equal(outcome(event), 'failed');
+});
+
+test('corrected browser scripts can revisit the same URL after two argument failures', () => {
+  const state = workflow('Inspect a page');
+  const call = body => ({ tool: 'execute', input: { code:
+    'const tab = await tools.browser.tabs.open({url:"http://localhost:8000/demo"}); ' + body } });
+  for (const ref of ['"Next"', 'find.ref']) {
+    recordResult(state, { ...call('await tools.browser.click({tabID:tab.id,ref:' + ref + '})'),
+      status: 'error', error: { message: 'Invalid arguments for tool "browser_click"' } });
+  }
+  const corrected = call('return (await tools.browser.snapshot({tabID:tab.id})).content');
+  assert.equal(checkCall(state, corrected), undefined);
+  start(state, corrected);
+  assert.match(checkCall(state, call('return tab.id')), /pending/);
 });

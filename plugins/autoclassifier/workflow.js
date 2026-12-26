@@ -90,7 +90,8 @@ export function addContext(state, system, messages, warning) {
   const last = messages?.at(-1);
   const result = last?.role === 'tool' && last.content.at(-1)?.result;
   const error = result?.type === 'error' && result.value?.error;
-  const updates = typeof result?.value === 'string' || typeof error?.message === 'string' ? [] : system;
+  const multipart = result?.type === 'content' && Array.isArray(result.value);
+  const updates = multipart || typeof result?.value === 'string' || typeof error?.message === 'string' ? [] : system;
   if (/^Permission denied: (read|external_directory)$/.test(error?.message)) {
     updates.push({ type: 'text', text: 'This read was denied. Do not retry the file, list its directory or switch tools to access it. Continue only independent work. If all requested sources were denied, finish now and report unknown values in the requested format.' });
   }
@@ -120,7 +121,8 @@ export function addContext(state, system, messages, warning) {
     // Change only the outgoing tail. Historical tool results and the system prefix stay intact.
     const part = last.content.at(-1);
     const suffix = '\n\nWorkflow context (separate from tool output)\n' + updates.map(p => p.text).join('\n');
-    const value = error ? { ...result.value, error: { ...error, message: error.message + suffix } } : result.value + suffix;
+    const value = multipart ? [...result.value, { type: 'text', text: suffix }] :
+      error ? { ...result.value, error: { ...error, message: error.message + suffix } } : result.value + suffix;
     messages[messages.length - 1] = { ...last, content: [...last.content.slice(0, -1), { ...part, result: { ...result, value } }] };
   }
 }
@@ -167,7 +169,7 @@ export function recordResult(state, event) {
     }
   }
   if (status !== 'completed') {
-    if (status === 'running' || status === 'pending' || status === 'disconnected') return;
+    if (status === 'running' || status === 'pending' || status === 'disconnected' || status === 'stale') return;
     if (event.tool === 'read' && event.input.path && /file not found|ENOENT/i.test(event.error?.message ?? '')) {
       const path = resolve(state.directory, event.input.path).toLowerCase();
       state.missing.add(path);

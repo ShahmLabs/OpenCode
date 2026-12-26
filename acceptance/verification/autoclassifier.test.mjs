@@ -1018,3 +1018,47 @@ test('browser evaluation rejects nonstandard text selectors before a mixed scrip
   assert.deepEqual(prepareCalls([invalid, valid], (_, problem) => { reason = problem; }), [valid]);
   assert.equal(reason, 'browser-css');
 });
+
+test('multi-part shell failures keep the system prefix and original output intact', () => {
+  const state = workflow('Check local tests');
+  const before = [], after = [];
+  addContext(state, before);
+  const content = [{ type: 'text', text: 'example failure' }, { type: 'text', text: 'Exit code: 1' }];
+  recordResult(state, { tool: 'shell', input: { command: 'npm test' }, status: 'completed',
+    result: { metadata: { exit: 1 }, content } });
+  const messages = [{ role: 'tool', content: [{ type: 'tool-result', result: { type: 'content', value: content } }] }];
+  addContext(state, after, messages, 'Recheck the assertion');
+  assert.deepEqual(after, before);
+  const outgoing = messages[0].content[0].result.value;
+  assert.equal(content.length, 2);
+  assert.deepEqual(outgoing.slice(0, 2), content);
+  assert.match(outgoing[2].text, /Recheck the assertion/);
+});
+
+test('reconnection permits a rejected first browser action but never replays partial work', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  hooks.prompt({ sessionID, prompt: { text: 'Inspect the built-in browser' } });
+  const invoke = async (id, code) => {
+    await hooks.context({ ...context, system: [] });
+    const event = { sessionID, id, tool: 'execute', input: { code } };
+    await hooks['execute.before'](event);
+    return event;
+  };
+  const code = 'return tools.browser.snapshot({tabID:"tab-1"})';
+  const detached = { status: 'error', error: { message: '[browser.not_attached] No browser is attached. No action ran.' } };
+  for (let i = 0; i < 8; i++) {
+    const action = await invoke('action' + i, code);
+    assert.equal(action.tool, 'execute');
+    await hooks['execute.after']({ ...action, ...detached });
+    const probe = await invoke('inventory' + i, 'return await tools.browser.tabs.list({});');
+    assert.equal(probe.tool, 'execute');
+    await hooks['execute.after']({ ...probe, status: 'completed', result: {
+      content: [{ type: 'text', text: '{"connected":true,"tabs":[{"id":"tab-1"}]}' }] } });
+  }
+  const next = await invoke('partial', code);
+  assert.equal(next.tool, 'execute');
+  await hooks['execute.after']({ ...next, ...detached, result: {
+    metadata: { toolCalls: [{ tool: 'browser.navigate', status: 'completed' }] } } });
+  assert.equal((await invoke('repeat', code)).tool, 'classifier_skipped');
+});

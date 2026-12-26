@@ -84,9 +84,18 @@ export function strategy({ tool, input = {} }) {
   return hash([cwd, task]);
 }
 
-// Keep pending and denied commands grouped, but distinguish corrected pipeline filters.
+// Keep pending and denied operations grouped. A corrected browser script can target the same URL.
 function retryGroup(event, group) {
+  if (event.tool === 'execute' && /\btools\.browser\.(?!tabs\.list\b)/.test(event.input?.code)) return operation(event);
   return event.tool === 'shell' && event.input?.command?.includes('|') ? operation(event) : group;
+}
+
+// stableSnapshot retries just the read after confirming that the original tab still exists.
+function recoveredSnapshot(calls, index) {
+  const [read, list, retry] = calls.slice(index, index + 3);
+  return read.tool === 'browser.snapshot' && read.input?.tabID &&
+    list?.tool === 'browser.tabs.list' && list.status === 'completed' &&
+    retry?.tool === read.tool && retry.status === 'completed' && retry.input?.tabID === read.input.tabID;
 }
 
 export function outcome(event) {
@@ -97,7 +106,16 @@ export function outcome(event) {
     result?.structuredContent?.reason].filter(Boolean).join('\n').trim().slice(0, 8192);
   if (event.tool === 'classifier_skipped' || event.status === 'skipped') return 'skipped';
   if (event.tool === 'shell' && checks.test(event.input?.command) && emptySuite.test(text)) return 'failed';
-  if (/user_stopped_control|user stopped windows mcp computer control/i.test(controlError(event))) return 'cancelled';
+  const browserError = controlError(event);
+  if (/user_stopped_control|user stopped windows mcp computer control/i.test(browserError)) return 'cancelled';
+  // A navigation invalidates the old document, not the tab. Allow the read-only snapshot retry.
+  if (/^browser[_.]snapshot$/.test(event.tool) && /\[browser\.document_changed\]/i.test(browserError))
+    return 'stale';
+  // Reconnect only when the browser explicitly rejected the action before execution.
+  if ((event.tool === 'execute' || /^browser[_.]/.test(event.tool)) &&
+      /\[browser\.(?:not_attached|disconnected)\].*No action ran\./i.test(browserError) &&
+      !result?.metadata?.toolCalls?.some(call => call.status !== 'error' && call.status !== 'failed') &&
+      !/Tool calls that already ran/i.test(text)) return 'disconnected';
   if (event.status === 'error' || result?.metadata?.error === true || result?.isError || result?.is_error || (Number.isInteger(exit) && exit !== 0)) {
     if (/permission denied|approval denied|user denied/i.test(text)) return 'denied';
     if (inventoryProbe(event.tool, event.input) && /\[browser\.(?:not_attached|disconnected)\]|unknown tool ['"]browser\.tabs\.list['"]|built-in browser unavailable/i.test(text)) return 'disconnected';
@@ -110,7 +128,8 @@ export function outcome(event) {
   if (event.status !== 'completed') return event.status ?? 'unverified';
   if (inventoryConnection(event) === false) return 'disconnected';
   const calls = result?.metadata?.toolCalls;
-  if (calls?.some(call => call.status === 'error' || call.status === 'failed')) return 'failed';
+  if (calls?.some((call, i) => (call.status === 'error' || call.status === 'failed') &&
+      (!text || /^(?:null|\{\}|Skipped\b)/.test(text) || !recoveredSnapshot(calls, i)))) return 'failed';
   if (text === 'null' && calls?.length && calls.every(call => call.tool === 'browser.tabs.list')) return 'failed';
   const body = result?.structuredContent ?? result?.output;
   if (body?.error || body?.ok === false || body?.success === false || Number(body?.status) >= 400) return 'failed';
@@ -192,7 +211,6 @@ export function guard(state, event) {
   const group = strategy(event);
   if (r.denied?.includes(group)) return 'Permission denied for this operation. Do not try another tool.';
   if (state.browser?.detached && inventoryProbe(event.tool, event.input)) return;
-  if (r.unchanged >= 4 && r.lastKey === operation(event)) return 'Repeated unchanged result. Reassess before continuing.';
   if (inspect.test(event.tool)) return;
   const active = r.pending[operation(event)] ?? Object.values(r.pending).find(item => item.strategy === group);
   if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
@@ -204,6 +222,12 @@ export function guard(state, event) {
 export function observe(state, event) {
   const r = state.recovery ??= { pending: {}, attempts: {}, evidence: [], unchanged: 0, plan: [] };
   const key = operation(event), group = strategy(event), status = outcome(event);
+  const calls = event.result?.metadata?.toolCalls;
+  if (event.tool === 'execute' && calls?.some(c => c.tool?.startsWith('browser.'))) {
+    if (status === 'failed') r.browserError = true;
+    if (calls.some((c, i) => c.status === 'error' && recoveredSnapshot(calls, i))) r.snapshotRetried = true;
+  }
+  r.tabClosed = calls?.some(c => c.tool === 'browser.tabs.close' && c.status === 'completed');
   const retry = retryGroup(event, group);
   const output = event.result?.output;
   const job = event.input?.shellID ?? output?.shellID;
@@ -225,13 +249,12 @@ export function observe(state, event) {
   }
   const evidence = hash([event.tool === 'execute' ? group : key, text, event.result?.metadata?.exit]);
   // Compare visible content for advice only. Generated refs still belong to the latest snapshot.
-  const snapshot = status === 'completed' && event.tool === 'execute' &&
-    event.result?.metadata?.toolCalls?.at(-1)?.tool === 'browser.snapshot' && text &&
-    hash([key, text.replace(/^([ \t]*)@e\d+(?=\s+\[)/gm, '$1@ref')]);
+  const snapshot = status === 'completed' && event.tool === 'execute' && text &&
+    calls?.some(c => c.tool === 'browser.snapshot' && c.status === 'completed') &&
+    hash(text.replace(/^([ \t]*)@e\d+(?=\s+\[)/gm, '$1@ref'));
   r.repeatedSnapshot = !!snapshot && r.snapshot === snapshot;
-  r.snapshot = snapshot || undefined;
+  if (!inventoryProbe(event.tool, event.input)) r.snapshot = snapshot || undefined;
   r.last = { tool: event.tool, status };
-  r.lastKey = key;
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
     'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool) && !inventoryProbe(event.tool, event.input)) {
     r.pending[key] = { tool: event.tool, since: r.pending[key]?.since ?? Date.now(), strategy: group, status,
@@ -305,14 +328,23 @@ export function recoveryContext(state, system, stable = system) {
       system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
   }
   if (!r) return;
-  if (r.repeatedSnapshot) system.push({ type: 'text', text:
-    'Same visible page again. Reuse this tab and the latest refs. Choose a different check or continue independent work instead of repeating navigation.' });
+  if (r.tabClosed && (r.browserError || r.snapshotRetried)) system.push({ type: 'text', text:
+    'Browser history for this task:' + (r.browserError ? ' An earlier script failed.' : '') +
+    (r.snapshotRetried ? ' Recovered error: browser.snapshot failed, then the snapshot retry succeeded on the same tab.' : '') +
+    (r.snapshotRetried && /\b(?:errors?|failures?|recover(?:y|ed)|retr(?:y|ies))\b/i.test(state.goal)
+      ? ' Include the snapshot failure and successful retry in the final answer.'
+      : ' Never claim an error-free run.') });
+  if (r.repeatedSnapshot) system.push({ type: 'text', text: r.tabClosed
+    ? 'Same visible page again. The tab was closed. Do not reopen it to replay the same steps. Report what is verified and what remains unknown.'
+    : 'Same visible page again. Reuse this tab and the latest refs. Choose a different check or continue independent work instead of repeating navigation.' });
+  if (!r.repeatedSnapshot && r.unchanged >= 1 && r.last?.status === 'completed') system.push({ type: 'text', text:
+    'This check returned a previous result. Use that evidence now. If the goal is verified, finish. Otherwise check a different cause or continue independent work.' });
   if (r.discovery) system.push({ type: 'text', text:
     'Test discovery failed. Verify the working directory or mounted path and use the documented command. Zero tests do not verify the fix.' });
   // The live turn already contains the tool history. Keep short hints within the runner's last checkpoint.
   // Restore the full checkpoint on a new turn, an unresolved job or a control stop.
   if (stable !== system && !Object.keys(r.pending).length && !state.controlStopped) {
-    if (r.diagnose || r.unchanged >= 2) system.push({ type: 'text', text:
+    if (r.diagnose) system.push({ type: 'text', text:
       r.hypothesis ?? 'No new evidence. Check the earliest failure before retrying.' });
     return;
   }
