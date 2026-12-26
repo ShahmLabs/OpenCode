@@ -319,12 +319,14 @@ export function observe(state, event) {
   return status;
 }
 
-export function recoveryContext(state, system, stable = system) {
+export function recoveryContext(state, system, stable) {
   const r = state.recovery;
-  if (/\b(?:bug|fix|broken|regression|disappears?|fails?)\b/i.test(state.goal) && !state.report) {
-    stable.push({ type: 'text', text:
-      'Reproduce the reported action. Trace the first wrong result and compare explanations against runtime evidence. A failed assertion proves the symptom only. Before changing another subsystem, identify evidence it failed. Prefer one minimal fix followed by the same check.' });
-    if (r?.changed?.length && !r.verification && (stable === system || /^(edit|write|apply_patch)$/.test(r.last?.tool)))
+  const fixing = /\b(?:bug|fix|broken|regression|disappears?|fails?)\b/i.test(state.goal) && !state.report;
+  if (fixing || (stable && !state.report && !state.restricted && !state.files))
+    (stable ?? system).push({ type: 'text', text:
+      'For bug fixes, follow this procedure. Reproduce the reported action. Trace the first wrong result and compare explanations against runtime evidence. A failed assertion proves the symptom only. Before changing another subsystem, identify evidence it failed. Prefer one minimal fix followed by the same check.' });
+  if (fixing) {
+    if (r?.changed?.length && !r.verification && (!stable || stable === system || /^(edit|write|apply_patch)$/.test(r.last?.tool)))
       system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
   }
   if (!r) return;

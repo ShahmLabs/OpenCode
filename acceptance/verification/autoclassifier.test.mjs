@@ -60,6 +60,23 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   return { hooks, calls, before, context };
 }
 
+test('ordinary prompts share a prefix across debugging, browser and login tasks', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  async function prefix(text, sessionID) {
+    await hooks.prompt({ sessionID, prompt: { text } });
+    const event = { sessionID, model: { id: 'active-model' }, system: [], tools: {},
+      messages: [{ role: 'user', content: [{ type: 'text', text }] }] };
+    await hooks.context(event);
+    assert.equal(event.messages[0].content[0].text, text);
+    return event.system;
+  }
+  const common = await prefix('Explain this project', 'general');
+  assert.deepEqual(await prefix('Fix a bug', 'debug'), common);
+  assert.deepEqual(await prefix('Inspect a browser tab', 'browser'), common);
+  assert.deepEqual(await prefix('Sign in using the built-in browser', 'login'), common);
+  assert.match(JSON.stringify(await prefix('Sign in to the app in Opera GX', 'profile')), /Opera GX/);
+});
+
 test('local app inspection skips classification but form actions still receive risk review', async t => {
   const { hooks, context, calls } = await setup(t, 'ASK disclosure');
   const sessionID = 'session';

@@ -293,16 +293,18 @@ export default {
       const localTest = !!event.tools?.local_browser && ((!native && !previous?.nativeBrowser) || state.browser?.detached === true) &&
         projectBrowser(state.goal, state.browser?.order[0]);
       if (!localTest && event.tools) delete event.tools.local_browser;
-      if (state.browser) {
-        const next = state.browser.order[0];
+      // Keep ordinary tasks on one system prefix so the runner can restore its pre-user checkpoint.
+      const common = !state.restricted && !state.files;
+      if (common || state.browser) {
+        const next = state.browser ? state.browser.order[0] : 'builtin';
         const instruction = {
           builtin: localTest
             ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). First return (await tools.browser.snapshot({tabID: tab.id})).content directly. This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. After a click return the full snapshot content directly. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
+            : 'When using the built-in browser, remember that Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). First return (await tools.browser.snapshot({tabID: tab.id})).content directly. This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. After a click return the full snapshot content directly. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
-        if (state.browser.detached && next === 'builtin') {
+        if (state.browser?.detached && next === 'builtin') {
           event.system.push({ type: 'text', text: state.browser.probed
             ? 'Desktop is still disconnected. Continue independent work. Check tabs again only after reconnection.' +
               (localTest ? ' Use local_browser for isolated project checks.' : '')
@@ -311,8 +313,8 @@ export default {
       }
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
-      if (signIn.test(goal ?? '') || previous?.attempts?.size) {
-        event.system.push({ type: 'text', text: 'Use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. A mask is display-only. Do not report it as a blocker. Distinguish outages from expired sessions. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
+      if (common || signIn.test(goal ?? '') || previous?.attempts?.size) {
+        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. A mask is display-only. Do not report it as a blocker. Distinguish outages from expired sessions. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
       }
       if (memoryPaused) {
         event.system.push({ type: 'text', text: 'The host is below its memory floor. Stop and report incomplete work. Do not try alternative scripts or edits.' });
