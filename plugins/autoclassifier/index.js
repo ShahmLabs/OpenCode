@@ -25,7 +25,7 @@ import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged
 import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
-import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
+import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -331,7 +331,7 @@ export default {
           formatHint + ' Change approach. Use a simpler independent check or describe exactly what remains unverified.' });
         if (missed === 1) repairing.delete(event.sessionID);
       }
-      event.messages = event.messages.filter(keepContextMessage);
+      event.messages = modelHistory(event.messages);
       const previous = turns.get(event.sessionID);
       const directive = event.messages.flatMap(m => m.role === 'user' ? m.content : [])
         .findLast(p => p.type === 'text' && p.text?.startsWith('A goal is now active for this session.'));
@@ -381,7 +381,7 @@ export default {
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
       if (common || signIn.test(goal ?? '') || previous?.attempts?.size) {
-        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. A mask is display-only. Do not report it as a blocker. Distinguish outages from expired sessions. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
+        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. Private lines omitted from reads do not establish whether credentials exist. Never quote or fill display masks. A repeated page read cannot retrieve private input. Distinguish outages from expired sessions. Leave populated fields intact. Never read, print, or retype secrets or masks. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
       }
       if (memoryPaused) {
         event.system.push({ type: 'text', text: 'The shell paused under memory pressure. Avoid retrying or starting heavy work. Continue with existing evidence or lightweight independent checks.' });

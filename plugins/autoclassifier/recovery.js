@@ -219,6 +219,28 @@ export function guard(state, event) {
   if (r.diagnose && r.diagnose === retry) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
 }
 
+// Only coalesce confirmed read-only calls. Never persist live tab handles in a checkpoint.
+const pageReads = new WeakMap();
+
+export function pageContext(state, messages) {
+  const run = pageReads.get(state);
+  if (!run || run.ids.length < 2 || !Array.isArray(messages)) return;
+  const latest = messages.at(-1);
+  if (latest?.role !== 'tool' || latest.content?.at(-1)?.id !== run.ids.at(-1)) return;
+  const earlier = new Set(run.ids.slice(0, -1));
+  for (let i = messages.length - 3; i > 0; i--) {
+    const result = messages[i], source = messages[i - 1];
+    if (result.role === 'user') break;
+    if (result.role !== 'tool' || result.content?.length !== 1 || source.role !== 'assistant' || !Array.isArray(source.content)) continue;
+    const id = result.content[0].id;
+    const parts = source.content.filter(p => p.type !== 'reasoning');
+    if (earlier.has(id) && parts.length === 1 && parts[0].type === 'tool-call' && parts[0].id === id)
+      messages.splice(i - 1, 2);
+  }
+  return 'Current tabID ' + run.tabID + '. The same controls were observed ' + run.ids.length +
+    ' times. These were read-only inspections. Current element refs include the leading @ exactly as shown.';
+}
+
 export function observe(state, event) {
   const r = state.recovery ??= { pending: {}, attempts: {}, evidence: [], unchanged: 0, plan: [] };
   const key = operation(event), group = strategy(event), status = outcome(event);
@@ -259,7 +281,15 @@ export function observe(state, event) {
     r.repeatedSnapshot = r.snapshot === digest;
     r.repeatedForm = form && r.repeatedSnapshot;
     r.snapshot = digest;
+    const tabID = calls?.findLast(c => c.tool === 'browser.snapshot')?.input?.tabID;
+    if (event.id && /^tab_[\w-]+$/.test(tabID) && calls.every(c => c.status === 'completed' &&
+        (c.tool === 'browser.tabs.list' || (c.tool === 'browser.snapshot' && c.input?.tabID === tabID)))) {
+      const run = pageReads.get(state);
+      if (r.repeatedSnapshot && run?.tabID === tabID) run.ids.push(event.id);
+      else pageReads.set(state, { tabID, ids: [event.id] });
+    } else pageReads.delete(state);
   } else if (!inventory) {
+    pageReads.delete(state);
     delete r.snapshot;
     delete r.repeatedSnapshot;
     delete r.repeatedForm;

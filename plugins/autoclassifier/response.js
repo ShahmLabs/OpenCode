@@ -104,7 +104,37 @@ export function formatNotice(text) {
   return [noAction, oldNoAction, repairTimeout, repairUnavailable, unexecutedAuth, oldError, oldError + ' ' + oldRetry].includes(text);
 }
 
-// Leave stored history, real tool results and mixed messages intact.
+// Only the outgoing model view changes. Keep stored results, user text and tool arguments intact.
+function withoutDisplayMasks(text) {
+  if (typeof text !== 'string' || !masked.test(text)) return text;
+  const lines = text.split(/\r?\n/).filter(line => !masked.test(line));
+  return [...lines, 'Private lines omitted from this copy. No credential value can be inferred from the omission.'].join('\n');
+}
+
+export function modelHistory(messages) {
+  return messages.filter(keepContextMessage).map(message => {
+    if (!['assistant', 'tool'].includes(message.role) || !Array.isArray(message.content)) return message;
+    const content = message.content.map(part => {
+      if (part.type === 'text' || part.type === 'reasoning') {
+        const text = withoutDisplayMasks(part.text);
+        return text === part.text ? part : { ...part, text };
+      }
+      const result = part.result;
+      if (!result) return part;
+      let value = result.value;
+      if (typeof value === 'string') value = withoutDisplayMasks(value);
+      else if (result.type === 'content' && Array.isArray(value)) {
+        value = value.map(item => item.type === 'text' && masked.test(item.text)
+          ? { ...item, text: withoutDisplayMasks(item.text) } : item);
+      } else if (result.type === 'error' && masked.test(value?.error?.message)) {
+        value = { ...value, error: { ...value.error, message: withoutDisplayMasks(value.error.message) } };
+      }
+      return value === result.value ? part : { ...part, result: { ...result, value } };
+    });
+    return content.some((part, i) => part !== message.content[i]) ? { ...message, content } : message;
+  });
+}
+
 export function keepContextMessage(message) {
   const parts = message.content;
   if (!Array.isArray(parts) || !parts.length || parts.some(p => p.type !== 'text' && p.type !== 'reasoning')) return true;

@@ -134,6 +134,54 @@ test('consecutive rejected browser fills change approach without pausing or expo
   assert.deepEqual(calls, []);
 });
 
+test('provider context omits masked output lines without changing stored results, instructions or calls', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const original = [
+    { role: 'user', content: [{ type: 'text', text: 'Explain [MASKED]' }] },
+    { role: 'assistant', content: [{ type: 'reasoning', text: 'Token [REDACTED]' },
+      { type: 'tool-call', name: 'read', id: 'one', input: { path: 'file' } }] },
+    { role: 'tool', content: [
+      { type: 'tool-result', id: 'one', result: { type: 'text', value: 'ready\nsecret=[REDACTED]\nend' } },
+      { type: 'tool-result', result: { type: 'content', value: [{ type: 'text', text: '[MASKED]' }] } },
+      { type: 'tool-result', result: { type: 'error', value: { error: { message: 'private [redacted]' } } } },
+    ] },
+  ];
+  const before = structuredClone(original);
+  const event = { sessionID: 'session', model: { id: 'active-model' }, system: [], messages: original };
+  await hooks.context(event);
+  assert.deepEqual(original, before);
+  assert.deepEqual(event.messages[0], original[0]);
+  assert.deepEqual(event.messages[1].content[1], original[1].content[1]);
+  assert.doesNotMatch(JSON.stringify(event.messages.slice(1)), /\[(REDACTED|MASKED)\]/i);
+  assert.match(event.messages[2].content[0].result.value, /ready\nend/);
+});
+
+test('repeated browser observations collapse only complete read pairs for the same live tab', () => {
+  const state = workflow('Inspect a local browser page');
+  const history = [{ role: 'user', content: [{ type: 'text', text: 'Inspect page' }] }];
+  function inspect(id, tabID, tools) {
+    const code = 'return await tools.browser.snapshot({tabID})';
+    const text = '[RootWebArea] "Example"\n  @e' + id + ' [textbox] "Label"';
+    const toolCalls = tools.map(tool => ({ tool, input: { tabID }, status: 'completed' }));
+    recordResult(state, { tool: 'execute', id, input: { code }, status: 'completed',
+      result: { metadata: { toolCalls }, content: [{ type: 'text', text }] } });
+    history.push({ role: 'assistant', content: [{ type: 'tool-call', name: 'execute', input: { code }, id }] },
+      { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: text } }] });
+    const view = history.slice();
+    addContext(state, [], view);
+    return view;
+  }
+  const reads = ['browser.tabs.list', 'browser.snapshot'];
+  inspect('1', 'tab_a', ['browser.click', 'browser.snapshot']);
+  inspect('2', 'tab_a', reads);
+  const latest = inspect('3', 'tab_a', reads);
+  assert.equal(history.length, 7);
+  assert.deepEqual(latest.slice(1).map(m => m.content[0].id), ['1', '1', '3', '3']);
+  assert.match(latest.at(-1).content[0].result.value, /@e3.*\n[\s\S]*tab_a.*2 times/);
+  assert.equal(inspect('4', 'tab_b', reads).length, 9);
+  assert.equal(inspect('5', 'tab_b', ['browser.fill', 'browser.snapshot']).length, 11);
+});
+
 test('same form with a changing window title does not reset recovery after rejected input', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const sessionID = 'session';
