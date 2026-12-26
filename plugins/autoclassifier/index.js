@@ -23,7 +23,7 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
+import { checkpoint, restore, start, environment, reconcile, compactCycles } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
@@ -320,6 +320,14 @@ export default {
       store(event.sessionID)?.save(state);
       turns.set(event.sessionID, { goal: state.goal, state });
     });
+    // OpenCode builds summary requests separately from primary chat context.
+    await ctx.session.hook('compaction', event => {
+      event.messages = modelHistory(event.messages).map(message =>
+        message.role === 'assistant' && Array.isArray(message.content)
+          ? { ...message, content: message.content.filter(part => part.type !== 'reasoning') }
+          : message).filter(message => message.role !== 'assistant' || message.content.length);
+      compactCycles(event.messages);
+    }, { providerID: 'ollama' });
     await ctx.session.hook('context', async event => {
       if (event.agent === 'helper') {
         // OpenCode budgets the unfiltered catalog before this hook. The resident runner has 4K.

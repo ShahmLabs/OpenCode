@@ -20,7 +20,7 @@
 import { delayPrefix } from './recovery.js';
 import { placeholder, masked } from './session-auth.js';
 
-export const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
+export const continueAuth = 'The credential proposal did not run. A display mask is not a credential. Re-reading the same page cannot resolve it. Consider an authorized native provider if available or continue independent work. Do not reconstruct tokens, use signing keys or retry the same request.';
 export const timerHint = 'Code Mode has no timers. Do not use setTimeout, setInterval or sleep. Check existing tabs, reuse matching IDs and verify readiness with a separate snapshot. No part of the rejected script ran.';
 
 export const browserRefHint = 'Built-in browser.fill and browser.click require tabID and the exact ref including the leading @ from the latest snapshot of that tab. CSS selectors are invalid for these actions. Never guess refs. If needed, inspect the tab first. No part of the rejected script ran.';

@@ -253,7 +253,8 @@ function step(messages, i) {
 }
 
 // Keep one complete cycle and its multiplicity in the outgoing view only.
-function compactCycles(messages) {
+export function compactCycles(messages) {
+  const feedback = foldFeedback(messages);
   const steps = new Map();
   const at = i => {
     if (!steps.has(i)) steps.set(i, step(messages, i));
@@ -277,7 +278,8 @@ function compactCycles(messages) {
       const note = '\n\nWorkflow context (separate from tool output)\nRepeated tool sequence: ' + count +
         ' identical cycles of ' + width + ' step(s). Count possible side effects from every attempt. Repetition is not proof of success. ' +
         'Reconsider the outstanding goal from the evidence above. What different action would advance it? ' +
-        'If the answer is already available, use it. A repeat may be useful if something changed.';
+        'If the answer is already available, use it. A repeat may be useful if something changed.' +
+        (feedback.get(last) ?? '');
       let value = result.value;
       if (typeof value === 'string') value += note;
       else if (result.type === 'content' && Array.isArray(value)) value = [...value, { type: 'text', text: note }];
@@ -293,6 +295,42 @@ function compactCycles(messages) {
       break;
     }
   }
+}
+
+// Internal feedback executes no action. Repeated calls to it can teach the model
+// to alternate diagnostics and the same inspection, even at irregular intervals.
+function foldFeedback(messages) {
+  const notes = new Map();
+  for (let end = messages.length - 1; end > 0; end--) {
+    if (messages[end].role !== 'tool') continue;
+    const diagnostics = [];
+    let observation, last, repeats = 0, i = end;
+    for (; i > 0; i -= 2) {
+      const pair = step(messages, i);
+      if (pair?.length !== 1) break;
+      const [name, input, result] = pair[0];
+      if (name === 'tool_feedback' && ['authentication', 'change-auth'].includes(input?.id)) {
+        diagnostics.push(i);
+        continue;
+      }
+      if (observation && !isDeepStrictEqual(pair, observation)) break;
+      if (typeof result.value !== 'string' && !(result.type === 'content' && Array.isArray(result.value))) break;
+      last ??= messages[i];
+      observation = pair;
+      repeats++;
+    }
+    // A diagnostic before this run belongs to the preceding observation.
+    if (observation) {
+      while (diagnostics.at(-1) === i + 2) i = diagnostics.pop();
+    }
+    if (diagnostics.length && repeats >= 2) {
+      for (const index of diagnostics) messages.splice(index - 1, 2);
+      notes.set(last, ' Authentication proposals not executed: ' + diagnostics.length +
+        '. Sign-in is unverified. Consider a different authorized step or identify the missing input while continuing independent work.');
+    }
+    if (i < end) end = i + 1;
+  }
+  return notes;
 }
 
 // Only coalesce confirmed read-only calls. Never persist live tab handles in a checkpoint.

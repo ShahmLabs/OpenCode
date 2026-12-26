@@ -1390,3 +1390,44 @@ test('reconnection permits a rejected first browser action but never replays par
     metadata: { toolCalls: [{ tool: 'browser.navigate', status: 'completed' }] } } });
   assert.equal((await invoke('repeat', code)).tool, 'classifier_skipped');
 });
+
+test('summary requests compact repeated tool history without rewriting saved messages', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'Inspect the fixture' }] }];
+  for (const id of ['one','two','three']) {
+    messages.push({ role: 'assistant', content: [{ type: 'reasoning', text: 'read again' },
+      { type: 'tool-call', name: 'read', id, input: { path: 'fixture' } }] },
+      { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: 'unchanged' } }] });
+  }
+  const event = { messages, options: { maxTokens: 4096 } };
+  await hooks.compaction(event);
+  assert.equal(event.messages.length, 3);
+  assert.equal(event.messages[1].content[0].id, 'three');
+  assert.match(event.messages[2].content[0].result.value, /3 identical cycles/);
+  assert.equal(messages.length, 7);
+  assert.equal(messages[5].content[0].type, 'reasoning');
+  assert.equal(event.options.maxTokens, 4096);
+});
+
+test('irregular feedback between unchanged observations does not teach diagnostic replay', () => {
+  const history = [{ role: 'user', content: [] }];
+  for (const [i, item] of [...'BBBBBBBBFBBBBFBBFBFBBBBFFBFBF'].entries()) {
+    const id = String(i), feedback = item === 'F';
+    history.push({ role: 'assistant', content: [{ type: 'reasoning', text: 'repeat' },
+      { type: 'tool-call', id, name: feedback ? 'tool_feedback' : 'execute',
+        input: feedback ? { id: 'authentication' } : { code: 'inspect()' } }] },
+      { role: 'tool', content: [{ type: 'tool-result', id,
+        result: { type: 'text', value: feedback ? 'Use the selected browser' : 'same page' } }] });
+  }
+  const view = history.slice();
+  addContext(workflow('Inspect the fixture'), [], view);
+  assert.equal(view.length, 3);
+  assert.match(view.at(-1).content[0].result.value, /21 identical cycles.*[\s\S]*proposals not executed: 8/);
+  assert.doesNotMatch(JSON.stringify(view), /tool_feedback|Use the selected browser/);
+  const next = [...history, { role: 'assistant', content: [{ type: 'tool-call', id: 'new', name: 'read', input: {} }] },
+    { role: 'tool', content: [{ type: 'tool-result', id: 'new', result: { type: 'text', value: 'new evidence' } }] }];
+  addContext(workflow('Continue'), [], next);
+  assert.equal(next.length, 5);
+  assert.match(next[2].content[0].result.value, /proposals not executed: 8/);
+  assert.equal(history.length, 59);
+});
