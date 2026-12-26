@@ -248,12 +248,22 @@ export function observe(state, event) {
       r.discovery = true;
   }
   const evidence = hash([event.tool === 'execute' ? group : key, text, event.result?.metadata?.exit]);
-  // Compare visible content for advice only. Generated refs still belong to the latest snapshot.
-  const snapshot = status === 'completed' && event.tool === 'execute' && text &&
-    calls?.some(c => c.tool === 'browser.snapshot' && c.status === 'completed') &&
-    hash(text.replace(/^([ \t]*)@e\d+(?=\s+\[)/gm, '$1@ref'));
-  r.repeatedSnapshot = !!snapshot && r.snapshot === snapshot;
-  if (!inventoryProbe(event.tool, event.input)) r.snapshot = snapshot || undefined;
+  // Compare the rendered controls, not generated refs or a form's changing window title.
+  const inventory = inventoryProbe(event.tool, event.input);
+  const snapshot = status === 'completed' && text && (/^browser[_.]snapshot$/.test(event.tool) ||
+    (event.tool === 'execute' && calls?.some(c => c.tool === 'browser.snapshot' && c.status === 'completed')));
+  if (snapshot) {
+    const form = /^\s*@e\d+\s+\[(?:textbox|combobox|searchbox|spinbutton)\]/m.test(text);
+    const visible = form ? text.replace(/^\[RootWebArea\][^\n]*\n/, '') : text;
+    const digest = hash(visible.replace(/^([ \t]*)@e\d+(?=\s+\[)/gm, '$1@ref'));
+    r.repeatedSnapshot = r.snapshot === digest;
+    r.repeatedForm = form && r.repeatedSnapshot;
+    r.snapshot = digest;
+  } else if (!inventory) {
+    delete r.snapshot;
+    delete r.repeatedSnapshot;
+    delete r.repeatedForm;
+  }
   r.last = { tool: event.tool, status };
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
     'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool) && !inventoryProbe(event.tool, event.input)) {
@@ -293,7 +303,7 @@ export function observe(state, event) {
   if (event.tool === 'todowrite') r.plan = (event.input?.todos ?? []).slice(0, 12)
     .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));
   if (['write', 'edit', 'apply_patch'].includes(event.tool)) delete r.verification;
-  if (r.evidence.includes(evidence)) r.unchanged++;
+  if (r.repeatedSnapshot || r.evidence.includes(evidence)) r.unchanged++;
   else {
     if (inspect.test(event.tool) && !['todowrite', 'question'].includes(event.tool)) {
       if (r.unchanged >= 2 || r.diagnose) r.reassessed = true;
@@ -302,8 +312,8 @@ export function observe(state, event) {
       delete r.reassessed;
       delete r.attempts[retry];
     }
-    r.evidence = [...r.evidence.slice(-15), evidence];
-    r.unchanged = 0;
+    if (!inventory) r.evidence = [...r.evidence.slice(-15), evidence];
+    if (!inventory) r.unchanged = 0;
     if (event.tool === 'read') r.lastRead = sanitize(event.input?.path);
     if (check) {
       r.verification = { check, exit: event.result?.metadata?.exit ?? output?.exit };
@@ -324,7 +334,7 @@ export function recoveryContext(state, system, stable) {
   const fixing = /\b(?:bug|fix|broken|regression|disappears?|fails?)\b/i.test(state.goal) && !state.report;
   if (fixing || (stable && !state.report && !state.restricted && !state.files))
     (stable ?? system).push({ type: 'text', text:
-      'For bug fixes, follow this procedure. Reproduce the reported action. Trace the first wrong result and compare explanations against runtime evidence. A failed assertion proves the symptom only. Before changing another subsystem, identify evidence it failed. Prefer one minimal fix followed by the same check.' });
+      'For bug fixes, consider these checks if relevant. Reproduce the reported action. Trace the first wrong result and compare explanations against runtime evidence. A failed assertion proves the symptom only. Before changing another subsystem, identify evidence it failed. Prefer one minimal fix followed by the same check.' });
   if (fixing) {
     if (r?.changed?.length && !r.verification && (!stable || stable === system || /^(edit|write|apply_patch)$/.test(r.last?.tool)))
       system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
@@ -338,9 +348,11 @@ export function recoveryContext(state, system, stable) {
       : ' Never claim an error-free run.') });
   if (r.repeatedSnapshot) system.push({ type: 'text', text: r.tabClosed
     ? 'Same visible page again. The tab was closed. Do not reopen it to replay the same steps. Report what is verified and what remains unknown.'
+    : r.repeatedForm
+    ? 'Same visible page and form. The current refs are sufficient for interaction. Another tab list, open or snapshot cannot supply a field value. For an authorized non-secret field use await tools.browser.fill({tabID: tab.id, ref, text}) with the exact textbox ref including the leading @ from this snapshot and known text. For secrets use an authorized provider or autofill. If the remaining field requires user input, identify it without requesting secrets in chat. Continue independent work.'
     : 'Same visible page again. Reuse this tab and the latest refs. Choose a different check or continue independent work instead of repeating navigation.' });
   if (!r.repeatedSnapshot && r.unchanged >= 1 && r.last?.status === 'completed') system.push({ type: 'text', text:
-    'This check returned a previous result. Use that evidence now. If the goal is verified, finish. Otherwise check a different cause or continue independent work.' });
+    'This check returned a previous result. Consider whether the goal is already verified, or another independent step could yield new evidence.' });
   if (r.discovery) system.push({ type: 'text', text:
     'Test discovery failed. Verify the working directory or mounted path and use the documented command. Zero tests do not verify the fix.' });
   // The live turn already contains the tool history. Keep short hints within the runner's last checkpoint.

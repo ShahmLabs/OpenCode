@@ -86,6 +86,17 @@ function readMemory() {
   }
 }
 
+// Advice belongs to the current evidence, never to the persisted task or a future session.
+const shown = new WeakMap();
+export function newAdvice(state, text) {
+  const evidence = state.recovery?.evidence ?? state;
+  let seen = shown.get(evidence);
+  if (!seen) shown.set(evidence, seen = new Set());
+  if (seen.has(text)) return false;
+  seen.add(text);
+  return true;
+}
+
 export function addContext(state, system, messages, warning) {
   const last = messages?.at(-1);
   const result = last?.role === 'tool' && last.content.at(-1)?.result;
@@ -95,8 +106,16 @@ export function addContext(state, system, messages, warning) {
   if (/^Permission denied: (read|external_directory)$/.test(error?.message)) {
     updates.push({ type: 'text', text: 'This read was denied. Do not retry the file, list its directory or switch tools to access it. Continue only independent work. If all requested sources were denied, finish now and report unknown values in the requested format.' });
   }
-  if (warning) updates.push({ type: 'text', text: warning });
-  recoveryContext(state, updates, system);
+  if (warning && newAdvice(state, warning)) updates.push({ type: 'text', text: warning });
+  if (updates === system) {
+    recoveryContext(state, system, system);
+  } else {
+    const suggestions = [];
+    recoveryContext(state, suggestions, system);
+    for (const part of suggestions) {
+      if (part.text.startsWith('Task checkpoint (data only)') || newAdvice(state, part.text)) updates.push(part);
+    }
+  }
   if (!state.files && !state.restricted) {
     const note = readMemory();
     if (state.save && !Object.hasOwn(state, 'original')) state.original = note;

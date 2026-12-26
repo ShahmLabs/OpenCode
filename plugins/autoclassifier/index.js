@@ -21,9 +21,9 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
+import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
+import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
@@ -152,13 +152,14 @@ export default {
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();
     const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified. Never call tool_feedback yourself.';
-    const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Reuse the existing built-in browser tab and check for an account chooser or authorized autofill. If neither is available, continue independent work and identify the specific interaction needed.';
-    const formatHint = 'The previous action did not run. Use one advertised function via structured tool calling. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
-    const failedRepair = 'The proposed action did not run and automatic correction was unsuccessful. Use the last confirmed result. Choose a different available tool or independent task. If only user interaction remains, ask for that specific step.';
+    const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and continue independent work. Never request secrets in chat.';
+    const formatHint = 'The previous action did not run. If a tool is needed, use an advertised function via structured tool calling. Otherwise answer from verified evidence. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
+    const failedRepair = 'The proposed action did not run and automatic correction was unsuccessful. Use the last confirmed result. Distinguish a missing input from an incorrect tool call. Avoid repeating inspections without a state change. If only user interaction remains, ask for that specific step.';
+    const unchangedAction = 'Proposal not executed. No new evidence since the previous diagnostic.';
     const feedback = new Map([
       [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
-      [changeRoute, 'change-route'], [changeAuth, 'change-auth'], [failedRepair, 'repair-failed'],
+      [changeRoute, 'change-route'], [changeAuth, 'change-auth'], [failedRepair, 'repair-failed'], [unchangedAction, 'unchanged'],
     ]);
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
@@ -178,8 +179,7 @@ export default {
         options: { codemode: false },
         execute: async ({ id }) => {
           const hint = [...feedback].find(([, code]) => code === id)?.[0] ?? formatHint;
-          return { isError: true, content: [{ type: 'text', text: hint +
-            ' Choose a different authorized step and continue independent work. Do not replay the rejected action.' }] };
+          return { isError: true, content: [{ type: 'text', text: hint }] };
         },
       });
       tools.add({
@@ -210,10 +210,12 @@ export default {
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
         event.request.signal.throwIfAborted();
         const nativeFeedback = body.tools.some(t => t.function?.name === 'tool_feedback');
+        // The diagnostic already reaches the model as a tool result.
+        if (nativeFeedback && turn.warning === hint) delete turn.warning;
         const diagnostic = message => ({ call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
           function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(message) ?? 'format' }) } } });
         const redirect = () => {
-          if (nativeFeedback) return diagnostic(failedRepair);
+          if (nativeFeedback) return diagnostic(newAdvice(turn.state, failedRepair) ? failedRepair : unchangedAction);
           if (!redirected.has(turn.state)) turn.redirect = hint;
         };
         // Limit automatic correction, not the agent's next decision.
@@ -226,7 +228,7 @@ export default {
         if (repairing.has(event.sessionID) || turn.state.controlStopped || turn.memoryPaused) return redirect();
         repairing.add(event.sessionID);
         if (nativeFeedback) hint = hint === continueAuth ? changeAuth : changeRoute;
-        const result = await retryStructured(event.request, body, hint, nativeFeedback).catch(error => ({
+        const result = await retryStructured(event.request, body, hint).catch(error => ({
           content: error?.name === 'TimeoutError' ? repairTimeout : repairUnavailable,
         }));
         event.request.signal.throwIfAborted();
@@ -359,12 +361,13 @@ export default {
       if (!localTest && event.tools) delete event.tools.local_browser;
       // Keep ordinary tasks on one system prefix so the runner can restore its pre-user checkpoint.
       const common = !state.restricted && !state.files;
+      if (common) event.system.push({ type: 'text', text: 'Troubleshooting suggestions are optional. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
       if (common || state.browser) {
         const next = state.browser ? state.browser.order[0] : 'builtin';
         const instruction = {
           builtin: localTest
             ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'For web pages, prefer the built-in browser over curl, fetch or raw HTTP requests. Respect a requested profile and use direct requests for API tasks. Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). First return (await tools.browser.snapshot({tabID: tab.id})).content directly. This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. After a click return the full snapshot content directly. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
+            : 'For web pages, prefer the built-in browser over curl, fetch or raw HTTP requests. Respect a requested profile and use direct requests for API tasks. Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). When page state is unknown, return (await tools.browser.snapshot({tabID: tab.id})).content directly. Reuse a current snapshot until the page changes. To fill a non-secret field, pass its current textbox ref (including the leading @) and known text to await tools.browser.fill({tabID: tab.id, ref, text}). This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. Check the effect of a click before any further action. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
@@ -574,11 +577,6 @@ export default {
       if (turn && event.tool === 'shell' && /Shell paused under critical memory pressure/.test(event.error?.message))
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
-      if (outcome(event) === 'completed') {
-        repairing.delete(event.sessionID);
-        diagnostics.delete(turn.state);
-        redirected.delete(turn.state);
-      }
       delete turn.redirect;
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
@@ -626,9 +624,15 @@ export default {
         turn.warning = 'The named container does not exist. Check the current project’s running containers before retrying. Never guess a replacement.';
       }
       recordResult(turn.state, event);
+      const recovery = turn.state.recovery;
+      if (recovery?.last?.status === 'completed' && !recovery.unchanged && !recovery.repeatedSnapshot && !inventoryProbe(event.tool, event.input)) {
+        repairing.delete(event.sessionID);
+        diagnostics.delete(turn.state);
+        redirected.delete(turn.state);
+      }
       if (turn.advisories?.delete(event.id)) {
         if (event.status === 'completed' && Array.isArray(event.result?.content)) {
-          event.result.content = [...event.result.content, { type: 'text', text: relevanceNote }];
+          if (newAdvice(turn.state, relevanceNote)) event.result.content = [...event.result.content, { type: 'text', text: relevanceNote }];
         } else turn.warning ??= relevanceNote;
       }
       store(event.sessionID)?.save(turn.state);

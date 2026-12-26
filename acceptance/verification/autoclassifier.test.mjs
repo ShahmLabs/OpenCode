@@ -134,6 +134,72 @@ test('consecutive rejected browser fills change approach without pausing or expo
   assert.deepEqual(calls, []);
 });
 
+test('same form with a changing window title does not reset recovery after rejected input', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  const reject = async () => {
+    const tools = ['execute', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));
+    const request = new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST',
+      body: JSON.stringify({ messages: [], tools }) });
+    const call = { id: 'bad', type: 'function', function: { name: 'execute',
+      arguments: JSON.stringify({ code: 'await tools.browser.fill({text:"[MASKED]"})' }) } };
+    const event = { sessionID, request, response: Response.json({ choices: [{ finish_reason: 'tool_calls',
+      message: { tool_calls: [call] } }] }) };
+    await hooks['http.response'](event);
+    const [choice] = (await event.response.json()).choices;
+    return JSON.parse(choice.message.tool_calls[0].function.arguments).id;
+  };
+  async function inspect(index, label) {
+    const action = { sessionID, id: 'call' + index, tool: 'execute',
+      input: { code: 'const {tabs}=await tools.browser.tabs.list({}); return (await tools.browser.snapshot({tabID:tabs[0].id})).content;' } };
+    await hooks['execute.before'](action);
+    assert.equal(action.tool, 'execute');
+    const text = '[RootWebArea] "Title ' + index + '"\n  @e' + index + ' [textbox] "' + label + '"\n  @e100 [button] "Next" disabled';
+    const metadata = { toolCalls: ['browser.tabs.list','browser.snapshot'].map(tool => ({ tool, status: 'completed' })) };
+    await hooks['execute.after']({ ...action, status: 'completed', result: { metadata, content: [{ type: 'text', text }] } });
+    const message = { role: 'tool', content: [{ result: { type: 'text', value: text } }] };
+    const event = { sessionID, system: [], messages: [message], model: { id: 'active-model' } };
+    await hooks.context(event);
+    return event.messages[0].content[0].result.value;
+  }
+  await inspect(1, 'Name');
+  assert.equal(await reject(), 'authentication');
+  const repeat = await inspect(2, 'Name');
+  assert.match(repeat, /Same visible page/);
+  assert.doesNotMatch(repeat, /credential request was not executed/);
+  assert.match(repeat, /browser.fill/);
+  assert.match(repeat, /leading @/);
+  assert.match(repeat, /@e2 /);
+  assert.equal(await reject(), 'change-auth');
+  assert.doesNotMatch(await inspect(3, 'Name'), /Same visible page/);
+  assert.doesNotMatch(await inspect(4, 'City'), /Same visible page/);
+  assert.equal(await reject(), 'authentication');
+});
+
+test('tool advice follows evidence without repeating, altering output or hiding denials', () => {
+  for (const tool of ['read', 'shell', 'custom_lookup']) {
+    const state = workflow('Inspect locally');
+    const advise = text => {
+      recordResult(state, { tool, input: { path: 'fixture.txt', command: 'pwd' },
+        status: 'completed', result: { content: [{ type: 'text', text }] } });
+      const original = { role: 'tool', content: [{ result: { type: 'text', value: text } }] };
+      const messages = [original];
+      addContext(state, [], messages, 'Optional check.');
+      assert.equal(original.content[0].result.value, text);
+      return messages[0].content[0].result.value;
+    };
+    assert.match(advise('one'), /Optional check/);
+    assert.doesNotMatch(advise('one'), /Optional check/);
+    assert.equal(advise('one'), 'one');
+    assert.match(advise('two'), /Optional check/);
+    for (let i = 0; i < 2; i++) {
+      const messages = [{ role: 'tool', content: [{ result: { type: 'error', value: { error: { message: 'Permission denied: read' } } } }] }];
+      addContext(state, [], messages);
+      assert.match(messages[0].content[0].result.value.error.message, /This read was denied/);
+    }
+  }
+});
+
 test('exhausted or unavailable correction still returns control through native tool results', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const sessionID = 'session';
@@ -1009,7 +1075,7 @@ test('incomplete tool arguments never reach execution or suppress a valid siblin
   }
 });
 
-test('malformed output gets one constrained regeneration before the idle hook', async t => {
+test('regeneration allows plain replies without forcing a tool or changing the catalog', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const url = 'http://127.0.0.1:11434/v1/chat/completions';
   const tool = { type: 'function', function: { name: 'shell', parameters: { type: 'object' } } };
@@ -1017,6 +1083,7 @@ test('malformed output gets one constrained regeneration before the idle hook', 
   const retries = [];
   fetch.mock.mockImplementation(async (target, options) => {
     retries.push([target, JSON.parse(options.body)]);
+    if (!response.function.name) return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'Already checked.' } }] });
     return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [response] } }] });
   });
   const send = async (name, input) => {
@@ -1035,9 +1102,9 @@ test('malformed output gets one constrained regeneration before the idle hook', 
   };
   const result = await send('shell', { command: 'pwd' });
   assert.equal(retries[0][0], url);
-  assert.equal(retries[0][1].tool_choice, 'required');
+  assert.equal(retries[0][1].tool_choice, 'auto');
   assert.equal(retries[0][1].parallel_tool_calls, false);
-  assert.deepEqual(retries[0][1].tools[0], tool);
+  assert.deepEqual(retries[0][1].tools, [tool]);
   assert.doesNotMatch(JSON.stringify(retries), /do not replay/);
   assert.deepEqual(result.flatMap(c => c.delta.tool_calls ?? []), [{ ...response, index: 0 }]);
   assert.equal(result.at(-1).finish_reason, 'tool_calls');
@@ -1055,14 +1122,14 @@ test('malformed output gets one constrained regeneration before the idle hook', 
   await send('shell', { command: 'pwd' });
   assert.equal(retries.length, 2);
   assert.deepEqual(calls, []);
-  for (const [name, args] of [['respond_without_action', { text: 'Already checked.' }],
+  for (const [name, args] of [[null, {}],
     ['not_offered', {}], ['shell', { command: 'app login [MASKED]' }]]) {
     hooks.prompt({ sessionID: 'session', prompt: { text: 'Check directory' } });
     await hooks.context({ sessionID: 'session', model: { id: 'active-model' }, messages: [], system: [] });
     const answer = await send(name, args);
     assert.equal(answer.at(-1).finish_reason, 'stop');
     assert.ok(answer.every(c => !c.delta.tool_calls));
-    if (name === 'respond_without_action') assert.equal(answer.at(-1).delta.content, args.text);
+    if (!name) assert.equal(answer.at(-1).delta.content, 'Already checked.');
   }
   for (const [cause, expected] of [['TimeoutError', repairTimeout], ['TypeError', repairUnavailable]]) {
     hooks.prompt({ sessionID: 'session', prompt: { text: 'Check directory' } });

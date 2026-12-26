@@ -23,7 +23,7 @@ import { placeholder, masked } from './session-auth.js';
 export const continueAuth = 'Keep the same objective. The credential request was not executed. Use the selected browser or an available native provider. Do not reconstruct tokens, use signing keys or retry the same request. Continue independent work.';
 export const timerHint = 'Code Mode has no timers. Do not use setTimeout, setInterval or sleep. Check existing tabs, reuse matching IDs and verify readiness with a separate snapshot. No part of the rejected script ran.';
 
-export const browserRefHint = 'Built-in browser.fill and browser.click require tabID and ref from the latest snapshot of that tab. CSS selectors are invalid for these actions. Never guess refs. If needed, inspect the tab first. No part of the rejected script ran.';
+export const browserRefHint = 'Built-in browser.fill and browser.click require tabID and the exact ref including the leading @ from the latest snapshot of that tab. CSS selectors are invalid for these actions. Never guess refs. If needed, inspect the tab first. No part of the rejected script ran.';
 
 export const cssHint = 'querySelector requires standard CSS. Use a fresh snapshot and element refs, or inspect textContent on matching elements. No part of the rejected script ran.';
 
@@ -158,24 +158,19 @@ export function checkVerdict(text, objective, messages) {
 }
 
 // Regenerate from the original request. Never parse assistant prose into commands.
-export async function retryStructured(request, body, hint, replan = false) {
+export async function retryStructured(request, body, hint) {
   const messages = hint ? [...body.messages, { role: 'user', content: hint }] : body.messages;
-  const finish = 'respond_without_action';
-  const tools = replan ? body.tools : [...body.tools, { type: 'function', function: {
-    name: finish, description: 'Reply without acting if no tool is needed, an action is uncertain or already ran, or more information is needed.',
-    parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
-  } }];
   // Regeneration includes the entire original context. Cold prefills can exceed a minute.
   const reply = await fetch(request.url, {
     method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(240000)]),
-    body: JSON.stringify({ ...body, messages, stream: false, stream_options: undefined, tools,
-      tool_choice: replan ? 'auto' : 'required', parallel_tool_calls: false }),
+    body: JSON.stringify({ ...body, messages, stream: false, stream_options: undefined,
+      tool_choice: 'auto', parallel_tool_calls: false }),
   });
   if (!reply.ok) return { content: repairUnavailable };
   const choice = (await reply.json()).choices?.[0];
   const calls = choice?.message?.tool_calls;
-  if (replan && choice?.finish_reason === 'stop' && !calls?.length) {
+  if (choice?.finish_reason === 'stop' && !calls?.length) {
     const text = choice.message?.content;
     if (typeof text === 'string' && text.trim() && !text.includes('<tool_call>')) return { content: text };
     return;
@@ -187,10 +182,6 @@ export async function retryStructured(request, body, hint, replan = false) {
   const args = JSON.parse(fn.arguments);
   if (!args || typeof args !== 'object' || Array.isArray(args)) return;
   if (fn.name === 'tool_feedback') return;
-  if (!replan && fn.name === finish) {
-    if (typeof args.text === 'string' && args.text.trim() && !args.text.includes('<tool_call>')) return { content: args.text };
-    return;
-  }
   if (!call.id || !body.tools.some(t => t.function?.name === fn.name)) return;
   return { call: { ...call, index: 0 } };
 }
