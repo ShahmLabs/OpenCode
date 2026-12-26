@@ -21,7 +21,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkCall, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
-import { outcome, start, recoveryContext, restore, reconcile, checkpoint } from '../../plugins/autoclassifier/recovery.js';
+import { pageContext, outcome, start, recoveryContext, restore, reconcile, checkpoint } from '../../plugins/autoclassifier/recovery.js';
 
 const shell = command => ({ tool: 'shell', input: { command }, status: 'completed', result: {
   metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
@@ -301,4 +301,40 @@ test('corrected browser scripts can revisit the same URL after two argument fail
   assert.equal(checkCall(state, corrected), undefined);
   start(state, corrected);
   assert.match(checkCall(state, call('return tab.id')), /pending/);
+});
+
+test('interrupted tab inspection releases its URL without replaying mixed scripts', async () => {
+  const code = 'const tab = await tools.browser.tabs.open({ url: "https://example.test/page" });\n' +
+    'const snap = await tools.browser.snapshot({ tabID: tab.id });\nreturn snap.content;';
+  const probe = { tool: 'execute', id: 'original', input: { code } };
+  const error = { message: 'Tool execution interrupted' };
+  for (const mixed of [false, true]) {
+    const state = workflow('Inspect a page');
+    const input = mixed ? { code: 'await tools.browser.click({tabID:"t",ref:"@1"});' + code } : probe.input;
+    start(state, { ...probe, input });
+    assert.match(checkCall(state, probe), /pending/);
+    await reconcile(state, async () => [{ content: [{ type: 'tool', id: probe.id,
+      state: { status: 'error', input, error } }] }], Date.now(), true);
+    if (mixed) assert.match(checkCall(state, probe), /pending/);
+    else {
+      assert.equal(checkCall(state, probe), undefined);
+      assert.equal(state.recovery.last.status, 'interrupted');
+      start(state, probe);
+      recordResult(state, { ...probe, status: 'error', error });
+      assert.equal(checkCall(state, probe), undefined);
+    }
+  }
+});
+
+test('consecutive pending notices retain the latest pair and respect user boundaries', () => {
+  const messages = [];
+  const value = 'Skipped. Operation already pending or unverified. Inspect its existing result before resubmitting.';
+  for (let id = 1; id <= 46; id++) {
+    if (id === 3) messages.push({ role: 'user', content: [] });
+    messages.push({ role: 'assistant', content: [{ type: 'reasoning' },
+      { type: 'tool-call', id, name: 'execute', input: { code: 'inspect()' } }] },
+      { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value } }] });
+  }
+  pageContext({}, messages);
+  assert.deepEqual(messages.map(m => m.content.at(-1)?.id), [2, 2, undefined, 46, 46]);
 });

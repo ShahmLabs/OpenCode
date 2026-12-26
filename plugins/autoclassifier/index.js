@@ -286,7 +286,7 @@ export default {
         }
       }
     }, { providerID: 'ollama' });
-    await ctx.session.hook('prompt', event => {
+    await ctx.session.hook('prompt', async event => {
       const goal = event.prompt.text;
       if (!goal) return;
       repairing.delete(event.sessionID);
@@ -312,6 +312,8 @@ export default {
         state.controlStopped = false;
         state.browser = route(goal);
       }
+      if (state.recovery && Object.values(state.recovery.pending).some(item => item.tool === 'execute'))
+        await reconcile(state, () => ctx.session.context({ sessionID: event.sessionID }), Date.now(), true);
       diagnostics.delete(state);
       if (state.goal !== goal && route(goal)) state.browser = route(goal);
       if (state.browser?.detached) delete state.browser.probed;

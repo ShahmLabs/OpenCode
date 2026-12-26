@@ -168,11 +168,21 @@ function clearRejectedWait(pending, result) {
   }
 }
 
-export async function reconcile(state, readMessages, now = Date.now()) {
+// Only a terminal interruption of this entire script is recoverable. The tab may
+// already exist, so leave selection to limitedOpen's live inventory check.
+function interruptedInspection(tool, input, status) {
+  if (tool !== 'execute' || status !== 'interrupted' || typeof input?.code !== 'string') return false;
+  const open = /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.tabs\.open\(\s*\{\s*url\s*:\s*(["'])https?:\/\/[^\s"'\\]+\2\s*\}\s*\)\s*;\s*/.exec(input.code.trim());
+  if (!open) return false;
+  const read = /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*(\w+)\.id\s*\}\s*\)\s*;\s*return\s+\1\.content;?$/.exec(input.code.trim().slice(open[0].length));
+  return read?.[2] === open[1];
+}
+
+export async function reconcile(state, readMessages, now = Date.now(), newTurn = false) {
   const r = state.recovery;
   if (!r) return;
   const stale = Object.entries(r.pending).filter(([, item]) =>
-    item.call && now - (item.checked ?? item.since) >= 90000 && !item.status.startsWith('waiting'));
+    item.call && ((newTurn && item.tool === 'execute') || now - (item.checked ?? item.since) >= 90000) && !item.status.startsWith('waiting'));
   if (!stale.length) return;
   const messages = await readMessages().catch(() => []);
   for (const [key, item] of stale) {
@@ -190,6 +200,12 @@ export async function reconcile(state, readMessages, now = Date.now()) {
       item.job = result.output.shellID;
       continue;
     }
+    if (interruptedInspection(item.tool, result.input, status)) {
+      delete r.pending[key];
+      r.last = { tool: item.tool, status };
+      state.failures.delete(key);
+      continue;
+    }
     if (!['completed', 'failed', 'denied', 'cancelled'].includes(status)) continue;
     if (item.tool === 'execute' && status === 'failed') clearRejectedWait(r.pending, result);
     delete r.pending[key];
@@ -205,6 +221,8 @@ export async function reconcile(state, readMessages, now = Date.now()) {
   return true;
 }
 
+const pendingNotice = 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
+
 export function guard(state, event) {
   const r = state.recovery;
   if (!r) return;
@@ -213,7 +231,7 @@ export function guard(state, event) {
   if (state.browser?.detached && inventoryProbe(event.tool, event.input)) return;
   if (inspect.test(event.tool)) return;
   const active = r.pending[operation(event)] ?? Object.values(r.pending).find(item => item.strategy === group);
-  if (active) return 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
+  if (active) return pendingNotice;
   const retry = retryGroup(event, group);
   if (r.attempts[retry] >= 2 && !r.reassessed) return 'This strategy failed twice. Inspect new evidence before trying a corrected approach.';
   if (r.diagnose && r.diagnose === retry) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
@@ -223,6 +241,24 @@ export function guard(state, event) {
 const pageReads = new WeakMap();
 
 export function pageContext(state, messages) {
+  // Retain the latest identical no-op pair in model context. The transcript stays intact.
+  let previous;
+  for (let i = (messages?.length ?? 0) - 1; i > 0; i--) {
+    const result = messages[i], source = messages[i - 1];
+    const part = result.role === 'tool' && result.content?.length === 1 && result.content[0];
+    const value = part?.result?.value;
+    const text = Array.isArray(value) && value.length === 1 ? value[0].text : value?.error?.message ?? value;
+    if (text !== 'Skipped. ' + pendingNotice || source.role !== 'assistant' || !Array.isArray(source.content)) {
+      previous = undefined;
+      continue;
+    }
+    const parts = source.content.filter(p => p.type !== 'reasoning');
+    const call = parts.length === 1 && parts[0];
+    const code = call?.type === 'tool-call' && call.id && call.id === part.id && call.name === 'execute' && call.input?.code;
+    if (code && code === previous) messages.splice(i - 1, 2);
+    previous = code;
+    i--;
+  }
   const run = pageReads.get(state);
   if (!run || run.ids.length < 2 || !Array.isArray(messages)) return;
   const latest = messages.at(-1);
@@ -295,8 +331,10 @@ export function observe(state, event) {
     delete r.repeatedForm;
   }
   r.last = { tool: event.tool, status };
+  const interrupted = interruptedInspection(event.tool, event.input, status);
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
-    'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool) && !inventoryProbe(event.tool, event.input)) {
+    'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool) && !inventoryProbe(event.tool, event.input) &&
+    !interrupted) {
     r.pending[key] = { tool: event.tool, since: r.pending[key]?.since ?? Date.now(), strategy: group, status,
       job, call: event.id, pid: Number.isSafeInteger(output?.pid) && output.pid > 0 ? output.pid : undefined };
     return status;
@@ -328,7 +366,7 @@ export function observe(state, event) {
       if (!r.blocker.includes('missing dependency') && /not recognized|command not found|cannot find module|ModuleNotFoundError/i.test(error))
         r.blocker += ' (missing dependency or command)';
     }
-    return status;
+    return interrupted ? 'stale' : status;
   }
   if (event.tool === 'todowrite') r.plan = (event.input?.todos ?? []).slice(0, 12)
     .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));
