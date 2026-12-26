@@ -47,6 +47,9 @@ function recoverAuth(turn, tools, alone) {
   if (probe) return 'browse_status';
 }
 
+// Only fixed scalar state fields. Filtering a complete dump may still expose secrets.
+const scalarInspection = /^docker(?:\.exe)? inspect (?:--help|--format(?:=| )(["'])\{\{\.State\.(?:Status|Running|ExitCode|Paused|Restarting|OOMKilled)\}\}\1 [a-zA-Z0-9][a-zA-Z0-9_.-]*)$/;
+
 const risks = {
   publish: 'This could publish work externally. Confirm the destination and what will become visible.',
   loss: 'This could discard data or overwrite changes. Verify the target and recovery plan first.',
@@ -490,13 +493,16 @@ export default {
         if (next === 'opera') return stopCall('The selected browser is Opera GX. Check Browse status and use its connected tab. Do not switch profiles or use desktop input.');
         return stopCall('This task requires desktop control. Confirm the target window before acting.');
       }
-      const blocked = checkCall(turn.state, event);
+      const blocked = checkCall(turn.state, event, warning => { turn.warning = warning; });
       if (blocked) {
         if (turn.state.files) throw new Error(blocked);
         return skip(event, blocked);
       }
-      const medium = finding && !['lazy-commit-message', 'truncation-placeholder-in-file-write'].includes(finding);
-      if (finding) turn.warning = 'Guardian warning for ' + tool + ' (' + finding + '). ' +
+      const narrow = tool === 'shell' && finding === 'high-risk-environment-dump' &&
+        scalarInspection.test(input.command?.trim());
+      const medium = finding && !narrow && !['lazy-commit-message', 'truncation-placeholder-in-file-write'].includes(finding);
+      if (narrow) turn.warning = 'Guardian advisory: limited container inspection. Keep private values out of the output.';
+      else if (finding) turn.warning = 'Guardian warning for ' + tool + ' (' + finding + '). ' +
         (medium ? 'Check the risk before repeating.' : 'This appears low risk. Check the result.');
       let decision = 'ALLOW';
       let reason;
@@ -585,7 +591,7 @@ export default {
       if (tool === 'browse_status') turn.checkedBrowse = true;
       turn.allowed.add(id);
       if (advisory) (turn.advisories ??= new Set()).add(id);
-      if (localInspection) (turn.inspections ??= new Set()).add(id);
+      if (localInspection || narrow) (turn.inspections ??= new Set()).add(id);
     });
     await ctx.permission.hook('evaluate', event => {
       if (event.effect === 'ask' && event.action !== 'review' && event.source?.type === 'tool' &&

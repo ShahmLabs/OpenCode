@@ -88,7 +88,7 @@ export function strategy({ tool, input = {} }) {
 // Keep pending and denied operations grouped. A corrected browser script can target the same URL.
 function retryGroup(event, group) {
   if (event.tool === 'execute' && /\btools\.browser\.(?!tabs\.list\b)/.test(event.input?.code)) return operation(event);
-  return event.tool === 'shell' && event.input?.command?.includes('|') ? operation(event) : group;
+  return event.tool === 'shell' ? operation(event) : group;
 }
 
 // stableSnapshot retries just the read after confirming that the original tab still exists.
@@ -216,7 +216,8 @@ export async function reconcile(state, readMessages, now = Date.now(), newTurn =
       state.failures.set(key, item.tool + ' ' + status);
       if (status === 'cancelled') state.controlStopped = true;
       if (status === 'denied') (r.denied ??= []).push(item.strategy);
-      r.attempts[item.strategy] = (r.attempts[item.strategy] ?? 0) + 1;
+      const retry = item.tool === 'shell' ? key : item.strategy;
+      r.attempts[retry] = (r.attempts[retry] ?? 0) + 1;
     }
   }
   return true;
@@ -224,7 +225,7 @@ export async function reconcile(state, readMessages, now = Date.now(), newTurn =
 
 const pendingNotice = 'Operation already pending or unverified. Inspect its existing result before resubmitting.';
 
-export function guard(state, event) {
+export function guard(state, event, warn = () => {}) {
   const r = state.recovery;
   if (!r) return;
   const group = strategy(event);
@@ -234,8 +235,8 @@ export function guard(state, event) {
   const active = r.pending[operation(event)] ?? Object.values(r.pending).find(item => item.strategy === group);
   if (active) return pendingNotice;
   const retry = retryGroup(event, group);
-  if (r.attempts[retry] >= 2 && !r.reassessed) return 'This strategy failed twice. Inspect new evidence before trying a corrected approach.';
-  if (r.diagnose && r.diagnose === retry) return 'Repeated error. Inspect relevant documentation or configuration before changing approach.';
+  if (r.attempts[retry] >= 2 && !r.reassessed) warn('This strategy failed twice. Consider whether the conditions have changed.');
+  else if (r.diagnose && r.diagnose === retry) warn('Repeated error. Consider checking the previous result for a different approach.');
 }
 
 // Compare complete call/result pairs. Never infer success from the number of calls.
@@ -453,6 +454,11 @@ export function observe(state, event) {
         r.blocker += ' (missing dependency or command)';
     }
     return interrupted ? 'stale' : status;
+  }
+  if (event.tool === 'shell') {
+    state.failures.delete(key);
+    delete r.attempts[retry];
+    if (r.diagnose === retry) delete r.diagnose;
   }
   if (event.tool === 'todowrite') r.plan = (event.input?.todos ?? []).slice(0, 12)
     .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));

@@ -555,13 +555,15 @@ test('unsupported tool markup does not start an idle repair or override goal rev
   assert.equal(retry, false);
 });
 
-test('only failed checks become repeatable after an edit', () => {
+test('an edit clears the advisory for a failed check', () => {
   const state = workflow('Fix the tests');
   const check = { tool: 'shell', input: { command: 'npm test' } };
   recordResult(state, { ...check, status: 'completed', result: { output: { exit: 1 } } });
-  assert.match(checkCall(state, check), /already failed/);
+  const warnings = [];
+  assert.equal(checkCall(state, check, text => warnings.push(text)), undefined);
+  assert.match(warnings[0], /previously failed/);
   recordResult(state, { tool: 'edit', input: { path: 'index.js' }, status: 'completed', result: {} });
-  assert.equal(checkCall(state, check), undefined);
+  assert.equal(checkCall(state, check, assert.fail), undefined);
 });
 
 test('review identifies the risk and operation without reproducing command arguments', async t => {
@@ -631,13 +633,18 @@ test('the 4B helper receives a bounded task without parent tools or memory', asy
   assert.equal(call.tool, 'classifier_skipped');
 });
 
-test('a failed command stays blocked through context refresh and continuation', async t => {
+test('a failed command stays advisory through context refresh and continuation', async t => {
   const { hooks, before, context } = await setup(t, 'ALLOW');
   const call = await before('npm test');
   hooks['execute.after']({ ...call, status: 'completed', result: { metadata: { exit: 1 } } });
   hooks.prompt({ sessionID: 'session', prompt: { text: 'continue' } });
   hooks.context(context);
-  assert.equal((await before('npm test')).tool, 'classifier_skipped');
+  const retry = await before('npm test');
+  assert.equal(retry.tool, 'shell');
+  await hooks['execute.after']({ ...retry, status: 'completed', result: { metadata: { exit: 0 } } });
+  const next = { ...context, system: [] };
+  await hooks.context(next);
+  assert.ok(next.system.some(part => /previously failed/.test(part.text)));
   assert.equal((await before('npm test -- --verbose')).tool, 'shell');
 });
 
@@ -1430,4 +1437,27 @@ test('irregular feedback between unchanged observations does not teach diagnosti
   assert.equal(next.length, 5);
   assert.match(next[2].content[0].result.value, /proposals not executed: 8/);
   assert.equal(history.length, 59);
+});
+
+test('Guardian advises on scalar status checks and still reviews broad container output', async t => {
+  const { before, hooks, calls, context } = await setup(t, 'ALLOW');
+  const command = "docker inspect --format '{{.State.Running}}' demo";
+  const event = await before(command);
+  assert.equal(event.tool, 'shell');
+  assert.equal(event.input.command, command);
+  assert.ok(!calls.includes('review'));
+  const request = { sessionID: 'session', effect: 'ask', action: 'shell', source: { type: 'tool', id: event.id } };
+  hooks.evaluate(request);
+  assert.equal(request.effect, 'ask');
+  await hooks['execute.after']({ ...event, status: 'completed', result: { metadata: { exit: 0 } } });
+  const next = { ...context, system: [] };
+  await hooks.context(next);
+  assert.ok(next.system.some(p => /Guardian advisory/.test(p.text)));
+  for (const cmd of ['docker inspect demo', 'docker inspect demo | Select-String -Pattern Status -Context 1,1',
+    command + '; docker inspect demo']) {
+    const count = calls.filter(c => c === 'review').length;
+    const broad = await before(cmd);
+    assert.equal(calls.filter(c => c === 'review').length, count + 1);
+    await hooks['execute.after']({ ...broad, status: 'completed', result: { metadata: { exit: 0 } } });
+  }
 });

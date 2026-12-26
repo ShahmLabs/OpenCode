@@ -53,7 +53,7 @@ test('an edit invalidates earlier verification even if it repeats an old change'
   assert.match(context(), /Changes are unverified/);
 });
 
-test('equivalent dependency failures stop across languages and survive resumption', () => {
+test('different commands for one dependency remain independent across resumption', () => {
   const state = workflow('Check a local dependency');
   for (const cmd of ['python -c "import bcrypt"', 'php -r "password_hash(...)"']) {
     const event = shell(cmd);
@@ -64,7 +64,7 @@ test('equivalent dependency failures stop across languages and survive resumptio
   const resumed = restore(null, { goal: state.goal, recovery: JSON.parse(JSON.stringify(state.recovery)),
     failures: [...state.failures] }, 'continue');
   for (const cmd of ["node -e \"require('bcrypt')\"", 'bcrypt', 'npm install bcrypt']) {
-    assert.match(checkCall(resumed, shell(cmd)), /failed twice/);
+    assert.equal(checkCall(resumed, shell(cmd), assert.fail), undefined);
   }
   assert.equal(checkCall(resumed, shell('git status')), undefined);
 });
@@ -113,13 +113,15 @@ test('denied operations stay denied under another tool and exit zero can still f
   assert.equal(outcome({ ...shell('test'), result: { structuredContent: { success: false }, metadata: { exit: 0 } } }), 'failed');
 });
 
-test('rewritten Code Mode scripts returning null from tab inventory exhaust the route', () => {
+test('rewritten Code Mode scripts returning null from tab inventory warn without blocking', () => {
   const state = workflow('Check browser tabs');
   const inventory = name => ({ tool: 'execute', input: { code: 'const ' + name + ' = await tools.browser.tabs.list(); return ' + name + '.length' },
     status: 'completed', result: { metadata: { toolCalls: [{ tool: 'browser.tabs.list', status: 'completed' }] },
       content: [{ type: 'text', text: 'null' }] } });
   for (const name of ['a', 'b']) recordResult(state, inventory(name));
-  assert.match(checkCall(state, inventory('c')), /failed twice/);
+  const warnings = [];
+  assert.equal(checkCall(state, inventory('c'), text => warnings.push(text)), undefined);
+  assert.match(warnings[0], /failed twice/);
 });
 
 test('a delayed acknowledgment is reconciled once from the matching session call', async () => {
@@ -143,13 +145,13 @@ test('reassessment permits one new recovery and preserves unrelated work', () =>
   const state = workflow('Check a service');
   for (let i = 0; i < 4; i++) recordResult(state, shell('check ' + i));
   assert.equal(checkCall(state, shell('verify')), undefined);
-  assert.match(checkCall(state, shell('check 3')), /already failed/);
+  assert.equal(checkCall(state, shell('check 3')), undefined);
   recordResult(state, { tool: 'read', input: { path: 'config.json' }, status: 'completed' });
   assert.equal(checkCall(state, shell('verify')), undefined);
   recordResult(state, shell('verify'));
   assert.equal(checkCall(state, shell('rtk verify')), undefined);
   recordResult(state, shell('rtk verify'));
-  assert.match(checkCall(state, shell('verify --quiet')), /failed twice/);
+  assert.equal(checkCall(state, shell('verify --quiet'), assert.fail), undefined);
   assert.equal(checkCall(state, shell('git status')), undefined);
 });
 
@@ -365,4 +367,23 @@ test('repeated decisions collapse across tools without losing changed evidence o
     pageContext({}, calls);
     assert.equal(calls.length, 8, change);
   }
+});
+
+test('same URL with changed arguments does not inherit retry warnings', () => {
+  const state = workflow('Check local fixtures');
+  const run = suffix => shell('check https://example.invalid/test?' + suffix);
+  const warnings = [];
+  const warn = text => warnings.push(text);
+  recordResult(state, run('page=1'));
+  recordResult(state, run('page=2'));
+  assert.equal(checkCall(state, run('page=3'), assert.fail), undefined);
+  assert.equal(checkCall(state, run('page=1'), warn), undefined);
+  recordResult(state, run('page=1'));
+  assert.equal(checkCall(state, run('page=1'), warn), undefined);
+  assert.match(warnings[0], /previously failed/);
+  assert.match(warnings[1], /failed twice/);
+  recordResult(state, { ...run('page=1'), result: { metadata: { exit: 0 }, content: [] } });
+  assert.equal(checkCall(state, run('page=1'), assert.fail), undefined);
+  start(state, run('page=1'));
+  assert.match(checkCall(state, run('page=1'), assert.fail), /pending/);
 });

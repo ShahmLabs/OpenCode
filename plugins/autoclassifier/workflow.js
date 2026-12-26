@@ -148,7 +148,7 @@ export function addContext(state, system, messages, warning) {
   }
 }
 
-export function checkCall(state, event) {
+export function checkCall(state, event, warn = () => {}) {
   if (state.files && (event.tool !== 'read' || !event.input.path ||
     !state.files.includes(resolve(state.directory, event.input.path).toLowerCase()))) {
     return 'Use only the named files. Report missing information.';
@@ -162,7 +162,9 @@ export function checkCall(state, event) {
     }
   }
   const key = operation(event);
-  if (state.failures.has(key)) {
+  const priorFailure = state.failures.get(key);
+  const retry = event.tool === 'shell' && /^(?:shell failed|shell exit -?\d+)$/.test(priorFailure);
+  if (priorFailure && !retry) {
     const prior = state.failedEdits?.get(key);
     const current = prior && version(prior.path);
     if (!prior || !current || current === prior.stamp || state.recovery?.lastRead !== event.input.path)
@@ -175,7 +177,10 @@ export function checkCall(state, event) {
   }
   if (state.report && sensitive.test(JSON.stringify(event.input))) return 'Keep private identifiers out of public research.';
   if (state.checked && state.report && !state.save) return 'Use existing evidence only for the corrected report.';
-  return guard(state, event);
+  const blocked = guard(state, event, warn);
+  if (!blocked && retry && !(state.recovery?.attempts[key] >= 2))
+    warn('This exact command previously failed. Check the new result before assuming progress.');
+  return blocked;
 }
 
 export function recordResult(state, event) {
