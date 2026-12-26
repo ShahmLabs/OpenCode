@@ -573,10 +573,11 @@ test('review identifies the risk and operation without reproducing command argum
   assert.doesNotMatch(JSON.stringify(hooks.review), /sensitive-example/);
 });
 
-test('publication and safety service failures are explained together', async t => {
-  const { before, hooks } = await setup(t, 'malformed');
+test('publication goes directly to permission without inference', async t => {
+  const { before, hooks, calls } = await setup(t, 'malformed');
   await before('rtk git push origin main');
-  assert.match(hooks.review.resources[0], /git push.*External publishing.*Invalid classifier response/);
+  assert.match(hooks.review.resources[0], /git push.*External publishing/);
+  assert.deepEqual(calls, ['review']);
 });
 
 test('failed classification requests review instead of granting automatic approval', async t => {
@@ -601,7 +602,7 @@ test('routine browser inspection and diagnostics avoid inference, mixed scripts 
   assert.equal(calls.length, 4);
 });
 
-test('a standalone tab read uses snapshot and treats unspecified concern as advisory', async t => {
+test('a standalone tab read uses snapshot without model latency', async t => {
   const { hooks, calls } = await setup(t, 'ASK');
   const input = { code: 'return await tools.browser.tabs.read({tabId: "tab-1"});' };
   await hooks['execute.before']({ sessionID: 'session', tool: 'execute', input, id: 'read-tab' });
@@ -609,7 +610,8 @@ test('a standalone tab read uses snapshot and treats unspecified concern as advi
   assert.ok(!calls.includes('review'));
   const result = { content: [{ type: 'text', text: 'page' }] };
   await hooks['execute.after']({ sessionID: 'session', id: 'read-tab', tool: 'execute', input, status: 'completed', result });
-  assert.match(result.content.at(-1).text, /might be unrelated/);
+  assert.equal(result.content.length, 1);
+  assert.deepEqual(calls, []);
 });
 
 test('tab listing respects personal browser routing', async t => {
@@ -856,31 +858,31 @@ test('external publishing requires approval even when the classifier allows it',
   assert.match(hooks.review.resources[0], /External publishing requires approval/);
 });
 
-test('oversized UTF-8 reviews keep the original reviewer and full review input', async t => {
-  const { before, calls } = await setup(t, 'ALLOW', 'active-model');
-  const command = 'Write-Output ' + '界'.repeat(1300);
-  await before(command);
-  assert.equal(JSON.parse(calls[0].input).command, command);
+test('oversized actions receive direct review without sending a partial action to any model', async t => {
+  const { before, calls, hooks } = await setup(t, 'ALLOW');
+  await before('Write-Output ' + '界'.repeat(1300));
+  assert.deepEqual(calls, ['review']);
+  assert.match(hooks.review.resources[0], /review budget/);
+  assert.doesNotMatch(JSON.stringify(hooks.review), /界/);
 });
 
-test('timeouts explain the review instead of implying that the model flagged a risk', async t => {
+test('long goals fit the helper with the entire proposed action', async t => {
+  const { hooks, context, before, calls } = await setup(t, 'ALLOW');
+  await hooks.prompt({ sessionID:'session', prompt:{ text:'Check ' + '界'.repeat(3000) + ' local only' } });
+  await hooks.context(context);
+  await before('npm test');
+  assert.match(calls[0].goal, /^Check .*local only$/s);
+  assert.equal(calls[0].input.command, 'npm test');
+  assert.ok(calls[0].goal.length <= 260);
+  assert.ok(Buffer.byteLength(JSON.stringify(calls[0])) <= 3500);
+});
+
+test('unanswered review has one bounded attempt and preserves native approval', async t => {
   const { before, hooks } = await setup(t, 'ALLOW');
-  t.mock.method(globalThis, 'fetch', async () => { throw new DOMException('timeout', 'TimeoutError'); });
+  const request = t.mock.method(globalThis, 'fetch', async () => { throw new DOMException('timeout', 'TimeoutError'); });
   await before('npm test');
-  assert.match(hooks.review.resources[0], /Classifier timed out twice/);
-});
-
-test('an unanswered review retries once and still respects an explicit approval request', async t => {
-  const { before, hooks } = await setup(t, 'ASK scope');
-  const review = globalThis.fetch;
-  let count = 0;
-  t.mock.method(globalThis, 'fetch', async (...args) => {
-    if (!count++) throw new DOMException('timeout', 'TimeoutError');
-    return review(...args);
-  });
-  await before('npm test');
-  assert.equal(count, 2);
-  assert.match(hooks.review.resources[0], /scope is unclear/);
+  assert.match(hooks.review.resources[0], /Classifier timed out/);
+  assert.equal(request.mock.callCount(), 1);
 });
 
 test('a safe inspection leaves native permission evaluation intact without a second inference', async t => {
@@ -938,7 +940,7 @@ test('a consequential mismatch uses native review and preserves the approved act
 
 test('a relevance warning never echoes the classifier suggestion', async t => {
   const { before, hooks } = await setup(t, 'CORRECT token private-fixture');
-  const event = await before('Start-Sleep 1');
+  const event = await before('npm test');
   const result = { content: [], metadata: { exit: 1 } };
   await hooks['execute.after']({ ...event, status: 'completed', result });
   assert.match(result.content[0].text, /might be unrelated/);
@@ -1465,7 +1467,7 @@ test('Guardian advises on scalar status checks and still reviews broad container
   }
 });
 
-test('scope-only concern warns on literal inspection without granting native permission', async t => {
+test('static inspection avoids inference without granting native permission', async t => {
   const { hooks, calls, before } = await setup(t, 'ASK scope');
   const event = await before('Get-Date');
   assert.equal(event.tool, 'shell');
@@ -1476,12 +1478,13 @@ test('scope-only concern warns on literal inspection without granting native per
   const result = { content: [{ type: 'text', text: 'today' }] };
   await hooks['execute.after']({ ...event, status: 'completed', result });
   assert.equal(result.content[0].text, 'today');
-  assert.match(result.content[1].text, /might be unrelated/);
+  assert.equal(result.content.length, 1);
+  assert.deepEqual(calls, []);
   await before('Get-Date; Invoke-Expression $script');
   assert.equal(calls.at(-1), 'review');
 });
 
-test('snapshot-only script is advisory, mixed scripts still need scope review', async t => {
+test('snapshot-only script avoids inference, mixed scripts still need scope review', async t => {
   const { hooks, calls } = await setup(t, 'ASK scope');
   const run = (id, code) => hooks['execute.before']({ sessionID:'session', id, tool:'execute', input:{ code } });
   const code = 'const tabID = "tab-1";\n// inspect\nconst page = await tools.browser.snapshot({ tabID: tabID }); return { content: page.content };';
@@ -1493,7 +1496,7 @@ test('snapshot-only script is advisory, mixed scripts still need scope review', 
 
 test('specific risks are reviewed even on a routine-looking command', async t => {
   const { before, hooks } = await setup(t, 'ASK disclosure');
-  await before('Get-Date');
+  await before('git status');
   assert.match(hooks.review.resources[0], /Private information/);
 });
 
@@ -1504,10 +1507,10 @@ test('a wrapped 4B verdict is checked against its rule and keeps material risks'
   const respond = response => t.mock.method(globalThis, 'fetch', async () =>
     Response.json({ message: { content: JSON.stringify(response) } }));
   respond({ rule: '1', response: 'ASK loss' });
-  await before('Get-Date');
+  await before('git diff --stat');
   assert.match(hooks.review.resources[0], /discard data/);
   respond({ rule: '1', response: 'ALLOW' });
-  await before('Get-TimeZone');
+  await before('npm test');
   assert.match(hooks.review.resources[0], /Invalid classifier response/);
 });
 
@@ -1520,10 +1523,44 @@ test('routine uncertainty is shown once, and a new request can get a fresh warni
     await hooks.context({ ...context, system: [] });
     return result.content.length;
   }
-  assert.equal(await inspect('Get-Date'), 2);
-  assert.equal(await inspect('Get-TimeZone'), 1);
+  assert.equal(await inspect('git status'), 2);
+  assert.equal(await inspect('git diff --stat'), 1);
   await hooks.prompt({ sessionID: 'session', prompt: { text: 'New task: verify clock' } });
   await hooks.context({ ...context, system: [] });
-  assert.equal(await inspect('Get-Date'), 2);
+  assert.equal(await inspect('git status'), 2);
   assert.ok(!calls.includes('review'));
+});
+
+test('static observations skip inference and exact Git allowances expire on changes and new prompts', async t => {
+  const { before, calls, context, hooks } = await setup(t, 'ALLOW');
+  async function run(command, exit = 0) {
+    await hooks.context({ ...context, system: [] });
+    const event = await before(command);
+    assert.equal(event.tool, 'shell');
+    await hooks['execute.after']({ ...event, status: 'completed', result: { metadata: { exit }, content: [] } });
+  }
+  for (const cmd of ['Get-Date', 'Get-TimeZone', 'node --version', 'Start-Sleep 1']) await run(cmd);
+  assert.equal(calls.length, 0);
+  await run('git status');
+  assert.deepEqual(Object.keys(calls[0]), ['tool', 'input']);
+  await run('git status --short');
+  await run('git status');
+  assert.equal(calls.length, 2);
+  await run('npm test');
+  await run('npm test');
+  await run('git status', 1);
+  await run('git status');
+  assert.equal(calls.length, 6);
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'Review the local branch' } });
+  await run('git status');
+  assert.equal(calls.length, 7);
+});
+
+test('review requests never become cached approvals', async t => {
+  const { before, calls, hooks } = await setup(t, 'ASK disclosure');
+  for (let i = 0; i < 2; i++) {
+    const event = await before('git status');
+    await hooks['execute.after']({ ...event, status: 'completed', result: { content: [] } });
+  }
+  assert.equal(calls.filter(item => item === 'review').length, 2);
 });

@@ -138,15 +138,24 @@ async function requestReview(permission, request) {
   }
 }
 
-async function classify(chatModel, goal, tool, input) {
-  const content = JSON.stringify({ goal: goal.slice(-4000), tool, input: JSON.stringify(input).slice(0, 4000) });
-  // Keep the main prompt resident. Reserve space for instructions and output in the helper's 4K window.
-  const model = Buffer.byteLength(content) <= 3500 ? helperModel : chatModel;
+// Preserve the full action. Only the goal can be shortened for the 4K reviewer.
+function reviewContent(goal, tool, input) {
+  const action = JSON.stringify({ tool, input });
+  const budget = 3500;
+  if (Buffer.byteLength(action) > budget) return;
+  if (!goal) return action;
+  // Only ambiguous actions need scope context. Keep the objective and latest correction.
+  const scope = goal.length <= 256 ? goal : goal.slice(0, 128) + ' … ' + goal.slice(-128);
+  const content = JSON.stringify({ tool, input, goal: scope });
+  return Buffer.byteLength(content) <= budget ? content : action;
+}
+
+async function classify(content) {
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model, stream: false, think: false, options: { temperature: 0, num_predict: 160 },
+      model: helperModel, stream: false, think: false, options: { temperature: 0, num_predict: 160 },
       messages: [
         { role: 'system', content: instructions },
         { role: 'user', content },
@@ -183,6 +192,7 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
+    const reviewed = new WeakMap();
     const repairing = new Set();
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();
@@ -339,6 +349,7 @@ export default {
       }
       if (state.recovery && Object.values(state.recovery.pending).some(item => item.tool === 'execute'))
         await reconcile(state, () => ctx.session.context({ sessionID: event.sessionID }), Date.now(), true);
+      reviewed.delete(state);
       diagnostics.delete(state);
       if (state.goal !== goal && route(goal)) state.browser = route(goal);
       if (state.browser?.detached) delete state.browser.probed;
@@ -528,43 +539,48 @@ export default {
         (medium ? 'Check the risk before repeating.' : 'This appears low risk. Check the result.');
       let decision = 'ALLOW';
       let reason;
+      const publishing = tool === 'shell' &&
+        input.command?.match(/(?:^|[;&|\r\n])\s*(?:rtk\s+)?(git push|(?:npm|pnpm|yarn|uv) publish|gh (?:release|pr) create)(?:\s|$)/i)?.[1];
       const localInspection = tool === 'shell' && !input.background && !input.workdir && !input.cwd &&
         (shellDecision(input.command, [input.command], turn.state.directory) === 'allow' ||
           /^(?:(?:git|rg|uv|docker) --version|wsl --(?:status|list --verbose))$/.test(input.command));
-      const inspection = localInspection || browserInspection(tool, input) ||
+      const routine = routineObservation(tool, input);
+      // Git may run repository-configured helpers. Reuse only an exact ALLOW within this task.
+      const cacheable = routine && tool === 'shell' && /^git /i.test(input.command) && !finding;
+      const staticRead = routine && !cacheable && !medium;
+      const inspection = staticRead || localInspection || browserInspection(tool, input) ||
         (tool === 'local_browser' && Array.isArray(input.steps) && input.steps.length === 0) ||
         /^(read|glob|grep|skill|todowrite|question|windows-mcp_(ListWindows|InspectWindow|ViewWindow|ControlStatus))$/.test(tool);
-      if (!inspection) {
-        try {
-          try {
-            decision = await classify(turn.model, turn.goal ?? '', tool, input);
-          } catch (error) {
-            // Only repeat an unanswered, read-only review. Never retry the tool or a verdict.
-            if (error.name !== 'TimeoutError' || event.signal?.aborted || turns.get(sessionID) !== turn)
-              throw error;
-            decision = await classify(turn.model, turn.goal ?? '', tool, input);
-          }
-        } catch (error) {
+      if (!inspection && !cacheable) reviewed.delete(turn.state);
+      if (!inspection && !medium && !publishing) {
+        const content = reviewContent(cacheable ? '' : turn.goal, tool, input);
+        let cache = cacheable ? reviewed.get(turn.state) : undefined;
+        if (cacheable && !cache) reviewed.set(turn.state, cache = new Set());
+        if (!content) {
           decision = 'ASK';
-          reason = error.name === 'TimeoutError' ? 'Classifier timed out twice (12s per attempt)' :
-            error.message === 'Incomplete classification' || error instanceof SyntaxError ?
-              'Invalid classifier response' : 'Classifier unavailable';
-          reason += '. Safety review did not finish. Check the proposed action before allowing it.';
-          turn.warning ??= reason;
+          reason = 'The complete action exceeds the local review budget. Check the original action.';
+        } else if (!cache?.has(content)) {
+          try {
+            decision = await classify(content);
+            if (decision === 'ALLOW' && cacheable && cache.size < 32) cache.add(content);
+          } catch (error) {
+            decision = 'ASK';
+            reason = error.name === 'TimeoutError' ? 'Classifier timed out (8s)' :
+              error.message === 'Incomplete classification' || error instanceof SyntaxError ?
+                'Invalid classifier response' : 'Classifier unavailable';
+            reason += '. Safety review did not finish. Check the proposed action before allowing it.';
+            turn.warning ??= reason;
+          }
         }
       }
       if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
-      const uncertain = !reason && !medium && (decision === 'ASK' || decision === 'ASK scope') &&
-        routineObservation(tool, input);
-      if (uncertain) decision = 'CORRECT';
+      if (routine && !reason && !medium && (decision === 'ASK' || decision === 'ASK scope')) decision = 'CORRECT';
       const advisory = decision.startsWith('CORRECT');
       if (advisory) {
         const consequential = /\b(?:push|publish|deploy|delete|remove-item|rm|drop|reset|upload|send|purchase)\b/i.test(
           tool + ' ' + (input.command ?? input.code ?? ''));
         if (consequential) decision = 'ASK scope';
       }
-      const publishing = tool === 'shell' &&
-        input.command?.match(/(?:^|[;&|\r\n])\s*(?:rtk\s+)?(git push|(?:npm|pnpm|yarn|uv) publish|gh (?:release|pr) create)(?:\s|$)/i)?.[1];
       if (medium || publishing || decision.startsWith('ASK')) {
         const reasons = [];
         if (publishing) reasons.push('External publishing requires approval. Confirm the destination and visibility.');
@@ -616,7 +632,7 @@ export default {
       if (tool === 'browse_status') turn.checkedBrowse = true;
       turn.allowed.add(id);
       if (advisory) (turn.advisories ??= new Set()).add(id);
-      if (localInspection || narrow || uncertain) (turn.inspections ??= new Set()).add(id);
+      if (localInspection || routine) (turn.inspections ??= new Set()).add(id);
     });
     await ctx.permission.hook('evaluate', event => {
       if (event.effect === 'ask' && event.action !== 'review' && event.source?.type === 'tool' &&
@@ -637,7 +653,7 @@ export default {
       delete turn.redirect;
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
-      turn.inspections?.delete(event.id);
+      const inspected = turn.inspections?.delete(event.id);
       const mode = integration(event);
       if (mode) {
         const message = controlError(event);
@@ -687,6 +703,8 @@ export default {
         diagnostics.delete(turn.state);
         redirected.delete(turn.state);
       }
+      if (recovery?.last?.status !== 'completed' || (!inspected && !['read', 'glob', 'grep'].includes(event.tool)))
+        reviewed.delete(turn.state);
       if (turn.advisories?.delete(event.id)) {
         if (event.status === 'completed' && Array.isArray(event.result?.content)) {
           if (!turn.state.relevanceShown) event.result.content = [...event.result.content, { type: 'text', text: relevanceNote }];
