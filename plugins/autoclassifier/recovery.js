@@ -170,8 +170,8 @@ function clearRejectedWait(pending, result) {
 
 // Only a terminal interruption of this entire script is recoverable. The tab may
 // already exist, so leave selection to limitedOpen's live inventory check.
-function interruptedInspection(tool, input, status) {
-  if (tool !== 'execute' || status !== 'interrupted' || typeof input?.code !== 'string') return false;
+function tabInspection(input) {
+  if (typeof input?.code !== 'string') return false;
   const open = /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.tabs\.open\(\s*\{\s*url\s*:\s*(["'])https?:\/\/[^\s"'\\]+\2\s*\}\s*\)\s*;\s*/.exec(input.code.trim());
   if (!open) return false;
   const read = /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*(\w+)\.id\s*\}\s*\)\s*;\s*return\s+\1\.content;?$/.exec(input.code.trim().slice(open[0].length));
@@ -200,7 +200,7 @@ export async function reconcile(state, readMessages, now = Date.now(), newTurn =
       item.job = result.output.shellID;
       continue;
     }
-    if (interruptedInspection(item.tool, result.input, status)) {
+    if (item.tool === 'execute' && status === 'interrupted' && tabInspection(result.input)) {
       delete r.pending[key];
       r.last = { tool: item.tool, status };
       state.failures.delete(key);
@@ -241,22 +241,24 @@ export function guard(state, event) {
 const pageReads = new WeakMap();
 
 export function pageContext(state, messages) {
-  // Retain the latest identical no-op pair in model context. The transcript stays intact.
+  // Collapse identical inspection and pending pairs even after a reload. The transcript stays intact.
   let previous;
   for (let i = (messages?.length ?? 0) - 1; i > 0; i--) {
     const result = messages[i], source = messages[i - 1];
     const part = result.role === 'tool' && result.content?.length === 1 && result.content[0];
     const value = part?.result?.value;
     const text = Array.isArray(value) && value.length === 1 ? value[0].text : value?.error?.message ?? value;
-    if (text !== 'Skipped. ' + pendingNotice || source.role !== 'assistant' || !Array.isArray(source.content)) {
+    const pending = text === 'Skipped. ' + pendingNotice;
+    if ((!pending && !(typeof text === 'string' && text.startsWith('[RootWebArea]'))) || source.role !== 'assistant' || !Array.isArray(source.content)) {
       previous = undefined;
       continue;
     }
     const parts = source.content.filter(p => p.type !== 'reasoning');
     const call = parts.length === 1 && parts[0];
     const code = call?.type === 'tool-call' && call.id && call.id === part.id && call.name === 'execute' && call.input?.code;
-    if (code && code === previous) messages.splice(i - 1, 2);
-    previous = code;
+    if (code && code === previous?.code && text === previous.text && (pending || tabInspection(call.input)))
+      messages.splice(i - 1, 2);
+    previous = { code, text };
     i--;
   }
   const run = pageReads.get(state);
@@ -274,7 +276,8 @@ export function pageContext(state, messages) {
       messages.splice(i - 1, 2);
   }
   return 'Current tabID ' + run.tabID + '. The same controls were observed ' + run.ids.length +
-    ' times. These were read-only inspections. Current element refs include the leading @ exactly as shown.';
+    ' times. No interaction occurred in those reads. Current refs include the leading @.' +
+    (run.ids.length >= 3 ? ' These reads reused the same tab. Consider a different authorized action using this tabID, or identify the missing input and continue independent work.' : '');
 }
 
 export function observe(state, event) {
@@ -307,7 +310,7 @@ export function observe(state, event) {
   }
   const evidence = hash([event.tool === 'execute' ? group : key, text, event.result?.metadata?.exit]);
   // Compare the rendered controls, not generated refs or a form's changing window title.
-  const inventory = inventoryProbe(event.tool, event.input);
+  const inventory = inventoryProbe(event.tool, event.input ?? {});
   const snapshot = status === 'completed' && text && (/^browser[_.]snapshot$/.test(event.tool) ||
     (event.tool === 'execute' && calls?.some(c => c.tool === 'browser.snapshot' && c.status === 'completed')));
   if (snapshot) {
@@ -321,9 +324,14 @@ export function observe(state, event) {
     if (event.id && /^tab_[\w-]+$/.test(tabID) && calls.every(c => c.status === 'completed' &&
         (c.tool === 'browser.tabs.list' || (c.tool === 'browser.snapshot' && c.input?.tabID === tabID)))) {
       const run = pageReads.get(state);
-      if (r.repeatedSnapshot && run?.tabID === tabID) run.ids.push(event.id);
-      else pageReads.set(state, { tabID, ids: [event.id] });
-    } else pageReads.delete(state);
+      if (run?.digest === digest && run.tabID === tabID) run.ids.push(event.id);
+      else pageReads.set(state, { tabID, digest, ids: [event.id] });
+    } else {
+      // Code Mode reports the nested snapshot before its enclosing execute result.
+      const nested = /^browser[_.]snapshot$/.test(event.tool) && event.input?.tabID &&
+        event.input.tabID === pageReads.get(state)?.tabID && r.repeatedSnapshot;
+      if (!nested) pageReads.delete(state);
+    }
   } else if (!inventory) {
     pageReads.delete(state);
     delete r.snapshot;
@@ -331,7 +339,7 @@ export function observe(state, event) {
     delete r.repeatedForm;
   }
   r.last = { tool: event.tool, status };
-  const interrupted = interruptedInspection(event.tool, event.input, status);
+  const interrupted = event.tool === 'execute' && status === 'interrupted' && tabInspection(event.input);
   if (['running', 'pending', 'waiting for approval', 'waiting for user input', 'waiting for browser connection',
     'interrupted', 'timed out', 'unverified'].includes(status) && !inspect.test(event.tool) && !inventoryProbe(event.tool, event.input) &&
     !interrupted) {

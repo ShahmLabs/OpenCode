@@ -204,6 +204,33 @@ test('repeated browser observations collapse only complete read pairs for the sa
   assert.equal(inspect('5', 'tab_b', ['browser.fill', 'browser.snapshot']).length, 11);
 });
 
+test('nested snapshot events and restored history do not train a repeated open loop', () => {
+  const state = workflow('Inspect a local form');
+  const input = { code: 'const tab = await tools.browser.tabs.open({ url: "http://localhost/" }); ' +
+    'const snap = await tools.browser.snapshot({ tabID: tab.id }); return snap.content;' };
+  const tabID = 'tab_live', text = '[RootWebArea] Demo\n  @e1 [textbox] "Name"';
+  const messages = [{ role: 'user', content: [] }];
+  for (let i = 1; i <= 28; i++) {
+    const id = String(i);
+    const toolCalls = [{ tool: 'browser.tabs.list', status: 'completed' },
+      { tool: 'browser.snapshot', status: 'completed', input: { tabID } }];
+    const content = [{ type: 'text', text }];
+    for (const call of toolCalls)
+      recordResult(state, { ...call, tool: call.tool.replaceAll('.', '_'), id: id + call.tool, result: { content } });
+    recordResult(state, { tool: 'execute', id, input, status: 'completed', result: { metadata: { toolCalls }, content } });
+    messages.push({ role: 'assistant', content: [{ type: 'reasoning' }, { type: 'tool-call', name: 'execute', input, id }] },
+      { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: text } }] });
+  }
+  const live = messages.slice();
+  addContext(state, [], live);
+  assert.equal(live.length, 3);
+  assert.match(live.at(-1).content[0].result.value, /tab_live.*28 times.*No interaction/);
+  const restored = [...messages, { role: 'user', content: [] }];
+  addContext(workflow('Continue'), [], restored);
+  assert.equal(restored.length, 4);
+  assert.equal(messages.length, 57);
+});
+
 test('same form with a changing window title does not reset recovery after rejected input', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const sessionID = 'session';
