@@ -233,10 +233,8 @@ export function filterStream(response, onMalformed, review, validate = calls => 
     let notice;
     if (choice.finish_reason && tools.size) {
       notice = await flushTools(controller);
-      if (notice) {
-        choice.finish_reason = 'stop';
-        delta.content = notice;
-      }
+      choice.finish_reason = notice ? 'stop' : 'tool_calls';
+      if (notice) delta.content = notice;
     }
     if (typeof delta.content === 'string' || choice.finish_reason) {
       pending += delta.content ?? '';

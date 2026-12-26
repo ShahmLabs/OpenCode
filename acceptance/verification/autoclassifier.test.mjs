@@ -134,6 +134,31 @@ test('consecutive rejected browser fills change approach without pausing or expo
   assert.deepEqual(calls, []);
 });
 
+test('exhausted or unavailable correction still returns control through native tool results', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  const tools = ['execute', 'read', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
+  for (let i = 0; i < 6; i++) {
+    await hooks.context({ sessionID, model: { id: 'active-model' }, messages: [], system: [] });
+    const request = new Request('http://127.0.0.1:11434/v1/chat/completions', {
+      method: 'POST', body: JSON.stringify({ messages: [], tools, stream: true }),
+    });
+    const call = { index: 0, id: 'bad', type: 'function', function: { name: 'execute',
+      arguments: JSON.stringify({ code: 'await tools.browser.fill({value:"[MASKED]"})' }) } };
+    const frame = { choices: [{ delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] };
+    const event = { sessionID, request, response: new Response('data: ' + JSON.stringify(frame) + '\n\n',
+      { headers: { 'content-type': 'text/event-stream' } }) };
+    await hooks['http.response'](event);
+    const output = await event.response.text();
+    assert.match(output, /"name":"tool_feedback"/);
+    assert.match(output, /"finish_reason":"tool_calls"/);
+    assert.doesNotMatch(output, /MASKED|browser.fill|finish_reason":"stop"/);
+  }
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.deepEqual(calls, []);
+});
+
 test('a provider repair failure resumes once, and a superseding user prompt cancels the redirect', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const sessionID = 'session';
@@ -548,6 +573,23 @@ test('reports check labels, exact observed URLs, inconsistent fields and the han
   const range = report.replace('https://example.org/info', 'policy.js:64-65 (tab limit)');
   assert.deepEqual(reportIssues(range, new Set(['policy.js:64', 'policy.js:65'])), []);
   assert.match(reportIssues(range, new Set(['policy.js:64'])).join(), /path:line/);
+});
+
+test('a recovered lookup preserves a verified exact reply without suppressing missing evidence', async () => {
+  for (const [answer, expected] of [['COBALT-9317', 0], ['Unsupported', 1], ['9317', 1]]) {
+    const state = workflow('Read the fixture. Reply only with its contents.');
+    state.failures.set('miss', 'Missing file other.txt');
+    const replies = [];
+    await checkHandoff({
+      context: async () => [
+        { type: 'assistant', content: [{ type: 'tool', name: 'read', state: { status: 'completed',
+          content: [{ type: 'text', text: '1: COBALT-9317' }] } }] },
+        { type: 'assistant', content: [{ type: 'text', text: answer }] },
+      ],
+      synthetic: async event => replies.push(event),
+    }, 'session', state);
+    assert.equal(replies.length, expected);
+  }
 });
 
 test('explicit JSON nulls can report inaccessible sources without a second reply', async () => {

@@ -23,7 +23,7 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile } from './recovery.js';
+import { checkpoint, restore, start, environment, reconcile, outcome } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, keepContextMessage, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
@@ -154,10 +154,11 @@ export default {
     const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified. Never call tool_feedback yourself.';
     const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Reuse the existing built-in browser tab and check for an account chooser or authorized autofill. If neither is available, continue independent work and identify the specific interaction needed.';
     const formatHint = 'The previous action did not run. Use one advertised function via structured tool calling. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
+    const failedRepair = 'The proposed action did not run and automatic correction was unsuccessful. Use the last confirmed result. Choose a different available tool or independent task. If only user interaction remains, ask for that specific step.';
     const feedback = new Map([
       [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
-      [changeRoute, 'change-route'], [changeAuth, 'change-auth'],
+      [changeRoute, 'change-route'], [changeAuth, 'change-auth'], [failedRepair, 'repair-failed'],
     ]);
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
@@ -207,17 +208,20 @@ export default {
         if (!turn?.model || turn.state.restricted || turn.clarify ||
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
+        event.request.signal.throwIfAborted();
+        const nativeFeedback = body.tools.some(t => t.function?.name === 'tool_feedback');
+        const diagnostic = message => ({ call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
+          function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(message) ?? 'format' }) } } });
         const redirect = () => {
+          if (nativeFeedback) return diagnostic(failedRepair);
           if (!redirected.has(turn.state)) turn.redirect = hint;
         };
-        // A diagnostic isn't progress. Escalate consecutive proposals without an idle restart.
-        const nativeFeedback = !turn.state.files && body.tools.some(t => t.function?.name === 'tool_feedback');
+        // Limit automatic correction, not the agent's next decision.
         const previous = diagnostics.get(turn.state);
         if (nativeFeedback && previous !== 'redirected') {
           diagnostics.set(turn.state, previous ? 'redirected' : hint);
           if (previous === hint) hint = hint === continueAuth ? changeAuth : changeRoute;
-          return { call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
-            function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(hint) ?? 'format' }) } } };
+          return diagnostic(hint);
         }
         if (repairing.has(event.sessionID) || turn.state.controlStopped || turn.memoryPaused) return redirect();
         repairing.add(event.sessionID);
@@ -228,8 +232,7 @@ export default {
         event.request.signal.throwIfAborted();
         if (turns.get(event.sessionID) !== turn) return;
         if (!result || formatNotice(result.content) || (result.call && !prepareCalls([result.call]).length)) {
-          redirect();
-          return { content: result?.content || noAction };
+          return redirect() ?? { content: result?.content || noAction };
         }
         return result;
       };
@@ -259,7 +262,8 @@ export default {
           if (message.tool_calls?.length) {
             const validated = await validate(message.tool_calls);
             message.tool_calls = validated.calls;
-            if (!message.tool_calls.length) {
+            if (message.tool_calls.length) data.choices[0].finish_reason = 'tool_calls';
+            else {
               delete message.tool_calls;
               data.choices[0].finish_reason = 'stop';
               message.content = validated.content || noAction;
@@ -383,7 +387,8 @@ export default {
           (state.findings && unchanged(state))) {
         event.tools = {};
       } else if (state.files && event.tools) {
-        event.tools = event.tools.read ? { read: event.tools.read } : {};
+        const { read, tool_feedback } = event.tools;
+        event.tools = { ...(read && { read }), ...(tool_feedback && { tool_feedback }) };
       }
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
@@ -569,9 +574,11 @@ export default {
       if (turn && event.tool === 'shell' && /Shell paused under critical memory pressure/.test(event.error?.message))
         turn.memoryPaused = true;
       if (!turn?.allowed?.delete(event.id)) return;
-      repairing.delete(event.sessionID);
-      if (event.status === 'completed') diagnostics.delete(turn.state);
-      redirected.delete(turn.state);
+      if (outcome(event) === 'completed') {
+        repairing.delete(event.sessionID);
+        diagnostics.delete(turn.state);
+        redirected.delete(turn.state);
+      }
       delete turn.redirect;
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);

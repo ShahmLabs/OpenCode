@@ -351,7 +351,14 @@ export async function checkHandoff(session, sessionID, state) {
       issues.push('Grep returned only substring matches for ' + number + '. Recheck the actual setting against earlier file reads. User insistence is not evidence.');
     }
   }
-  if (state.failures.size && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
+  // A recovered lookup should not append an unsolicited second reply to an exact answer.
+  const exact = !state.report && text.trim() && /\b(?:reply|respond|return|output|answer) (?:only|exactly)\b/i.test(state.goal);
+  const evidence = exact && messages.findLast(m => m.type === 'user' || (m.type === 'assistant' && m.content.some(p => p.type === 'tool')))
+    ?.content?.findLast(p => p.type === 'tool');
+  const verified = evidence?.name === 'read' && evidence.state?.status === 'completed' &&
+    evidence.state.content?.some(p => p.type === 'text' && p.text.split(/\r?\n/).some(line =>
+      line.replace(/^\s*\d+:\s*/, '').trim() === text.trim()));
+  if (state.failures.size && !verified && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
     issues.push('Explain which checks failed and whether they recovered.');
   }
   if (state.report && !state.sources.size && /\b(?:searched|examined sources|sources examined|sources checked|search results|across available sources)\b/i.test(text)) {
