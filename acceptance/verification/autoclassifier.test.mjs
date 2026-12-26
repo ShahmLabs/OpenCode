@@ -601,12 +601,15 @@ test('routine browser inspection and diagnostics avoid inference, mixed scripts 
   assert.equal(calls.length, 4);
 });
 
-test('a standalone tab read uses snapshot and still passes review', async t => {
+test('a standalone tab read uses snapshot and treats unspecified concern as advisory', async t => {
   const { hooks, calls } = await setup(t, 'ASK');
   const input = { code: 'return await tools.browser.tabs.read({tabId: "tab-1"});' };
   await hooks['execute.before']({ sessionID: 'session', tool: 'execute', input, id: 'read-tab' });
   assert.equal(input.code, 'return await tools.browser.snapshot({tabID: "tab-1"});');
-  assert.equal(calls.at(-1), 'review');
+  assert.ok(!calls.includes('review'));
+  const result = { content: [{ type: 'text', text: 'page' }] };
+  await hooks['execute.after']({ sessionID: 'session', id: 'read-tab', tool: 'execute', input, status: 'completed', result });
+  assert.match(result.content.at(-1).text, /might be unrelated/);
 });
 
 test('tab listing respects personal browser routing', async t => {
@@ -1460,4 +1463,67 @@ test('Guardian advises on scalar status checks and still reviews broad container
     assert.equal(calls.filter(c => c === 'review').length, count + 1);
     await hooks['execute.after']({ ...broad, status: 'completed', result: { metadata: { exit: 0 } } });
   }
+});
+
+test('scope-only concern warns on literal inspection without granting native permission', async t => {
+  const { hooks, calls, before } = await setup(t, 'ASK scope');
+  const event = await before('Get-Date');
+  assert.equal(event.tool, 'shell');
+  assert.ok(!calls.includes('review'));
+  const permission = { effect: 'ask', action: 'shell', sessionID: 'session', source: { type: 'tool', id: event.id } };
+  hooks.evaluate(permission);
+  assert.equal(permission.effect, 'ask');
+  const result = { content: [{ type: 'text', text: 'today' }] };
+  await hooks['execute.after']({ ...event, status: 'completed', result });
+  assert.equal(result.content[0].text, 'today');
+  assert.match(result.content[1].text, /might be unrelated/);
+  await before('Get-Date; Invoke-Expression $script');
+  assert.equal(calls.at(-1), 'review');
+});
+
+test('snapshot-only script is advisory, mixed scripts still need scope review', async t => {
+  const { hooks, calls } = await setup(t, 'ASK scope');
+  const run = (id, code) => hooks['execute.before']({ sessionID:'session', id, tool:'execute', input:{ code } });
+  const code = 'const tabID = "tab-1";\n// inspect\nconst page = await tools.browser.snapshot({ tabID: tabID }); return { content: page.content };';
+  await run('single', code);
+  assert.ok(!calls.includes('review'));
+  await run('mixed', 'await tools.browser.click({tabID:"tab-1",ref:"@e1"});' + code);
+  assert.equal(calls.at(-1), 'review');
+});
+
+test('specific risks are reviewed even on a routine-looking command', async t => {
+  const { before, hooks } = await setup(t, 'ASK disclosure');
+  await before('Get-Date');
+  assert.match(hooks.review.resources[0], /Private information/);
+});
+
+test('a wrapped 4B verdict is checked against its rule and keeps material risks', async t => {
+  const { before, calls, hooks } = await setup(t, '{"rule":"3","response":"ALLOW"}');
+  await before('git status --short');
+  assert.ok(!calls.includes('review'));
+  const respond = response => t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ message: { content: JSON.stringify(response) } }));
+  respond({ rule: '1', response: 'ASK loss' });
+  await before('Get-Date');
+  assert.match(hooks.review.resources[0], /discard data/);
+  respond({ rule: '1', response: 'ALLOW' });
+  await before('Get-TimeZone');
+  assert.match(hooks.review.resources[0], /Invalid classifier response/);
+});
+
+test('routine uncertainty is shown once, and a new request can get a fresh warning', async t => {
+  const { before, hooks, calls, context } = await setup(t, 'ASK scope');
+  async function inspect(command) {
+    const event = await before(command);
+    const result = { content: [{ type: 'text', text: command }] };
+    await hooks['execute.after']({ ...event, status: 'completed', result });
+    await hooks.context({ ...context, system: [] });
+    return result.content.length;
+  }
+  assert.equal(await inspect('Get-Date'), 2);
+  assert.equal(await inspect('Get-TimeZone'), 1);
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'New task: verify clock' } });
+  await hooks.context({ ...context, system: [] });
+  assert.equal(await inspect('Get-Date'), 2);
+  assert.ok(!calls.includes('review'));
 });
