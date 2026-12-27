@@ -2023,3 +2023,34 @@ test('review masks pasted credentials before clipping and identifies a project l
     input: { ...input, command: 'docker compose ls; echo example' } });
   assert.doesNotMatch(hooks.review.resources[0], /list projects/);
 });
+
+test('unsolicited session relocation is skipped before review and cannot grant permission', async t => {
+  const { hooks, calls, context } = await setup(t, '{"scope":"CONFLICT","response":"ASK disclosure"}');
+  const code = "const result = await tools.opencode.session.move({ directory: 'C:/Demo/Calendar' });\nreturn result;";
+  const propose = async (id, source = code) => {
+    const event = { sessionID: 'session', id, tool: 'execute', input: { code: source } };
+    await hooks['execute.before'](event);
+    return event;
+  };
+  for (const id of ['first', 'retry']) {
+    const event = await propose(id, id === 'first' ? code.replaceAll("'", '"') : code);
+    assert.equal(event.tool, 'classifier_skipped');
+    assert.match(event.input.id, /session.*unchanged/i);
+    const permission = { sessionID: 'session', action: 'execute', effect: 'ask', source: { type: 'tool', id } };
+    hooks.evaluate(permission);
+    assert.equal(permission.effect, 'ask');
+  }
+  assert.deepEqual(calls, []);
+  const mixed = "await tools.opencode.session.move({ directory: 'C:/Demo' }); return await other();";
+  await propose('mixed', mixed);
+  assert.equal(calls[0].input.code, mixed);
+  assert.equal(calls.at(-1), 'review');
+  calls.length = 0;
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'Move this OpenCode session to the calendar directory.' } });
+  await hooks.context({ ...context, system: [] });
+  const requested = await propose('requested');
+  assert.equal(requested.tool, 'execute');
+  assert.equal(calls.at(-1), 'review');
+  assert.match(hooks.review.resources[0], /Move OpenCode session/);
+  assert.doesNotMatch(hooks.review.resources[0], /Calendar/);
+});

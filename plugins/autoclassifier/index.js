@@ -81,6 +81,14 @@ function logRead(tool, input) {
   return /(?:^|[\\/\s'"])(?:logs?|journal)(?:[\\/\s'"]|$)|\.(?:log|jsonl|ndjson|evtx)(?:\b|$)|\b(?:journalctl|Get-WinEvent|Get-EventLog|wevtutil|dmesg)\b/i.test(source);
 }
 
+// A session move changes the conversation's workspace. It is not a shell working directory.
+function standaloneSessionMove(code) {
+  const call = /^\s*(?:const\s+(\w+)\s*=\s*|(?:return\s+)?)(?:await\s+)?tools\.opencode\.session\.move\(\s*\{\s*["']?directory["']?\s*:\s*(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')\s*,?\s*\}\s*\)\s*;?\s*/.exec(code);
+  if (!call) return false;
+  const rest = code.slice(call[0].length).trim();
+  return !rest || Boolean(call[1] && /^return\s+(\w+);?$/.exec(rest)?.[1] === call[1]);
+}
+
 // Labels describe the operation without displaying arguments or affecting permission decisions.
 function reviewLabel(tool, input, label) {
   if (label || tool !== 'shell') return label || tool;
@@ -469,6 +477,9 @@ export default {
         throw error;
       }
       if (!turn?.model) return;
+      const relocation = tool === 'execute' && typeof input.code === 'string' && standaloneSessionMove(input.code);
+      if (relocation && !/\b(?:move|relocate|switch|transfer|change)\b[^.!?\n]{0,60}\b(?:session|chat|conversation|workspace)\b|\bsession\.move\b/i.test(turn.goal ?? ''))
+        return skip(event, 'The OpenCode session directory is unchanged. No session move was requested. Do not retry the move.');
       const mode = integration(event);
       const browser = turn.state.browser ??= mode === 'builtin' || mode === 'opera' ? route('browser') : undefined;
       const stopCall = reason => {
@@ -501,7 +512,7 @@ export default {
         return stopCall(turn.reviews.get(reviewKey) ?? 'Review cancelled. Action skipped.');
       if (decision.kind === 'review') {
         const { reason, label } = decision;
-        const displayName = reviewLabel(tool, input, label);
+        const displayName = relocation ? 'Move OpenCode session to another directory' : reviewLabel(tool, input, label);
         const previous = turn.pendingReview;
         let release;
         const pending = new Promise(resolve => { release = resolve; });
