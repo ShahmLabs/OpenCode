@@ -480,12 +480,47 @@ test('tool advice follows evidence without repeating, altering output or hiding 
   }
 });
 
-test('exhausted or unavailable correction still returns control through native tool results', async t => {
+test('primary requests separate effort strategies and recover from diagnostic replay with a real action', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const tools = ['read', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));
+  const messages = [{ role: 'system', content: 'Original rules.' }, { role: 'user', content: 'Check the file.' }];
+  for (const id of ['format', 'unchanged', 'reproduce']) {
+    messages.push({ role: 'assistant', tool_calls: [{ id, function: { name: 'tool_feedback', arguments: JSON.stringify({ id }) } }] },
+      { role: 'tool', tool_call_id: id, content: 'stale diagnostic' });
+  }
+  const url = 'http://127.0.0.1:11434/v1/chat/completions';
+  for (const [reasoning_effort, expected] of [['high', /directly/], ['xhigh', /distinguishes/], ['ultra', /counterexample/]]) {
+    const event = { sessionID: 'session', kind: 'primary', request: new Request(url, { method: 'POST',
+      body: JSON.stringify({ tools, messages, reasoning_effort }) }) };
+    await hooks['http.request'](event);
+    const body = await event.request.clone().json();
+    assert.equal(body.reasoning_effort, reasoning_effort);
+    assert.match(body.messages[0].content, /^Original rules/);
+    assert.match(body.messages[0].content, expected);
+    assert.deepEqual(body.messages[1], messages[1]);
+    assert.equal(body.messages.length, 3);
+    assert.match(body.messages[2].content, /structured tool/);
+    assert.deepEqual(body.tools, [tools[0]]);
+    assert.doesNotMatch(JSON.stringify(body), /tool_feedback|stale diagnostic/);
+    if (reasoning_effort !== 'xhigh') continue;
+    const read = { id: 'ok', type: 'function', function: { name: 'read', arguments: '{"path":"fixture.txt"}' } };
+    fetch.mock.mockImplementation(async (_, options) => {
+      assert.doesNotMatch(options.body, /tool_feedback/);
+      return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [read] } }] });
+    });
+    event.response = Response.json({ choices: [{ finish_reason: 'tool_calls', message: messages.at(-2) }] });
+    await hooks['http.response'](event);
+    const [choice] = (await event.response.json()).choices;
+    assert.equal(choice.message.tool_calls[0].function.name, 'read');
+  }
+});
+
+test('unavailable correction does not manufacture repeated tool results', async t => {
   const { hooks, calls } = await setup(t, 'ALLOW');
   const sessionID = 'session';
   const tools = ['execute', 'read', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));
   fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 3; i++) {
     await hooks.context({ sessionID, model: { id: 'active-model' }, messages: [], system: [] });
     const request = new Request('http://127.0.0.1:11434/v1/chat/completions', {
       method: 'POST', body: JSON.stringify({ messages: [], tools, stream: true }),
@@ -497,12 +532,21 @@ test('exhausted or unavailable correction still returns control through native t
       { headers: { 'content-type': 'text/event-stream' } }) };
     await hooks['http.response'](event);
     const output = await event.response.text();
-    assert.match(output, /"name":"tool_feedback"/);
-    assert.match(output, /"finish_reason":"tool_calls"/);
-    assert.doesNotMatch(output, /MASKED|browser.fill|finish_reason":"stop"/);
+    assert.doesNotMatch(output, /MASKED|browser.fill/);
+    if (i < 2) {
+      assert.match(output, /"name":"tool_feedback"/);
+      assert.match(output, /"finish_reason":"tool_calls"/);
+    } else {
+      assert.doesNotMatch(output, /tool_feedback/);
+      assert.match(output, /"finish_reason":"stop"/);
+      assert.ok(output.includes(repairUnavailable));
+    }
   }
   assert.equal(fetch.mock.callCount(), 1);
-  assert.deepEqual(calls, []);
+  hooks.history = [{ type: 'assistant', content: [{ type: 'text', text: repairUnavailable }] }];
+  await hooks['experimental.idle']({ sessionID, background: [] });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /Continue independent work/);
 });
 
 test('a provider repair failure resumes once, and a superseding user prompt cancels the redirect', async t => {

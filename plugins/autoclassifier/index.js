@@ -21,7 +21,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
+import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browseStatus, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
@@ -30,6 +30,12 @@ import { applyPermission, shellParameterIssue, reviewedElements, reviewedResourc
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
+
+const strategies = new Map([
+  ['high', 'Follow the best-supported approach. Verify the result directly against the request.'],
+  ['xhigh', 'For uncertain decisions, compare plausible explanations. Choose a check that distinguishes them. If the result contradicts your prediction, revise the explanation before acting again.'],
+  ['ultra', 'For complex work, identify constraints and competing approaches. Challenge the leading approach with a counterexample. Independently verify critical assumptions and review the result against the original constraints. Reuse existing evidence where sufficient.'],
+]);
 
 const skippedTool = 'classifier_skipped';
 
@@ -148,15 +154,13 @@ export default {
     const diagnostics = new WeakMap();
     const recoveredThinking = new WeakSet();
     const resumeThinking = 'Reasoning repeated before an action. Continue from verified results without replaying completed work. Choose a new step or give the supported answer.';
-    const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified. Never call tool_feedback yourself.';
+    const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified.';
     const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and continue independent work. Never request secrets in chat.';
     const formatHint = 'The previous action did not run. If a tool is needed, use an advertised function via structured tool calling. Otherwise answer from verified evidence. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
-    const failedRepair = 'The proposed action did not run and automatic correction was unsuccessful. Use the last confirmed result. Distinguish a missing input from an incorrect tool call. Avoid repeating inspections without a state change. If only user interaction remains, ask for that specific step.';
-    const unchangedAction = 'Proposal not executed. No new evidence since the previous diagnostic.';
     const feedback = new Map([
       [resumeThinking, 'reasoning-loop'], [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
-      [changeRoute, 'change-route'], [changeAuth, 'change-auth'], [failedRepair, 'repair-failed'], [unchangedAction, 'unchanged'],
+      [changeRoute, 'change-route'], [changeAuth, 'change-auth'],
     ]);
     const store = id => checkpoint(id, ctx.location?.directory);
     const controller = new AbortController();
@@ -193,12 +197,52 @@ export default {
         execute: async ({ id }) => ({ isError: true, content: [{ type: 'text', text: /^Skipped\b/.test(id) ? id : 'Skipped. ' + id }] }),
       });
     });
-    await ctx.session.hook('http.request', event => {
+    await ctx.session.hook('http.request', async event => {
       const turn = turns.get(event.sessionID);
       const state = turn?.state;
-      if (event.kind !== 'primary' || !state?.correction || state.restricted || !unchanged(state)) return runHelper(event);
-      // A correction of a file-only report can reuse the checked rows verbatim.
-      respond(event, { role: 'assistant', content: state.correction }, 'stop');
+      if (event.kind !== 'primary' || event.agent === 'helper' || !state) return runHelper(event);
+      if (state.correction && !state.restricted && unchanged(state)) {
+        return respond(event, { role: 'assistant', content: state.correction }, 'stop');
+      }
+      if (event.request?.url !== 'http://127.0.0.1:11434/v1/chat/completions') return;
+      const body = await event.request.clone().json();
+      const strategy = strategies.get(body.reasoning_effort);
+      // Keep diagnostics registered in OpenCode, but never offer them as model actions.
+      turn.nativeFeedback = body.tools?.some(t => t.function?.name === 'tool_feedback');
+      if (turn.nativeFeedback) {
+        body.tools = body.tools.filter(t => t.function?.name !== 'tool_feedback');
+        if (!body.tools.length) {
+          delete body.tools;
+          delete body.tool_choice;
+          delete body.parallel_tool_calls;
+        }
+      }
+      // Remove paired diagnostic exchanges so they cannot become examples to imitate.
+      let hint;
+      const messages = [];
+      for (let i = 0; i < body.messages.length; i++) {
+        const message = body.messages[i];
+        const call = message.role === 'assistant' && message.tool_calls?.length === 1 && message.tool_calls[0];
+        const next = body.messages[i + 1];
+        if (call?.function?.name === 'tool_feedback' && call.id && next?.role === 'tool' && next.tool_call_id === call.id) {
+          let id;
+          try { id = JSON.parse(call.function.arguments).id; } catch {}
+          hint = [...feedback].find(([, code]) => code === id)?.[0] ?? hint ?? changeRoute;
+          i++;
+          continue;
+        }
+        hint = undefined;
+        messages.push(message);
+      }
+      if (strategy) {
+        const first = messages[0];
+        if (first?.role === 'system' && typeof first.content === 'string') first.content += '\n' + strategy;
+        else messages.unshift({ role: 'system', content: strategy });
+      }
+      if (hint) messages.push({ role: 'user', content: hint });
+      body.messages = messages;
+      event.request = new Request(event.request, { body: JSON.stringify(body) });
+      event.request.headers.delete('content-length');
     }, { providerID: 'ollama' });
     await ctx.session.hook('http.response', async event => {
       if (!event.response?.ok || event.agent === 'helper') return;
@@ -207,23 +251,26 @@ export default {
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
-      const diagnostic = message => ({ call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
-        function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(message) ?? 'format' }) } } });
-      const retry = async hint => {
+      const nativeFeedback = turn?.nativeFeedback || body.tools?.some(t => t.function?.name === 'tool_feedback');
+      let internal;
+      const diagnostic = message => {
+        internal = { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
+          function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(message) ?? 'format' }) } };
+        return { call: internal };
+      };
+      const retry = async (hint, replay = false) => {
         if (!turn?.model || turn.state.restricted || turn.clarify ||
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
             !body.tools?.length || ![undefined, 'auto'].includes(body.tool_choice)) return;
         event.request.signal.throwIfAborted();
-        const nativeFeedback = body.tools.some(t => t.function?.name === 'tool_feedback');
         // The diagnostic already reaches the model as a tool result.
         if (nativeFeedback && turn.warning === hint) delete turn.warning;
         const redirect = () => {
-          if (nativeFeedback) return diagnostic(newAdvice(turn.state, failedRepair) ? failedRepair : unchangedAction);
           if (!redirected.has(turn.state)) turn.redirect = hint;
         };
         // Limit automatic correction, not the agent's next decision.
         const previous = diagnostics.get(turn.state);
-        if (nativeFeedback && previous !== 'redirected') {
+        if (!replay && nativeFeedback && previous !== 'redirected') {
           diagnostics.set(turn.state, previous ? 'redirected' : hint);
           if (previous === hint) hint = hint === continueAuth ? changeAuth : changeRoute;
           return diagnostic(hint);
@@ -237,13 +284,15 @@ export default {
         event.request.signal.throwIfAborted();
         if (turns.get(event.sessionID) !== turn) return;
         if (!result || formatNotice(result.content) || (result.call && !prepareCalls([result.call]).length)) {
-          return redirect() ?? { content: result?.content || noAction };
+          redirect();
+          return { content: result?.content || noAction };
         }
         return result;
       };
       const validate = async proposed => {
-        let hint;
-        const calls = prepareCalls(proposed, (alone, reason) => {
+        let hint = formatHint;
+        const actions = proposed.filter(call => call === internal || call.function?.name !== 'tool_feedback');
+        const calls = prepareCalls(actions, (alone, reason) => {
           if (reason === 'format') {
             hint = formatHint;
           } else if (reason === 'timer' || reason === 'browser-ref' || reason === 'browser-css') {
@@ -255,7 +304,7 @@ export default {
           }
         });
         if (calls.length) return { calls };
-        const result = await retry(hint);
+        const result = await retry(hint, !actions.length);
         return { calls: result?.call ? [result.call] : [], content: result?.content };
       };
       if (type.includes('text/event-stream')) {
@@ -263,7 +312,7 @@ export default {
           if (event.request.signal.aborted || turns.get(event.sessionID) !== turn) return;
           if (planCycle || turn.memoryPaused || turn.state.restricted || recoveredThinking.has(turn.state) ||
               ![undefined, 'auto'].includes(body.tool_choice) ||
-              !body.tools?.some(t => t.function?.name === 'tool_feedback')) {
+              !nativeFeedback) {
             turn.loopStopped = true;
             return 'stop';
           }
