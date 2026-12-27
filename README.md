@@ -53,3 +53,13 @@ Task checkpoints live under `D:\AI\OpenCode\Runtime\state\workflow`. They includ
 Run the targeted Node tests in `acceptance/verification` for autoclassifier, shell-policy, recovery, browser-routing, guardian-desktop-denial and title. Run `windows-mcp-stop.py` in the installed Windows MCP environment. Pass the installed Desktop CLI to `verify-deferred-titles.py --opencode-executable` and to `verify-context-reload.py` followed by the active profile and repository paths.
 
 For rollback, wait for idle sessions and no pending permissions or forms. Restore the maintained files from the saved revision and the matching active profile, shell policy, instructions and Windows MCP script from the deployment backup. Restart both watchdogs and the shared service. Restore only affected files and preserve unrelated changes.
+
+
+## Public distribution
+
+This export omits the local skill library, training records, held-out conversations and patch archives. Supply your own runtime settings.
+
+
+## Deployment notes
+
+Local benchmark prompts and deployment evidence are excluded from this public profile.
