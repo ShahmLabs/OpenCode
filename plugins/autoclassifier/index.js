@@ -34,7 +34,7 @@ import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js'
 const strategies = new Map([
   ['high', 'Follow the best-supported approach. Verify the result directly against the request.'],
   ['xhigh', 'For uncertain decisions, compare plausible explanations. Choose a check that distinguishes them. If the result contradicts your prediction, revise the explanation before acting again.'],
-  ['ultra', 'For complex work, identify constraints and competing approaches. Challenge the leading approach with a counterexample. Independently verify critical assumptions and review the result against the original constraints. Reuse existing evidence where sufficient.'],
+  ['ultra', 'Before answering, check the result against the original constraints using an independent method. For calculations, substitute the actual values into each decision condition and reconcile totals. For diagnoses, look for a counterexample and distinguish evidence from assumptions. Resolve contradictions before reporting. Keep the requested scope and format.'],
 ]);
 
 const skippedTool = 'classifier_skipped';
@@ -208,6 +208,11 @@ export default {
       if (event.request?.url !== 'http://127.0.0.1:11434/v1/chat/completions') return;
       const body = await event.request.clone().json();
       const strategy = strategies.get(body.reasoning_effort);
+      // AWAC Ultra runs a hidden full draft before every tool selection and answer.
+      // Keep OpenCode's Ultra review strategy with the same single-pass token limits.
+      if (body.reasoning_effort === 'ultra' && body.model === 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs') {
+        body.reasoning_effort = 'xhigh';
+      }
       // Keep diagnostics registered in OpenCode, but never offer them as model actions.
       turn.nativeFeedback = body.tools?.some(t => t.function?.name === 'tool_feedback');
       if (turn.nativeFeedback) {

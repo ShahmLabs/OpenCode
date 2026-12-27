@@ -513,10 +513,10 @@ test('primary requests separate effort strategies and recover from diagnostic re
   const url = 'http://127.0.0.1:11434/v1/chat/completions';
   for (const [reasoning_effort, expected] of [['high', /directly/], ['xhigh', /distinguishes/], ['ultra', /counterexample/]]) {
     const event = { sessionID: 'session', kind: 'primary', request: new Request(url, { method: 'POST',
-      body: JSON.stringify({ tools, messages, reasoning_effort }) }) };
+      body: JSON.stringify({ model: 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs', tools, messages, reasoning_effort }) }) };
     await hooks['http.request'](event);
     const body = await event.request.clone().json();
-    assert.equal(body.reasoning_effort, reasoning_effort);
+    assert.equal(body.reasoning_effort, reasoning_effort === 'ultra' ? 'xhigh' : reasoning_effort);
     assert.match(body.messages[0].content, /^Original rules/);
     assert.match(body.messages[0].content, expected);
     assert.deepEqual(body.messages[1], messages[1]);
