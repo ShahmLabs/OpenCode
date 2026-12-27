@@ -86,7 +86,13 @@ export function browserInspection(tool, input, goal = '') {
   const code = input.code.trim();
   if (/^(?:return\s+)?(?:await\s+)?tools\.browse\.(?:status|tabs)\(\s*(?:\{\s*\})?\s*\);?$/.test(code)) return true;
   if (/^return\s+\(\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*\}\s*\)\s*\)\.content;?$/.test(code)) return true;
-  const open = /^(?:return\s+)?(?:await\s+)?tools\.browser\.(?:tabs\.open\(\s*\{\s*|navigate\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*,\s*)url\s*:\s*(["'])([^"']+)\1\s*\}\s*\);?$/.exec(code);
+  const tab = /^const\s+tab\s*=\s*\{\s*id\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*\}\s*;\s*/.exec(code);
+  if (tab) {
+    const read = code.slice(tab[0].length).replace(/^await\s+tools\.browser\.wait\(\s*\{\s*tabID\s*:\s*tab\.id\s*\}\s*\)\s*;\s*/, '');
+    return /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*tab\.id\s*\}\s*\)\s*;\s*return\s+\1\.content;?$/.test(read);
+  }
+  const summary = /^const\s+tab\s*=\s*await\s+(tools\.browser\.tabs\.open\([^;]+\))\s*;\s*return\s+\{\s*id:\s*tab\.id,\s*title:\s*tab\.title,\s*url:\s*tab\.url\s*\};?$/.exec(code);
+  const open = /^(?:return\s+)?(?:await\s+)?tools\.browser\.(?:tabs\.open\(\s*\{\s*|navigate\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*,\s*)url\s*:\s*(["'])([^"']+)\1\s*\}\s*\);?$/.exec(summary?.[1] ?? code);
   if (open) return requestedPage(open[2], goal);
   return /^(?:return\s+)?(?:await\s+)?tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);?$/.test(code) ||
     /^const\s+tabs\s*=\s*await\s+tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);\s*return\s+tabs(?:\.length)?;?$/.test(code);

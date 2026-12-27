@@ -33,6 +33,13 @@ test('catalog browser reads and requested pages avoid review without faking a re
   const goal = 'Read https://example.org/docs';
   const open = { code: 'return await tools.browser.tabs.open({url:"https://example.org/docs"});' };
   assert.ok(browserInspection('execute', open, goal));
+  const summary = { code: 'const tab = await tools.browser.tabs.open({ url: "https://example.org/docs" }); return { id: tab.id, title: tab.title, url: tab.url };' };
+  assert.ok(browserInspection('execute', summary, goal));
+  assert.ok(!browserInspection('execute', summary, 'Another page'));
+  const wait = 'const tab = { id: "tab-1" }; await tools.browser.wait({ tabID: tab.id }); ';
+  const read = 'const snapshot = await tools.browser.snapshot({ tabID: tab.id }); return snapshot.content;';
+  assert.ok(browserInspection('execute', { code: wait + read }));
+  assert.ok(!browserInspection('execute', { code: wait + 'tools.browser.click({});' + read }));
   assert.ok(browserInspection('browser.navigate', { tabID: 'tab1', url: 'https://example.org/docs' }, goal));
   assert.ok(browserInspection('execute', { code: 'return await tools.browse.status();' }));
   assert.ok(!inventoryProbe('execute', { code: 'return await tools.browse.status();' }));
