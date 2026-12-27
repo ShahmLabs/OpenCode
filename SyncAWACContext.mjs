@@ -64,7 +64,7 @@ if (context === undefined) {
 }
 
 context = Math.min(context, capacity);
-config.compaction.buffer = context === 131072 ? '40%' : '5%';
+config.compaction.buffer = context === 131072 ? '15%' : '5%';
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
 const deferredTitle = new URL('./plugins/deferred-title/', import.meta.url).href;
 const classifier = new URL('./plugins/autoclassifier/', import.meta.url).href;

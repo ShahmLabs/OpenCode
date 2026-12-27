@@ -75,7 +75,7 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
             $active = $null
         }
         $limit = $active.providers.ollama.models.$model.limit
-        $buffer = if ($context -eq 131072) { '40%' } else { '5%' }
+        $buffer = if ($context -eq 131072) { '15%' } else { '5%' }
         if ($limit.context -eq $context -and $limit.input -eq $context -and
             $active.compaction.auto -eq $true -and $active.compaction.buffer -eq $buffer) { return }
     }

@@ -140,7 +140,7 @@ def verify(executable, profile, workspace, watchdog):
                         resident["context_length"] = 131072
                         synchronize(watchdog, source, config_file)
                         original = config_file.read_bytes()
-                        assert json.loads(original)["compaction"]["buffer"] == "40%"
+                        assert json.loads(original)["compaction"]["buffer"] == "15%"
                         synchronize(watchdog, source, config_file)
                         if config_file.read_bytes() != original:
                             raise RuntimeError("The matching context unexpectedly rewrote the profile.")
@@ -197,7 +197,7 @@ def verify(executable, profile, workspace, watchdog):
                             matched = bool(observed and observed.get("context") == observed.get("input") == context)
                             written = json.loads(config_file.read_text(encoding="utf-8-sig"))
                             assert written["model"] == config["model"]
-                            assert written["compaction"]["buffer"] == ("40%" if context == 131072 else "5%")
+                            assert written["compaction"]["buffer"] == ("15%" if context == 131072 else "5%")
                             compaction = any(isinstance(url, str) and url.endswith("/plugins/compaction-64k/")
                                              for url in written.get("plugins", []))
                             if compaction != (context == 65536):
