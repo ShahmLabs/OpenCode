@@ -5,10 +5,13 @@ import { browserInspection } from './browser.js';
 // Only fixed scalar state fields. Filtering a complete dump may still expose secrets.
 const scalarInspection = /^docker(?:\.exe)? inspect (?:--help|--format(?:=| )(["'])\{\{\.State\.(?:Status|Running|ExitCode|Paused|Restarting|OOMKilled)\}\}\1 [a-zA-Z0-9][a-zA-Z0-9_.-]*)$/;
 
+// Fixed status columns only. Other templates can expose commands and environment data.
+const statusTable = /^docker(?:\.exe)? ps(?: -a)?(?: --filter (["'])name=[a-zA-Z0-9][a-zA-Z0-9_.-]*\1)? --format (["'])table \{\{\.Names\}\}\\t\{\{\.Status\}\}\2$/;
+
 // Only downgrade ambiguity when the entire operation is a routine observation.
 function routineObservation(tool, input) {
   if (tool === 'shell' && !input.cwd && !input.workdir && !input.background) {
-    return scalarInspection.test(input.command) ||
+    return scalarInspection.test(input.command) || statusTable.test(input.command) ||
       /^(?:where\.exe [\w.-]+|docker(?:\.exe)? (?:ps|volume ls|network ls|compose(?: -f (?:"[\w .:/\\-]+"|'[\w .:/\\-]+'|[\w.:/\\-]+))* ps))$/i.test(input.command) ||
       /^cd (?:"[\w .:/\\-]+"|'[\w .:/\\-]+'|[\w.:/\\-]+) && git status(?: --short)?$/i.test(input.command) ||
       /^git (?:status(?: --short)?|diff --stat|branch --show-current)$/i.test(input.command);

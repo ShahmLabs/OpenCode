@@ -2091,6 +2091,27 @@ test('Guardian advises on scalar status checks and still reviews broad container
   }
 });
 
+test('fixed status tables skip inference but never grant native permission or cover other effects', async t => {
+  const { hooks, calls, before } = await setup(t, 'ASK disclosure');
+  const status = 'docker ps -a --filter "name=demo-1" --format "table {{.Names}}\\t{{.Status}}"';
+  for (const command of [status, status.replace(' -a', ''), status.replace(' --filter "name=demo-1"', '')]) {
+    const event = await before(command);
+    assert.equal(event.tool, 'shell');
+    const permission = { action: 'shell', sessionID: 'session', effect: 'ask', resources: [command],
+      source: { type: 'tool', id: event.id } };
+    hooks.evaluate(permission);
+    assert.equal(permission.effect, 'ask');
+  }
+  assert.deepEqual(calls, []);
+  for (const command of [status + '; Get-Date', status + ' > output.txt', status.replace('demo-1', '$name'),
+    status.replace('.Status', '.Command'), 'docker logs demo', 'docker inspect demo', 'docker run demo']) {
+    const decision = await createPolicy().decide({ tool: 'shell', input: { command } },
+      { goal: 'Check status', state: { directory: process.cwd() } }, undefined, () => false, new AbortController());
+    assert.equal(decision.kind, 'review', command);
+    assert.equal(calls.at(-1).input.command, command);
+  }
+});
+
 test('static inspection avoids inference without granting native permission', async t => {
   const { hooks, calls, before } = await setup(t, 'ASK scope');
   const event = await before('Get-Date');
