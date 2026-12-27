@@ -29,18 +29,22 @@ const web = /\b(?:browse|browser|website|webpage|research|documentation|web sear
 export const signIn = /\b(?:(?:sign|log)[ -]?in(?:to)?|authenticate|credentials?|password|api key)\b/i;
 
 export function route(goal) {
-  if (/\b(?:windows[ -]mcp|native windows app)\b/i.test(goal)) return { order: ['desktop'] };
+  const desktop = /\b(?:windows[ -]mcp|native windows app|desktop control)\b/i;
+  const explicitDesktop = /(?:^|\b(?:use|via|with|using|resume|enable)\s+)(?:windows[ -]mcp|desktop control)\b/i;
+  const browserOnly = /\b(?:instead of|rather than|not|without|avoid|stop|never use|do not use|don't use|why (?:did you use|are you using))\s+(?:using\s+)?(?:windows[ -]mcp|desktop control)\b/i;
+  if (desktop.test(goal) && !browserOnly.test(goal) && (!web.test(goal) || explicitDesktop.test(goal)))
+    return { order: ['desktop'] };
   if (/\b(?:built[- ]in|in[- ]app) browser\b/i.test(goal)) return { order: ['builtin'] };
   if (signIn.test(goal) && /\b(?:my (?:[\w.-]+ ){0,3}(?:account|browser|profile|session)|saved (?:login|password)|password manager|opera(?: gx)?)\b/i.test(goal))
     return { order: ['opera'] };
   if (personal.test(goal)) {
     const portable = /https?:\/\//i.test(goal) && !/\b(?:opera|extension|account|session|tab|logged|only)\b/i.test(goal);
-    return { order: portable ? ['opera', 'builtin', 'desktop'] : ['opera'] };
+    return { order: portable ? ['opera', 'builtin'] : ['opera'] };
   }
   if (/^(?:please\s+)?(?:sign|log)\s+(?:me\s+)?in(?:to|\s+(?:at|to))\s+/i.test(goal.trim()) &&
       !/\b(?:cli|shell|terminal|command line|api)\b/i.test(goal))
     return { order: ['opera'] };
-  if (web.test(goal)) return { order: ['builtin', 'opera', 'desktop'] };
+  if (web.test(goal) || browserOnly.test(goal)) return { order: ['builtin', 'opera'] };
 }
 
 export function integration({ tool, input }) {

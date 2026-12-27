@@ -17,7 +17,7 @@
  * Recovery: Restore a verified checkpoint before resuming.
  * Example: Load through the OpenCode plugin configuration
  */
-import { controlError, inventoryConnection, inventoryProbe } from './browser.js';
+import { controlError, inventoryConnection, inventoryProbe, route } from './browser.js';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -57,7 +57,11 @@ export function checkpoint(sessionID, directory) {
 export function restore(previous, saved, goal) {
   if (previous || !saved || (goal && !resume.test(goal.trim()) &&
       !/^(?:no\b|actually|also|and\b|instead|continue\b|correction\b|please also)/i.test(goal.trim()))) return previous;
-  return { ...saved, failures: new Map(saved.failures), versions: new Map(), missing: new Set(),
+  // Older browser checkpoints included desktop control as their last fallback.
+  let browser = saved.browser;
+  if (browser?.order.includes('desktop') && route(saved.goal ?? '')?.order[0] !== 'desktop')
+    browser = { ...browser, order: browser.order.filter(mode => mode !== 'desktop') };
+  return { ...saved, browser, failures: new Map(saved.failures), versions: new Map(), missing: new Set(),
     sources: new Set(), numbers: new Map(), fields: new Map(), report: !!saved.files };
 }
 

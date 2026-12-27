@@ -43,7 +43,7 @@ test('catalog browser reads and requested pages avoid review without faking a re
 
 test('select the requested browser context and preserve personal sessions', () => {
   for (const prompt of ['research this project', 'test the website', 'read this documentation']) {
-    assert.deepEqual(route(prompt).order, ['builtin', 'opera', 'desktop']);
+    assert.deepEqual(route(prompt).order, ['builtin', 'opera']);
   }
   for (const prompt of ['use Opera GX', 'my browser', 'check my current tab', 'my logged-in account', 'my open website']) {
     const state = route(prompt);
@@ -54,7 +54,7 @@ test('select the requested browser context and preserve personal sessions', () =
   }
   assert.equal(integration({ tool: 'execute', input: { code: 'tools.browser.tabs.list({})' } }), 'builtin');
   assert.equal(integration({ tool: 'browse_tabs' }), 'opera');
-  assert.deepEqual(route('Read https://example.org in my browser').order, ['opera', 'builtin', 'desktop']);
+  assert.deepEqual(route('Read https://example.org in my browser').order, ['opera', 'builtin']);
   assert.deepEqual(route('Read https://example.org in my logged-in account').order, ['opera']);
   assert.equal(integration({ tool: 'execute', input: { code: 'return tools["browse"].tabs({})' } }), 'opera');
   const standalone = route('test the website');
@@ -63,6 +63,17 @@ test('select the requested browser context and preserve personal sessions', () =
   failure(standalone, 'builtin', "Unknown tool 'browser.tabs.list'");
   assert.equal(standalone.order[0], 'opera');
   assert.equal(integration({ tool: 'windows-mcp_OpenApp' }), 'desktop');
+});
+
+test('browser fallback never switches to Windows input', () => {
+  const state = route('control my browser at https://example.org');
+  failure(state, 'opera', 'unsupported browser');
+  failure(state, 'builtin', 'built-in browser unavailable');
+  assert.deepEqual(state.order, ['builtin']);
+  assert.equal(state.detached, true);
+  assert.deepEqual(route('Why did you use Windows MCP? Use my browser').order, ['opera']);
+  assert.deepEqual(route('use my browser instead of Windows MCP').order, ['opera']);
+  assert.deepEqual(route('Use Windows MCP to inspect the browser window').order, ['desktop']);
 });
 
 test('sign-in requests preserve the requested profile without rerouting CLI work', () => {

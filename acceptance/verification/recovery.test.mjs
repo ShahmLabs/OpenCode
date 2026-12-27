@@ -23,6 +23,16 @@ import { join } from 'node:path';
 import { checkCall, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
 import { pageContext, outcome, start, recoveryContext, restore, reconcile, checkpoint } from '../../plugins/autoclassifier/recovery.js';
 
+test('resuming a web task removes legacy desktop fallback and preserves explicit choices', () => {
+  const saved = { goal: 'Read a website', browser: { order: ['opera', 'desktop'] } };
+  assert.deepEqual(restore(null, saved).browser.order, ['opera']);
+  saved.browser.order = [];
+  assert.deepEqual(restore(null, saved).browser.order, []);
+  saved.browser.order = ['desktop'];
+  saved.goal = 'Use Windows MCP';
+  assert.deepEqual(restore(null, saved).browser.order, ['desktop']);
+});
+
 const shell = command => ({ tool: 'shell', input: { command }, status: 'completed', result: {
   metadata: { exit: 0 }, content: [{ type: 'text', text: '{"error":"invalid configuration"}' }],
 } });
