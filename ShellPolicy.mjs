@@ -77,11 +77,22 @@ function installedVersionQuery(raw) {
   return false;
 }
 
-export function shellDecision(command, resources, cwd) {
+function shellDenial(command, resources) {
   const inputs = [command, ...resources].filter(value => typeof value === 'string');
-  if (inputs.some(value => diskOrHostChange.test(value) || destructiveGit.test(value) || recursiveRemoval.test(value))) {
-    return 'deny';
-  }
+  if (inputs.some(value => diskOrHostChange.test(value)))
+    return 'Disk or power commands can erase data or interrupt the computer. Inspect device or power status instead.';
+  if (inputs.some(value => destructiveGit.test(value)))
+    return 'A hard reset or forced clean can discard local work. Inspect the diff and untracked files first.';
+  if (inputs.some(value => recursiveRemoval.test(value)))
+    return 'Recursive forced removal could delete a directory tree. List and verify the affected paths first.';
+}
+
+export function shellDecision(command, resources = [], cwd) {
+  if (shellDenial(command, resources)) return 'deny';
+  return inspectionDecision(command, resources, cwd);
+}
+
+function inspectionDecision(command, resources, cwd) {
   if (typeof command !== 'string' || /[\r\n]/.test(command) || resources.length !== 1) return 'ask';
   const raw = command.trim();
   if (raw !== resources[0]) return 'ask';
@@ -93,6 +104,52 @@ export function shellDecision(command, resources, cwd) {
   const segments = (match[1] ?? match[2]).split(/[/\\]/);
   return segments.every(segment => segment !== '.' && safePathSegment.test(segment)) && regularLocalPath(cwd, segments)
     ? 'allow' : 'ask';
+}
+
+export function shellRequest(input, location) {
+  const { command, cwd, workdir } = input;
+  const requested = cwd !== undefined && workdir !== undefined && cwd !== workdir
+    ? undefined : cwd ?? workdir ?? location;
+  const offset = typeof location === 'string' && typeof requested === 'string'
+    ? relative(location, requested) : undefined;
+  const directory = offset !== undefined && offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset)
+    ? requested : undefined;
+  return { tool: 'shell', command, directory, kind: 'static' };
+}
+
+// Both host adapters use the same precedence. Native resource denials always win.
+// A reviewed action is bound to its invocation, never to the program name.
+export function applyPermission(event, call) {
+  if (event.effect === 'deny' || event.action === 'review') return;
+  const resources = event.resources ?? [];
+  const shell = event.action === 'shell';
+  if (shell) {
+    const reason = shellDenial(call?.command, resources);
+    if (reason) {
+      event.effect = 'deny';
+      event.message = 'Shell policy blocked this operation. ' + reason + ' Use a safe alternative and preserve the denial across tools.';
+      return;
+    }
+  }
+  if (event.effect !== 'ask' || event.source?.type !== 'tool') return;
+  if (call && call.tool !== event.action) return;
+  if (event.source.messageID && call?.messageID !== event.source.messageID) return;
+  if (call?.kind === 'allow') {
+    if (shell && event.resources && (resources.length !== 1 || resources[0] !== call.command)) return;
+    event.effect = 'allow';
+    return;
+  }
+  if (!shell || (call && call.kind !== 'static')) return;
+  if (call && inspectionDecision(call.command, resources, call.directory) === 'allow') {
+    event.effect = 'allow';
+  } else if (!event.message) {
+    const cause = !call ? 'No active shell call matches this permission request.'
+      : resources.length !== 1 || resources[0] !== call.command?.trim()
+        ? 'The requested resources differ from the original command.'
+      : /[;&|\r\n]/.test(call.command) ? 'The command contains a separator, pipeline or line break.'
+      : 'The shell policy could not verify this operation as a read-only local check.';
+    event.message = 'OpenCode shell permission — ' + cause;
+  }
 }
 
 // Code Mode runs browser operations inside a single execute call. Count live
@@ -244,15 +301,7 @@ export default {
         event.signal?.addEventListener('abort', () => {
           if (shells.get(slot) === null) { shells.delete(slot); commands.delete(slot); }
         }, { once: true });
-        const { command, cwd, workdir } = event.input;
-        const location = ctx.location?.directory;
-        const requested = cwd !== undefined && workdir !== undefined && cwd !== workdir
-          ? undefined : cwd ?? workdir ?? location;
-        const offset = typeof location === 'string' && typeof requested === 'string'
-          ? relative(location, requested) : undefined;
-        const directory = offset !== undefined && offset !== '..' && !offset.startsWith(`..${sep}`) && !isAbsolute(offset)
-          ? requested : undefined;
-        commands.set(key(event.sessionID, event.id), { command, directory });
+        commands.set(slot, { ...shellRequest(event.input, ctx.location?.directory), messageID: event.messageID });
         if (commands.size > 128) commands.delete(commands.keys().next().value);
       };
       if (reserve()) return acquire();
@@ -279,26 +328,7 @@ export default {
     await ctx.permission.hook('evaluate', event => {
       if (event.action !== 'shell' || event.effect === 'deny') return;
       const input = event.source?.type === 'tool' ? commands.get(key(event.sessionID, event.source.id)) : undefined;
-      const decision = shellDecision(input?.command, event.resources, input?.directory);
-      if (decision === 'deny') {
-        event.effect = 'deny';
-        const proposed = [input?.command, ...event.resources].filter(value => typeof value === 'string');
-        const reason = proposed.some(value => diskOrHostChange.test(value))
-          ? 'Disk or power commands can erase data or interrupt the computer. Inspect device or power status instead.'
-          : proposed.some(value => destructiveGit.test(value))
-            ? 'A hard reset or forced clean can discard local work. Inspect the diff and untracked files first.'
-            : 'Recursive forced removal could delete a directory tree. List and verify the affected paths first.';
-        event.message = 'Shell policy blocked this operation. ' + reason + ' Use a safe alternative and preserve the denial across tools.';
-      } else if (event.effect === 'ask' && decision === 'allow') {
-        event.effect = 'allow';
-      } else if (event.effect === 'ask' && !event.message) {
-        const cause = !input ? 'No active shell call matches this permission request.'
-          : event.resources.length !== 1 || event.resources[0] !== input.command?.trim()
-            ? 'The requested resources differ from the original command.'
-          : /[;&|\r\n]/.test(input.command) ? 'The command contains a separator, pipeline or line break.'
-          : 'The shell policy could not verify this operation as a read-only local check.';
-        event.message = 'OpenCode shell permission — ' + cause;
-      }
+      applyPermission(event, input);
     });
   },
 };

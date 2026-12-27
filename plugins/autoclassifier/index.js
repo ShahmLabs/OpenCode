@@ -24,8 +24,9 @@ import { pathToFileURL } from 'node:url';
 import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browseStatus, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
-import { createReviewer, helperModel, risks } from './review.js';
-import { shellMemoryFloor } from '../../ShellPolicy.mjs';
+import { helperModel } from './review.js';
+import { createPolicy, risks } from './policy.js';
+import { applyPermission, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
@@ -141,7 +142,7 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
-    const reviewer = createReviewer();
+    const policy = createPolicy();
     const repairing = new Set();
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();
@@ -316,7 +317,7 @@ export default {
       }
       if (state.recovery && Object.values(state.recovery.pending).some(item => item.tool === 'execute'))
         await reconcile(state, () => ctx.session.context({ sessionID: event.sessionID }), Date.now(), true);
-      reviewer.invalidate(state);
+      policy.invalidate(state);
       diagnostics.delete(state);
       recoveredThinking.delete(state);
       if (state.goal !== goal && route(goal)) state.browser = route(goal);
@@ -507,7 +508,8 @@ export default {
       const stale = () => turns.get(sessionID) !== turn || event.signal?.aborted ||
         (messageID && turn.closedBatch === messageID) ||
         controller.signal.aborted || turn.reviews.has(reviewKey);
-      const decision = await reviewer.decide(event, turn, finding, stale, controller);
+      let decision = await policy.decide(event, turn, finding, stale, controller);
+      if (decision.kind === 'deny') return stopCall('Shell policy blocked this destructive operation. Do not retry it.');
       if (decision.kind === 'skip' || stale())
         return stopCall(turn.reviews.get(reviewKey) ?? 'Review cancelled. Action skipped.');
       if (decision.kind === 'review') {
@@ -528,6 +530,7 @@ export default {
           await requestReview(ctx.permission, { sessionID, agent, action: 'review',
             resources: [displayName + ' — ' + reason],
             source: { type: 'tool', messageID, id }, metadata: { finding: decision.finding, reason } });
+          decision = { kind: 'allow', inspection: decision.inspection };
           turn.reviews.delete(reviewKey);
         } catch (error) {
           if (messageID) turn.closedBatch = messageID;
@@ -572,13 +575,9 @@ export default {
       turn.calls.set(id, { ...decision, tool, messageID, command: tool === 'shell' ? input.command : undefined });
     });
     await ctx.permission.hook('evaluate', event => {
-      if (event.effect !== 'ask' || event.action === 'review' || event.source?.type !== 'tool') return;
+      if (event.source?.type !== 'tool') return;
       const call = turns.get(event.sessionID)?.calls?.get(event.source.id);
-      if (!call || !['allow', 'review'].includes(call.kind) || call.tool !== event.action) return;
-      if (event.source.messageID && call.messageID !== event.source.messageID) return;
-      if (call.tool === 'shell' && event.resources &&
-          (event.resources.length !== 1 || event.resources[0] !== call.command)) return;
-      event.effect = 'allow';
+      if (call?.kind === 'allow') applyPermission(event, call);
     });
     await ctx.tool.hook('execute.after', event => {
       // Log readers can run outside a tracked agent turn.
@@ -659,7 +658,7 @@ export default {
         redirected.delete(turn.state);
       }
       if (recovery?.last?.status !== 'completed' || (!inspected && !['read', 'glob', 'grep'].includes(event.tool)))
-        reviewer.invalidate(turn.state);
+        policy.invalidate(turn.state);
       if (call.advisory) {
         if (event.status === 'completed' && Array.isArray(event.result?.content)) {
           if (!turn.state.relevanceShown) event.result.content = [...event.result.content, { type: 'text', text: relevanceNote }];
