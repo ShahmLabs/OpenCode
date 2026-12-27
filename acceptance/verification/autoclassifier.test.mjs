@@ -1976,3 +1976,20 @@ test('scope and risk are independent even when the requested effect matches the 
     assert.match(hooks.review.resources[0], /Invalid classifier response/);
   }
 });
+
+test('review masks pasted credentials before clipping and identifies a project listing without exposing paths', async t => {
+  const { hooks, context, calls } = await setup(t, '{"scope":"UNKNOWN","response":"ASK execution"}');
+  const text = 'Check the demo project.\nPassword\n' + 'abcdef01'.repeat(48) + '\nThen report the results.';
+  hooks.prompt({ sessionID: 'session', prompt: { text } });
+  await hooks.context(context);
+  const input = { command: 'docker compose ls', workdir: 'D:/private-project' };
+  await hooks['execute.before']({ sessionID: 'session', tool: 'shell', id: 'list', input });
+  assert.match(calls[0].goal, /Check the demo project.*redacted.*report the results/s);
+  assert.doesNotMatch(calls[0].goal, /abcdef01/);
+  assert.deepEqual(calls[0].input, input);
+  assert.match(hooks.review.resources[0], /list projects/);
+  assert.doesNotMatch(hooks.review.resources[0], /private-project/);
+  await hooks['execute.before']({ sessionID: 'session', tool: 'shell', id: 'mixed',
+    input: { ...input, command: 'docker compose ls; echo example' } });
+  assert.doesNotMatch(hooks.review.resources[0], /list projects/);
+});

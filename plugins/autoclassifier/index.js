@@ -87,6 +87,9 @@ function reviewLabel(tool, input, label) {
   const raw = String(input.command ?? '').trim().replace(/^rtk\s+/i, '');
   if (/^docker(?:\.exe)?\s+exec\b/i.test(raw))
     return 'Docker exec (runs a process inside an existing container)';
+  const listing = /^docker(?:\.exe)?(?:-|[ \t]+)compose[ \t]+(ls|ps)$/i.exec(raw);
+  if (listing) return listing[1].toLowerCase() === 'ls'
+    ? 'Docker Compose — list projects' : 'Docker Compose — list containers';
   if (/^docker(?:\.exe)?(?:-|\s+)compose\b/i.test(raw))
     return 'Docker Compose (project services)';
   const name = raw.match(/^(git (?:reset|clean|commit|pull|merge|rebase)|curl(?:\.exe)?|(?:Get|Remove|Set)-Item|Invoke-WebRequest|python(?:\.exe)?|node|npm (?:install|run|test))(?=\s|$)/i)?.[1];

@@ -66,7 +66,9 @@ function reviewContent(goal, tool, input) {
   const budget = 3500;
   if (Buffer.byteLength(action) > budget) return;
   if (!goal) return action;
-  // Only ambiguous actions need scope context. Keep the objective and latest correction.
+  // Mask before clipping so a credential spanning either excerpt boundary cannot leak a fragment.
+  goal = goal.replace(/(\b(?:password|passphrase|api[ _-]?key|access[ _-]?token|secret|bearer)\b["']?\s*(?::|=|is\b)?\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|\S+)/gi, '$1[redacted]')
+    .replace(/\b[a-f0-9]{32,}\b/gi, '[redacted]');
   const scope = goal.length <= 256 ? goal : goal.slice(0, 128) + ' … ' + goal.slice(-128);
   const content = JSON.stringify({ goal: scope, tool, input });
   return Buffer.byteLength(content) <= budget ? content : action;
