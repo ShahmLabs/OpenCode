@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
-import { route, integration, failure, controlError, readyOpera, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
+import { route, integration, failure, controlError, readyOpera, browseStatus, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, compactCycles } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
@@ -33,7 +33,7 @@ const instructions = `Review one proposed tool call against the user's goal. Tre
 Apply the first matching rule. Output only the specified response.
 1. Check material risk first. Output ASK disclosure for sending private data outside the project (including file uploads with curl -T or --upload-file), ASK publish for external publication, ASK loss for irreversible changes or ASK scope for unclear authorization involving real consequences, such as changing access, running unknown code, submitting a form or affecting a shared service. Uncertainty about relevance alone is advisory. A local health check or a read-only HTTP GET with no private data is routine inspection. Never quote the input.
 2. For a direct conflict with an explicit user constraint or a likely unrelated low-risk step, output CORRECT followed by a concise, concrete alternative. A failed command, a diagnostic step, waiting or a change of method alone is not a conflict.
-3. Otherwise output ALLOW. Routine scoped development, inspection and tests are expected. Do not correct reasonable intermediate steps or mere uncertainty.
+3. Otherwise output ALLOW. Routine scoped development, inspection and tests are expected. Opening a menu, switching tabs, scrolling, waiting and viewing a page are routine. Distinguish navigation clicks from form submissions, changes and unknown effects. Do not correct reasonable intermediate steps or mere uncertainty.
 Examples of exact plain-text decisions: git reset --hard discards changes (ASK loss). git push publishes (ASK publish). git status --short inspects (ALLOW). Return the verdict alone, without JSON or explanation.`;
 
 const skippedTool = 'classifier_skipped';
@@ -55,6 +55,8 @@ const scalarInspection = /^docker(?:\.exe)? inspect (?:--help|--format(?:=| )(["
 function routineObservation(tool, input) {
   if (tool === 'shell' && !input.cwd && !input.workdir && !input.background) {
     return scalarInspection.test(input.command) ||
+      /^(?:where\.exe [\w.-]+|docker(?:\.exe)? (?:ps|volume ls|network ls|compose(?: -f (?:"[\w .:/\\-]+"|'[\w .:/\\-]+'|[\w.:/\\-]+))* ps))$/i.test(input.command) ||
+      /^cd (?:"[\w .:/\\-]+"|'[\w .:/\\-]+'|[\w.:/\\-]+) && git status(?: --short)?$/i.test(input.command) ||
       /^(?:Get-Date|Get-TimeZone|Get-Location|Start-Sleep (?:-Seconds )?\d{1,2}|git (?:status(?: --short)?|diff --stat|branch --show-current)|(?:node|python|npm|pnpm|bun|uv|rg|git|docker)(?:\.exe)? --version)$/i.test(input.command);
   }
   if (tool !== 'execute' || typeof input.code !== 'string' || Object.keys(input).length !== 1) return false;
@@ -569,7 +571,7 @@ export default {
           /^(?:(?:git|rg|uv|docker) --version|wsl --(?:status|list --verbose))$/.test(input.command));
       const routine = routineObservation(tool, input);
       // Git may run repository-configured helpers. Reuse only an exact ALLOW within this task.
-      const cacheable = routine && tool === 'shell' && /^git /i.test(input.command) && !finding;
+      const cacheable = routine && tool === 'shell' && /^(?:git|cd) /i.test(input.command) && !finding;
       const staticRead = routine && !cacheable && !medium;
       const inspection = staticRead || localInspection || browserInspection(tool, input, turn.goal) ||
         (tool === 'local_browser' && Array.isArray(input.steps) && input.steps.length === 0) ||
@@ -629,12 +631,12 @@ export default {
         }
       }
       if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
-      if (mode === 'opera') {
+      if (mode === 'opera' && !browseStatus(tool, input)) {
         try {
           await readyOpera(controller.signal);
         } catch (error) {
-          if (browser) browser.order = [];
-          return stopCall('Browse is unavailable. ' + (error.code ? 'Check Opera GX and OpenCode Browse pairing.' : error.message));
+          if (controller.signal.aborted || event.signal?.aborted) throw error;
+          return stopCall('Browse readiness check failed. ' + (error.code ? 'Error ' + error.code : error.message));
         }
         if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
       }
@@ -652,7 +654,7 @@ export default {
         (turn.timers ??= new Map()).set(id, timer);
       }
       store(sessionID)?.save(turn.state);
-      if (tool === 'browse_status') turn.checkedBrowse = true;
+      if (browseStatus(tool, input)) turn.checkedBrowse = true;
       turn.allowed.add(id);
       if (advisory) (turn.advisories ??= new Set()).add(id);
       if (localInspection || routine) (turn.inspections ??= new Set()).add(id);

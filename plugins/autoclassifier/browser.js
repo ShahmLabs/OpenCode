@@ -69,6 +69,12 @@ function requestedPage(url, goal) {
     goal.split(/[\s"'<>(),]+/).includes(url);
 }
 
+export function browseStatus(tool, input) {
+  return (tool === 'browse_status' && Object.keys(input).length === 0) ||
+    (tool === 'execute' && Object.keys(input).length === 1 && typeof input.code === 'string' &&
+      /^(?:return\s+)?(?:await\s+)?tools\.browse\.status\(\s*(?:\{\s*\})?\s*\);?$/.test(input.code.trim()));
+}
+
 export function browserInspection(tool, input, goal = '') {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
   const keys = Object.keys(input);
@@ -84,11 +90,13 @@ export function browserInspection(tool, input, goal = '') {
   // Match the entire script. An inspection followed by a mutation is not a read.
   if (tool !== 'execute' || keys.length !== 1 || typeof input.code !== 'string') return false;
   const code = input.code.trim();
-  if (/^(?:return\s+)?(?:await\s+)?tools\.browse\.(?:status|tabs)\(\s*(?:\{\s*\})?\s*\);?$/.test(code)) return true;
+  if (browseStatus(tool, input) || /^(?:return\s+)?(?:await\s+)?tools\.browse\.tabs\(\s*(?:\{\s*\})?\s*\);?$/.test(code)) return true;
   if (/^return\s+\(\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*\}\s*\)\s*\)\.content;?$/.test(code)) return true;
   const tab = /^const\s+tab\s*=\s*\{\s*id\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*\}\s*;\s*/.exec(code);
   if (tab) {
-    const read = code.slice(tab[0].length).replace(/^await\s+tools\.browser\.wait\(\s*\{\s*tabID\s*:\s*tab\.id\s*\}\s*\)\s*;\s*/, '');
+    const read = code.slice(tab[0].length)
+      .replace(/^await\s+tools\.browser\.focus\(\s*\{\s*tabID\s*:\s*tab\.id\s*\}\s*\)\s*;\s*/, '')
+      .replace(/^await\s+tools\.browser\.wait\(\s*\{\s*tabID\s*:\s*tab\.id(?:\s*,\s*delayMs\s*:\s*\d{1,4})?\s*\}\s*\)\s*;\s*/, '');
     return /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*tab\.id\s*\}\s*\)\s*;\s*return\s+\1\.content;?$/.test(read);
   }
   const summary = /^const\s+tab\s*=\s*await\s+(tools\.browser\.tabs\.open\([^;]+\))\s*;\s*return\s+\{\s*id:\s*tab\.id,\s*title:\s*tab\.title,\s*url:\s*tab\.url\s*\};?$/.exec(code);
@@ -157,22 +165,24 @@ export async function readyOpera(signal, { runCommand = run, start = launch, exi
   const folder = join(process.env.APPDATA, 'Opera Software/Opera GX Stable/Default/Extensions', extension);
   if (!exists(folder)) throw new Error('Open opera://extensions in the intended Opera GX profile and install or enable OpenCode Browse.');
   const ps = join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const status = async () => JSON.parse((await runCommand(cli, ['status', '--json'], options)).stdout);
+  const connected = state => state.connected && state.extension?.protocolCompatible !== false &&
+    state.extension?.origin === 'chrome-extension://' + extension &&
+    state.extension.browsers?.some(b => b.default && b.connected && b.transport === 'extension');
+  let state = await status();
+  if (connected(state) && state.relay?.pid && Array.isArray(state.tabs)) return;
   const processes = await runCommand(ps, ['-NoProfile', '-NonInteractive', '-Command',
     'Get-Process -Name opera -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Path -Unique; exit 0'], options);
   if (!processes.stdout.split(/\r?\n/).some(p => p.toLowerCase() === opera.toLowerCase())) {
     await start(opera, [], { windowsHide: true });
   }
-  const status = async () => JSON.parse((await runCommand(cli, ['status', '--json'], options)).stdout);
-  let state = await status();
   if (!state.relay?.pid || !state.connected) {
     // Browse tools start the loopback relay on demand.
     await runCommand(cli, ['tabs', '--action', 'list'], { ...options, timeout: 3000 }).catch(() => {});
     state = await status();
   }
   for (let i = 0; i < 14; i++) {
-    if (state.connected && state.extension?.protocolCompatible !== false &&
-        state.extension?.origin === 'chrome-extension://' + extension &&
-        state.extension.browsers?.some(b => b.default && b.connected && b.transport === 'extension')) {
+    if (connected(state)) {
       if (Array.isArray(state.tabs)) return;
       const inventory = JSON.parse((await runCommand(cli, ['tabs', '--action', 'list'], options)).stdout);
       if (Array.isArray(inventory.tabs)) return;

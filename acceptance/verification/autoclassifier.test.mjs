@@ -716,6 +716,27 @@ test('a standalone tab read uses snapshot without model latency', async t => {
   assert.deepEqual(calls, []);
 });
 
+test('Browse status runs directly even when a separate readiness probe cannot run', async t => {
+  const { hooks, context, calls } = await setup(t, 'ASK');
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'Use my browser' } });
+  await hooks.context(context);
+  const event = { sessionID: 'session', tool: 'execute', id: 'status', input: { code: 'return await tools.browse.status();' } };
+  await hooks['execute.before'](event);
+  assert.equal(event.tool, 'execute');
+  assert.deepEqual(calls, []);
+});
+
+test('routine status checks avoid approvals without allowing chained changes', async t => {
+  const { before, calls } = await setup(t, 'ASK scope');
+  await before('docker compose -f "D:/project/compose.yml" ps');
+  await before('where.exe node');
+  assert.deepEqual(calls, []);
+  await before('cd D:/project && git status --short');
+  assert.ok(!calls.includes('review'));
+  await before('docker compose -f compose.yml ps; docker compose restart');
+  assert.equal(calls.at(-1), 'review');
+});
+
 test('tab listing respects personal browser routing', async t => {
   const { hooks, context } = await setup(t, 'ASK');
   hooks.prompt({ sessionID: 'session', prompt: { text: 'Use my browser' } });

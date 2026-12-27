@@ -39,6 +39,9 @@ test('catalog browser reads and requested pages avoid review without faking a re
   const wait = 'const tab = { id: "tab-1" }; await tools.browser.wait({ tabID: tab.id }); ';
   const read = 'const snapshot = await tools.browser.snapshot({ tabID: tab.id }); return snapshot.content;';
   assert.ok(browserInspection('execute', { code: wait + read }));
+  const focus = 'const tab = { id: "tab-1" }; await tools.browser.focus({ tabID: tab.id }); await tools.browser.wait({ tabID: tab.id, delayMs: 1000 }); ';
+  assert.ok(browserInspection('execute', { code: focus + read }));
+  assert.ok(!browserInspection('execute', { code: focus.replace('.focus(', '.click(') + read }));
   assert.ok(!browserInspection('execute', { code: wait + 'tools.browser.click({});' + read }));
   assert.ok(browserInspection('browser.navigate', { tabID: 'tab1', url: 'https://example.org/docs' }, goal));
   assert.ok(browserInspection('execute', { code: 'return await tools.browse.status();' }));
@@ -134,6 +137,13 @@ test('Opera launch, relay wake, reconnect and pairing stay bounded', async () =>
     origin: 'chrome-extension://mfnicocicmmlkpjnaffgihfjhdgjkdjg',
     browsers: [{ default: true, connected: true, transport: 'extension' }],
   } };
+  await readyOpera(undefined, {
+    exists: () => true,
+    runCommand: async (_, args) => {
+      assert.deepEqual(args, ['status', '--json']);
+      return { stdout: JSON.stringify({ ...connected, tabs: [] }) };
+    },
+  });
   let open = false, launches = 0, lists = 0, pairs = 0, checks = 0;
   let status = () => checks >= 3 ? connected : {};
   const io = {
