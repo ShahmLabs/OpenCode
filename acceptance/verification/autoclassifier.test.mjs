@@ -684,6 +684,10 @@ test('routine browser inspection and diagnostics avoid inference, mixed scripts 
   await run('browser_tabs_list', {});
   await run('browser_snapshot', { tabID: 'tab1', interactive: true });
   await run('execute', { code: 'return await tools.browser.tabs.list({});' });
+  await run('skill', { id: 'browser' });
+  await run('execute', { code: 'const results = await search({query:"browser", limit:10}); return results.items.map(i => i.path);' });
+  await run('execute', { code: 'const results = await search({namespace:"browser",limit:50}); return results.items.map(i => `${i.path}: ${i.signature}`);' });
+  await run('execute', { code: 'return (await tools.browser.snapshot({tabID:"tab1"})).content;' });
   await before('git --version');
   assert.deepEqual(calls, []);
   await run('execute', { code: 'await tools.browser.tabs.list({}); await tools.browser.tabs.close({});' });
@@ -691,6 +695,13 @@ test('routine browser inspection and diagnostics avoid inference, mixed scripts 
   assert.match(hooks.review.resources[0], /Classifier requested approval/);
   await run('browser_tabs_list', { unexpected: true });
   assert.equal(calls.length, 4);
+});
+
+test('tool discovery with an additional action still goes to review', async t => {
+  const { hooks, calls } = await setup(t, 'ASK');
+  const code = 'const r = await search({query:"browser"}); return r.items.map(i => tools.browser.tabs.close({}));';
+  await hooks['execute.before']({ sessionID: 'session', tool: 'execute', id: 'mixed', input: { code } });
+  assert.equal(calls.at(-1), 'review');
 });
 
 test('a standalone tab read uses snapshot without model latency', async t => {

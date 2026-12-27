@@ -59,6 +59,18 @@ function routineObservation(tool, input) {
   }
   if (tool !== 'execute' || typeof input.code !== 'string' || Object.keys(input).length !== 1) return false;
   const code = input.code.replace(/^[ \t]*\/\/.*$/gm, '').trim();
+  // Code Mode's local catalog is also used to discover tools for a skill.
+  const search = /^(?:const\s+(\w+)\s*=\s*|(?:return\s+)?)(?:await\s+)?search\(\s*\{\s*(?:query|namespace)\s*:\s*(?:"[\w .:/-]+"|'[\w .:/-]+')(?:\s*,\s*limit\s*:\s*\d+)?\s*\}\s*\)\s*;?\s*/.exec(code);
+  if (search) {
+    const rest = code.slice(search[0].length);
+    if (!search[1]) return !rest;
+    const projection = /^return\s+(\w+)(?:\.items(?:\.map\(\s*(\w+)\s*=>\s*(.*?)\s*\))?)?;?$/.exec(rest);
+    if (!projection || projection[1] !== search[1]) return false;
+    if (!projection[2]) return true;
+    const item = projection[2];
+    return projection[3] === item + '.path' ||
+      /^\x60\$\{(\w+)\.path\}[ :|-]*\$\{\1\.signature\}\x60$/.exec(projection[3])?.[1] === item;
+  }
   if (/^(?:return\s+)?(?:await\s+)?tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*\}\s*\);?$/.test(code)) return true;
   const tab = /^const\s+tabID\s*=\s*(?:"[\w-]+"|'[\w-]+')\s*;\s*/.exec(code);
   return !!tab && /^const\s+(\w+)\s*=\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID(?:\s*:\s*tabID)?\s*\}\s*\)\s*;\s*return\s+(?:\1\.content|\{\s*content\s*:\s*\1\.content\s*\});?$/.test(code.slice(tab[0].length));
@@ -559,7 +571,7 @@ export default {
       // Git may run repository-configured helpers. Reuse only an exact ALLOW within this task.
       const cacheable = routine && tool === 'shell' && /^git /i.test(input.command) && !finding;
       const staticRead = routine && !cacheable && !medium;
-      const inspection = staticRead || localInspection || browserInspection(tool, input) ||
+      const inspection = staticRead || localInspection || browserInspection(tool, input, turn.goal) ||
         (tool === 'local_browser' && Array.isArray(input.steps) && input.steps.length === 0) ||
         /^(read|glob|grep|skill|todowrite|question|windows-mcp_(ListWindows|InspectWindow|ViewWindow|ControlStatus))$/.test(tool);
       if (!inspection && !cacheable) reviewed.delete(turn.state);

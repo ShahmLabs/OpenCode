@@ -58,7 +58,14 @@ export function projectBrowser(goal, selected) {
     /\b(?:localhost|127\.0\.0\.1|local|run|running|project|app|develop|fix|implement|compose|docker)\b/i.test(goal);
 }
 
-export function browserInspection(tool, input) {
+// Only literal navigation to a page the user named. Dynamic destinations,
+// query strings and scripts containing other operations still go to review.
+function requestedPage(url, goal) {
+  return typeof url === 'string' && /^https?:\/\/[\w.-]+(?::\d+)?(?:\/[\w./-]*)?$/.test(url) &&
+    goal.split(/[\s"'<>(),]+/).includes(url);
+}
+
+export function browserInspection(tool, input, goal = '') {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
   const keys = Object.keys(input);
   if (['browser_tabs_list', 'browser.tabs.list', 'browser_status', 'browse_tabs', 'browse_status'].includes(tool))
@@ -66,15 +73,24 @@ export function browserInspection(tool, input) {
   if (['browser_snapshot', 'browser.snapshot', 'browse_snapshot'].includes(tool))
     return keys.every(key => key === 'interactive' ? typeof input[key] === 'boolean' :
       key === 'tabID' && typeof input[key] === 'string' && /^[\w-]+$/.test(input[key]));
-  // Only a complete, literal inventory script. Never trust a substring of a mixed script.
+  if (tool === 'browser.tabs.open' || tool === 'browser_tabs_open')
+    return keys.length === 1 && requestedPage(input.url, goal);
+  if (tool === 'browser.navigate' || tool === 'browser_navigate')
+    return keys.length === 2 && typeof input.tabID === 'string' && /^[\w-]+$/.test(input.tabID) && requestedPage(input.url, goal);
+  // Match the entire script. An inspection followed by a mutation is not a read.
   if (tool !== 'execute' || keys.length !== 1 || typeof input.code !== 'string') return false;
   const code = input.code.trim();
+  if (/^(?:return\s+)?(?:await\s+)?tools\.browse\.(?:status|tabs)\(\s*(?:\{\s*\})?\s*\);?$/.test(code)) return true;
+  if (/^return\s+\(\s*await\s+tools\.browser\.snapshot\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*\}\s*\)\s*\)\.content;?$/.test(code)) return true;
+  const open = /^(?:return\s+)?(?:await\s+)?tools\.browser\.(?:tabs\.open\(\s*\{\s*|navigate\(\s*\{\s*tabID\s*:\s*(?:"[\w-]+"|'[\w-]+')\s*,\s*)url\s*:\s*(["'])([^"']+)\1\s*\}\s*\);?$/.exec(code);
+  if (open) return requestedPage(open[2], goal);
   return /^(?:return\s+)?(?:await\s+)?tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);?$/.test(code) ||
     /^const\s+tabs\s*=\s*await\s+tools\.browser\.tabs\.list\(\s*(?:\{\s*\})?\s*\);\s*return\s+tabs(?:\.length)?;?$/.test(code);
 }
 
 export function inventoryProbe(tool, input) {
-  return browserInspection(tool, input) && (tool === 'execute' || tool === 'browser_tabs_list' || tool === 'browser.tabs.list');
+  return browserInspection(tool, input) && (tool === 'browser_tabs_list' || tool === 'browser.tabs.list' ||
+    (tool === 'execute' && input.code.includes('tools.browser.tabs.list(')));
 }
 
 export function inventoryConnection(event) {

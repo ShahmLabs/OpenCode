@@ -17,7 +17,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { route, integration, failure, readyOpera, projectBrowser } from '../../plugins/autoclassifier/browser.js';
+import { browserInspection, inventoryProbe, route, integration, failure, readyOpera, projectBrowser } from '../../plugins/autoclassifier/browser.js';
 import { projectPort } from '../../plugins/autoclassifier/local-browser.js';
 import { join } from 'node:path';
 
@@ -27,6 +27,18 @@ test('isolated project checks never replace personal, direct or remote browser s
   for (const goal of ['check my browser for this app', 'use the built-in browser for this app', 'fix the app at https://example.com', 'use Opera for the local project'])
     assert.equal(projectBrowser(goal, route(goal).order[0]), false);
   assert.equal(projectBrowser('test this app', undefined), false);
+});
+
+test('catalog browser reads and requested pages avoid review without faking a reconnect', () => {
+  const goal = 'Read https://example.org/docs';
+  const open = { code: 'return await tools.browser.tabs.open({url:"https://example.org/docs"});' };
+  assert.ok(browserInspection('execute', open, goal));
+  assert.ok(browserInspection('browser.navigate', { tabID: 'tab1', url: 'https://example.org/docs' }, goal));
+  assert.ok(browserInspection('execute', { code: 'return await tools.browse.status();' }));
+  assert.ok(!inventoryProbe('execute', { code: 'return await tools.browse.status();' }));
+  assert.ok(!browserInspection('execute', open, 'An unrelated page'));
+  assert.ok(!browserInspection('execute', { code: open.code + 'tools.browser.click({});' }, goal));
+  assert.ok(!browserInspection('browser.tabs.open', { url: 'https://example.org/?payload=1' }, 'Read https://example.org/?payload=1'));
 });
 
 test('select the requested browser context and preserve personal sessions', () => {
