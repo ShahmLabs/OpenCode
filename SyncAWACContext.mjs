@@ -1,0 +1,86 @@
+/**
+ * Summary: Synchronize the selected model context with AWAC.
+ * Description: Launcher or watchdog uses source path, destination path and optional mode to produce updated runtime json.
+ * Name: SyncAWACContext.mjs
+ * Component: OpenCode
+ * Maintainer: HomeLab
+ * Execution: Windows host
+ * Trigger: Launcher or watchdog
+ * Parameters: Source path, destination path and optional mode
+ * Dependencies: Node.js and AWAC
+ * Permissions: Current user with access to the managed profile
+ * Inputs: Source path, destination path and optional mode
+ * Outputs: Updated runtime JSON
+ * Logging: Caller diagnostics and errors
+ * ExitCodes: Check host or child process status on failure
+ * SideEffects: Updated runtime JSON
+ * Recovery: Restore the prior profile and check model availability.
+ * Example: Inspect SyncAWACContext.mjs before invoking through Launcher or watchdog
+ */
+import { readFile, rename, writeFile, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+
+const [source, destination, mode] = process.argv.slice(2);
+const config = JSON.parse(await readFile(source, 'utf8'));
+const modelId = config.model.slice('ollama/'.length).split('#', 1)[0];
+const ollama = config.providers.ollama;
+const statusUrl = new URL('../api/ps', `${ollama.settings.baseURL}/`);
+
+let previous = '';
+try {
+  previous = await readFile(destination, 'utf8');
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
+const model = ollama.models[modelId] ?? {};
+const capacity = Math.min(model.limit?.context ?? Infinity, model.limit?.input ?? Infinity);
+const valid = value => Number.isSafeInteger(value) && value > 0;
+let context;
+try {
+  const response = await fetch(statusUrl, { redirect: 'error', signal: AbortSignal.timeout(1500) });
+  if (response.ok) {
+    const { models } = await response.json();
+    const resident = models.find(({ name, device, digest }) =>
+      name === modelId && device === 'CUDA0' && digest === 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b');
+    if (valid(resident?.context_length)) context = resident.context_length;
+  }
+} catch {
+  // AWAC may be starting or the model may have been unloaded.
+}
+
+if (context === undefined) {
+  if (mode === '--resident-only') process.exit(0);
+  let lastConfig;
+  if (previous) {
+    try {
+      lastConfig = JSON.parse(previous.replace(/^\uFEFF/, ''));
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  const lastContext = lastConfig?.providers?.ollama?.models?.[modelId]?.limit?.context;
+  context = valid(lastContext) ? lastContext : 65536;
+}
+
+context = Math.min(context, capacity);
+config.compaction.buffer = context === 131072 ? '15%' : '5%';
+ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
+const deferredTitle = new URL('./plugins/deferred-title/', import.meta.url).href;
+const classifier = new URL('./plugins/autoclassifier/', import.meta.url).href;
+config.plugins = [...new Set([...(config.plugins ?? []), deferredTitle, classifier])];
+if (context === 65536) {
+  const compaction = new URL('./plugins/compaction-64k/', import.meta.url).href;
+  config.plugins = [...new Set([...(config.plugins ?? []), compaction])];
+}
+const next = `${JSON.stringify(config, null, 2)}\n`;
+if (next !== previous) {
+  const temporary = `${destination}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, next);
+    await rename(temporary, destination);
+    if (mode === '--resident-only') console.log(context);
+  } finally {
+    await rm(temporary, { force: true });
+  }
+}

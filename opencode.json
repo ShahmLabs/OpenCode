@@ -1,0 +1,189 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "ollama/DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs#high",
+  "agents": {
+    "helper": {
+      "mode": "subagent",
+      "model": "ollama/qwen3.5:4b-q4_K_M",
+      "description": "Local 4B helper for short, self-contained checks or summaries of supplied text.",
+      "permissions": [{ "action": "*", "resource": "*", "effect": "deny" }]
+    }
+  },
+  "websearch": false,
+  "tool_output": {
+    "max_lines": 300,
+    "max_bytes": 12288
+  },
+  "compaction": {
+    "auto": true,
+    "background": false,
+    "buffer": "5%"
+  },
+  "experimental": {
+    "location_idle_timeout": "3 minutes"
+  },
+  "providers": {
+    "ollama": {
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:11434/v1"
+      },
+      "models": {
+        "DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs": {
+          "body": { "reasoning_effort": "high" },
+          "variants": [
+            { "id": "auto", "body": { "reasoning_effort": "auto" } },
+            { "id": "low", "body": { "reasoning_effort": "low" } },
+            { "id": "medium", "body": { "reasoning_effort": "medium" } },
+            { "id": "high", "body": { "reasoning_effort": "high" } },
+            { "id": "xhigh", "body": { "reasoning_effort": "xhigh" } },
+            { "id": "ultra", "body": { "reasoning_effort": "ultra" } }
+          ]
+        },
+        "qwen3.5:4b-q4_K_M": { "limit": { "context": 32768, "input": 31744, "output": 1024 } }
+      }
+    }
+  },
+  "permissions": [
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "review", "resource": "*", "effect": "ask" },
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "ollama", "effect": "allow" },
+    {
+      "action": "read",
+      "resource": "O:/Vault/OpenCode/Memory.md",
+      "effect": "allow"
+    },
+    {
+      "action": "edit",
+      "resource": "O:/Vault/OpenCode/Memory.md",
+      "effect": "allow"
+    },
+    {
+      "action": "skill",
+      "resource": "*",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "*",
+      "effect": "ask"
+    },
+    {
+      "action": "shell",
+      "resource": "git --version",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "rg --version",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "uv --version",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "docker --version",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "wsl --status",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "wsl --list --verbose",
+      "effect": "allow"
+    },
+    {
+      "action": "subagent",
+      "resource": "*",
+      "effect": "deny"
+    },
+    { "action": "subagent", "resource": "helper", "effect": "allow" },
+    {
+      "action": "windows-mcp_*",
+      "resource": "*",
+      "effect": "ask"
+    },
+    { "action": "windows-mcp_ControlStatus", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_ListWindows", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_InspectWindow", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_ViewWindow", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_MovePointer", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_SelectTab", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_FocusWindow", "resource": "*", "effect": "allow" },
+    { "action": "windows-mcp_OpenApp", "resource": "*", "effect": "allow" },
+    { "action": "labmcp_discover", "resource": "*", "effect": "allow" },
+    { "action": "labmcp_change", "resource": "*", "effect": "ask" },
+    { "action": "labmcp_read", "resource": "*", "effect": "allow" },
+    { "action": "docs-mcp-server_list_libraries", "resource": "*", "effect": "allow" },
+    { "action": "docs-mcp-server_search_docs", "resource": "*", "effect": "allow" },
+    { "action": "browse_status", "resource": "*", "effect": "allow" },
+    { "action": "browse_tabs", "resource": "*", "effect": "allow" },
+    { "action": "browse_snapshot", "resource": "*", "effect": "allow" }
+  ],
+  "mcp": {
+    "servers": {
+      "labmcp": {"type": "local", "command": ["D:/Projects/LabMCP/.venv/Scripts/pythonw.exe", "-I", "-B", "D:/Projects/LabMCP/server.py"], "timeout": 1900000},
+      "flipper": {"type":"local","command":["C:/Users/LabUser/AppData/Local/Microsoft/WinGet/Packages/astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe/uv.exe","run","--script","D:/AI/OpenCode/Workspace/FlipperMcp/server.py"],"timeout":90000},
+      "docs-mcp-server": {
+        "type": "remote",
+        "url": "http://127.0.0.1:6280/mcp",
+        "oauth": false
+      },
+      "browse": {
+        "type": "local",
+        "codemode": true,
+        "command": ["{env:USERPROFILE}/.local/bin/browse.exe", "mcp"],
+          "environment": {
+            "XDG_DATA_HOME": "{env:USERPROFILE}/.local/share"
+          },
+        "timeout": 30000
+      },
+      "windows-mcp": {
+        "protocol": "2026-07-28",
+        "codemode": false,
+        "timeout": 30000,
+        "environment": {
+          "UV_CACHE_DIR": "D:/AI/OpenCode/Runtime/uv-cache",
+          "UV_PYTHON_INSTALL_DIR": "D:/AI/OpenCode/Runtime/uv-python",
+          "UV_TOOL_DIR": "D:/AI/OpenCode/Runtime/uv-tools"
+        },
+        "command": [
+          "uv",
+          "run",
+          "--offline",
+          "--no-project",
+          "--python",
+          "3.14",
+          "--with",
+          "windows-mcp==0.9.1",
+          "python",
+          "-B",
+          "D:/AI/OpenCode/WindowsMCP/WindowsMcpActivity.py",
+          "serve",
+          "--transport",
+          "stdio",
+          "--tools",
+          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,ViewWindow,MovePointer,VirtualMouse,SelectTab"
+        ],
+        "type": "local"
+      }
+    }
+  },
+  "plugins": [
+    {
+      "package": "opencode-guardian@0.19.0",
+      "options": {
+        "preflight": { "enabled": false },
+        "secrets": { "enabled": false },
+        "remediationBudget": 0
+      }
+    }
+  ]
+}

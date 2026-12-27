@@ -1,0 +1,38 @@
+{
+  "checkpoint": {
+    "repository": "unsloth/Qwen3.8-27B-unsloth-bnb-4bit",
+    "revision": "8aa5f05d26b7205477066e1449e0af13f762a299",
+    "modelType": "qwen3_5",
+    "quantization": "nf4",
+    "safetensorsBytes": 22344833801,
+    "safetensorsSha256": "d5ced71fee428687bca87ed1b62a1518e936e8698b180fbba35431ebd31e1a25",
+    "license": "Apache-2.0",
+    "purpose": "Public Qwen3.8 hardware control"
+  },
+  "packedCheckpoint": {
+    "file": "D:/Docker/Maintenance/Ollama-Hybrid-01/benchmark-models/DavidAU-TBrill-ColdFusion-IQ4_XS-c5d70cf08a2b/Qwen3.8-27B-TBrill-TurboFCFusion-735-882-Here-Uncen-NEO-CODER-MAX-MTP-IQ4_XS.gguf",
+    "bytes": 15534067200,
+    "sha256": "b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b",
+    "modelType": "qwen35",
+    "quantization": "IQ4_XS",
+    "purpose": "Exact deployed GGUF as the frozen LoRA base"
+  },
+  "training": {
+    "steps": 20,
+    "sequenceLength": 128,
+    "microbatchSize": 1,
+    "gradientAccumulationSteps": 4,
+    "rank": 16,
+    "loraAlpha": 16,
+    "learningRate": 0.0002,
+    "lrScheduler": "constant",
+    "optimizer": "adamw_8bit",
+    "gradientCheckpointing": "unsloth",
+    "offloadEmbedding": false,
+    "offloadLayers": 14,
+    "offloadPrefetchDepth": 1,
+    "trainVisionLayers": false,
+    "seed": 3407,
+    "reportTo": "none"
+  }
+}

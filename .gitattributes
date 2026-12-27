@@ -1,0 +1,8 @@
+DesktopDenialPolicy.mjs text eol=lf
+acceptance/held-out/** text eol=lf
+acceptance/awac-pressure-recovery-retry.patch text eol=lf
+acceptance/awac-mcp-wait-fast-rollback.patch text eol=lf
+acceptance/awac-27b-effort.patch text eol=lf
+acceptance/awac-ram-2g-*.patch text eol=lf
+acceptance/awac-27b-auto.patch text eol=lf
+acceptance/awac-gateway-conflict-diagnostics.patch text eol=lf
