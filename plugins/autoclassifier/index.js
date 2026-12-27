@@ -214,7 +214,7 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
-    const policy = createPolicy();
+    const policy = createPolicy({ modelReview: ctx.options?.modelReview === true });
     const repairing = new Set();
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();

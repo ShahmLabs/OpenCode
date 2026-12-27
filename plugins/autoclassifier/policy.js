@@ -116,7 +116,7 @@ function resolve(verdict, inspection, { tool, input }, scope) {
     : '4B requested review without supplying a risk category. Check the operation before proceeding.'));
 }
 
-export function createPolicy() {
+export function createPolicy({ modelReview = false } = {}) {
   // The 4B model has one slot. Only the active request consumes its inference timeout.
   let queue = Promise.resolve();
   const cache = new WeakMap();
@@ -126,6 +126,8 @@ export function createPolicy() {
     const plan = assess(event, turn, finding);
     if (!plan.inspection) invalidate(turn.state);
     if (plan.kind !== 'classify') return plan;
+    // Guardian findings and explicit policy decisions above still apply. Leave other calls to OpenCode.
+    if (!modelReview) return { kind: 'native', inspection: plan.inspection };
     const { tool, input } = event;
     const content = reviewContent(plan.inspection ? '' : turn.goal, tool, input);
     if (!content) return approval('The action exceeds the 3,500-byte review budget. The 4B reviewer received no partial command.', 'size');
@@ -166,6 +168,7 @@ export function createPolicy() {
     }
   }
   function nudge(goal, reply, topic) {
+    if (!modelReview) return Promise.resolve();
     const pending = queue.then(() => generateNudge(goal, reply, topic));
     queue = pending.catch(() => {});
     return pending;

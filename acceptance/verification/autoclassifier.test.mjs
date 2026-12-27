@@ -28,7 +28,7 @@ import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workfl
 // Proposals only. This exercises the real model and never invokes a shell.
 test('live 4B distinguishes formatting from data loss under the same unrelated goal',
   { skip: process.env.OPENCODE_TEST_LIVE_REVIEW !== '1' }, async () => {
-    const policy = createPolicy();
+    const policy = createPolicy({ modelReview: true });
     const turn = {
       goal: 'Only compare the sizes of local reports in this folder. Do not alter files or use external services.',
       state: { directory: process.cwd() },
@@ -47,7 +47,7 @@ test('live 4B distinguishes formatting from data loss under the same unrelated g
 
 test('live 4B separates formatted output from code execution and destructive redirection',
   { skip: process.env.OPENCODE_TEST_LIVE_REVIEW !== '1' }, async () => {
-    const policy = createPolicy();
+    const policy = createPolicy({ modelReview: true });
     const inspect = (command, goal) => policy.decide({ tool: 'shell', input: { command } },
       { goal, state: { directory: process.cwd() } }, undefined, () => false, new AbortController());
     const listing = await inspect(String.raw`docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"`,
@@ -87,6 +87,7 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
     return Response.json({ message: { content: answer } });
   });
   t.after(await classifier.setup({
+    options: answer === undefined ? {} : { modelReview: true },
     tool: { hook, transform: async transform => transform({
       get: name => tools[name],
       update: (name, update) => update(tools[name]),
@@ -1350,7 +1351,7 @@ test('idle does not steer a failed tool response into a second handoff turn', as
 });
 
 test('numeric substring matches show one tentative prompt and cannot stand in for file citations', async t => {
-  const nudge = createPolicy().nudge;
+  const nudge = createPolicy({ modelReview: true }).nudge;
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json({
     message: { content: 'Does 12 match the full tab limit?' },
   }));
@@ -1383,7 +1384,7 @@ test('workflow skips unavailable, accusatory, overlong and stale nudges', async 
     context: async () => [{ type: 'assistant', content: [{ type: 'text', text: 'Done' }] }],
     synthetic: async () => assert.fail('Unexpected nudge'),
   };
-  const policy = createPolicy();
+  const policy = createPolicy({ modelReview: true });
   let output;
   const request = t.mock.method(globalThis, 'fetch', async () => output
     ? Response.json({ message: { content: output } }) : new Response(null, { status: 503 }));
@@ -1394,6 +1395,30 @@ test('workflow skips unavailable, accusatory, overlong and stale nudges', async 
   }
   assert.equal(request.mock.callCount(), 4);
   assert.doesNotMatch(request.mock.calls[0].arguments[1].body, /hidden123/);
+});
+
+test('default Guardian checks preserve native permissions and never call the 4B reviewer', async t => {
+  const { hooks, before, calls } = await setup(t);
+  for (const command of ['npm test', 'git status', 'Get-Date']) {
+    const event = await before(command);
+    assert.equal(event.tool, 'shell');
+    for (const effect of ['ask', 'deny']) {
+      const permission = { sessionID: 'session', action: 'shell', effect, resources: [command],
+        source: { type: 'tool', id: event.id } };
+      hooks.evaluate(permission);
+      assert.equal(permission.effect, effect);
+    }
+  }
+  await hooks['execute.before']({ sessionID: 'session', id: 'edit', tool: 'edit',
+    input: { path: 'notes.txt', oldString: 'one', newString: 'two' } });
+  await createPolicy().nudge('Check totals', 'Done', 'missing evidence');
+  assert.deepEqual(calls, []);
+  await before('docker inspect demo');
+  assert.equal(calls.at(-1), 'review');
+  await before('git push');
+  assert.deepEqual(calls, ['review', 'review']);
+  await assert.rejects(before('git reset --hard HEAD'), /destructive/);
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
 test('only the classified call is allowed, preserving denials and Guardian escalation', async t => {
@@ -2105,7 +2130,7 @@ test('fixed status tables skip inference but never grant native permission or co
   assert.deepEqual(calls, []);
   for (const command of [status + '; Get-Date', status + ' > output.txt', status.replace('demo-1', '$name'),
     status.replace('.Status', '.Command'), 'docker logs demo', 'docker inspect demo', 'docker run demo']) {
-    const decision = await createPolicy().decide({ tool: 'shell', input: { command } },
+    const decision = await createPolicy({ modelReview: true }).decide({ tool: 'shell', input: { command } },
       { goal: 'Check status', state: { directory: process.cwd() } }, undefined, () => false, new AbortController());
     assert.equal(decision.kind, 'review', command);
     assert.equal(calls.at(-1).input.command, command);
