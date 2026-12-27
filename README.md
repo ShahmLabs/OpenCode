@@ -14,6 +14,10 @@ The hidden `\HomeLab\AI\OpenCode\MonitorBoot` Windows task starts at boot or sig
 
 The shared Windows-MCP server identifies windows by process and window ID. Use accessibility inspection, activation, and text editing on elements in the selected window. OpenApp uses exact Windows Start Menu names. The activity indicator spans Windows actions until the active OpenCode turn ends. With multiple simultaneous sessions it clears one second after the last Windows action. Explicitly focusing a window changes focus on the shared desktop. Use the Kali skill for local read-only package and file integrity checks.
 
+The desktop and shared service have separate lifetimes. After a plugin update, wait for idle sessions and no pending permissions or forms, then run `.\OpenCode.cmd service restart` from this workspace. Verify the listener on port 28894 has a new process ID and the service responds. Reopening the desktop alone can leave old plugin code running.
+
+Each tool call gets its own decision, including calls grouped in a single assistant message. A 4B inference and an interactive permission request are separate events. OpenCode can ask for permission on an inspection even when the reviewer reports no risk. A completed shell tool can still have a nonzero exit code.
+
 The autoclassifier checks routine observations locally and sends ambiguous actions only to the resident 4B reviewer. It reuses exact low-risk Git inspection approvals within a task until a failure, a potentially changing action or a new prompt. The reviewer gets the current tool and arguments. Ambiguous actions can include a short goal excerpt for scope. The payload limit is 3,500 UTF-8 bytes. Oversized actions, unavailable reviews and timeouts after 20 seconds of active inference use native approval. Publication and material Guardian findings go straight to review. Relevance advice accompanies results without an extra inference. Approving runs the original action.
 
 Guardian 0.19.0 reports categories. Destructive findings in critical mode block execution. Commit wording and truncation warnings go to the agent. Other findings and classifier requests use native approval.
