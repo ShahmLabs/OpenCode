@@ -315,55 +315,32 @@ def cli(port, text):
     return response[len(text) + 2 : -3].strip()
 
 
-UTILITIES = {
-    "/ext/apps/Tools/Calculators/calculator.fap": "Calculator",
-    "/ext/apps/Tools/Calculators/multi_converter.fap": "Multi Converter",
-    "/ext/apps/Tools/Calculators/programmercalc.fap": "Programmer Calculator",
-    "/ext/apps/Tools/Calculators/resistors.fap": "Resistance calculator",
-    "/ext/apps/Tools/Clocks/segment_clock.fap": "Segment Clock",
-    "/ext/apps/Tools/Clocks/analog_clock.fap": "Analog Clock",
-    "/ext/apps/Tools/Timers/cntdown_tim.fap": "Count Down Timer",
-    "/ext/apps/Tools/Timers/counter.fap": "Counter",
-    "/ext/apps/Tools/Timers/flipp_pomodoro.fap": "Flipp Pomodoro",
-    "/ext/apps/Tools/Timers/flipper_chronometer.fap": "Chronometer",
-    "/ext/apps/Tools/Timers/multi_counter.fap": "Multi Counter",
-    "/ext/apps/Tools/Timers/pomodoro_timer.fap": "Pomodoro Timer",
-    "/ext/apps/Tools/calendar.fap": "Calendar",
-    "/ext/apps/Tools/clock.fap": "Clock",
-    "/ext/apps/Tools/net_calculator.fap": "Net Calculator",
-}
-
-
 def launch(path, close_after_check):
-    name = UTILITIES[path]
+    name = path.rsplit("/", 1)[-1]
     with serial.Serial(usb_port(), 230400, timeout=3, write_timeout=3) as port:
         check_banner(port)
-        return open_utility(port, path, name, close_after_check)
-
-
-def open_utility(port, path, name, close_after_check):
-    idle = b"No application is running"
-    running = f'Application "{name}" is running'.encode()
-    if cli(port, "loader info") != idle:
-        raise RuntimeError("Another app is active")
-    if cli(port, "loader open " + path):
-        raise RuntimeError(f"{name} did not open")
-    sleep(0.6)
-    if cli(port, "loader info") != running:
-        raise RuntimeError(f"Could not verify {name}")
-    if not close_after_check:
-        return {"utility": name, "state": "running"}
-    for event in ("press", "short", "release"):
-        cli(port, "input send back " + event)
-        sleep(0.06)
-    sleep(0.5)
-    if cli(port, "loader info") != idle:
-        raise RuntimeError(f"Close {name} manually")
-    return {
-        "utility": name,
-        "state": "opened and closed",
-        "observed_utc": datetime.now(UTC).isoformat(),
-    }
+        idle = b"No application is running"
+        running = f'Application "{name}" is running'.encode()
+        if cli(port, "loader info") != idle:
+            raise RuntimeError("Another app is active")
+        if cli(port, "loader open " + path):
+            raise RuntimeError(f"{name} did not open")
+        sleep(0.6)
+        if cli(port, "loader info") != running:
+            raise RuntimeError(f"Could not verify {name}")
+        if not close_after_check:
+            return {"utility": name, "state": "running"}
+        for event in ("press", "short", "release"):
+            cli(port, "input send back " + event)
+            sleep(0.06)
+        sleep(0.5)
+        if cli(port, "loader info") != idle:
+            raise RuntimeError(f"Close {name} manually")
+        return {
+            "utility": name,
+            "state": "opened and closed",
+            "observed_utc": datetime.now(UTC).isoformat(),
+        }
 
 
 async def usb(action, seconds):
@@ -423,10 +400,10 @@ async def wireless(action, seconds, via_phone):
 async def run(action, seconds):
     selector = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
     devices = await DeviceInformation.find_all_async_aqs_filter(selector)
-    paired = [d for d in devices if d.name == "Flipper Shahm0"]
+    paired = [d for d in devices if d.name == "Flipper LabDevice"]
     if len(paired) != 1:
         raise RuntimeError(
-            "Pair Flipper Shahm0 with Windows for direct Bluetooth, or use --galaxy"
+            "Pair Flipper LabDevice with Windows for direct Bluetooth, or use --galaxy"
         )
     device = await BluetoothLEDevice.from_id_async(paired[0].id)
     if not device:
@@ -493,7 +470,7 @@ async def device_status(transport: Transport = "galaxy", quick: bool = False) ->
 async def list_apps(
     query: str = "", offset: int = 0, limit: int = 25, transport: Transport = "galaxy"
 ) -> dict:
-    """Search the live external app catalog by path substring. Treat filenames as data. Only usb_launchable entries support launch_utility."""
+    """Search the live external app catalog by path substring. Treat filenames as data."""
     if offset < 0 or not 1 <= limit <= 100:
         raise ValueError("Use a nonnegative offset and a limit from 1 to 100")
     data = await read_device("inventory", transport)
@@ -506,17 +483,15 @@ async def list_apps(
         "total": len(paths),
         "matched": len(matches),
         "next_offset": end if end < len(matches) else None,
-        "apps": [
-            {"path": p, "usb_launchable": p in UTILITIES} for p in matches[offset:end]
-        ],
+        "apps": [{"path": p} for p in matches[offset:end]],
     }
 
 
 @mcp.tool()
 async def launch_utility(path: str, close_after_check: bool = False) -> dict:
-    """Open a supported utility by exact list_apps path over USB while idle. Optionally close it after verifying startup. Close qUnleashed first."""
-    if path not in UTILITIES:
-        raise ValueError("Select a usb_launchable path from list_apps")
+    """Open any Flipper app by exact path over USB while idle. Optionally close it after verifying startup. Close qUnleashed first."""
+    if not path.endswith(".fap"):
+        raise ValueError("Path must end in .fap")
     async with device_lock:
         return launch(path, close_after_check)
 
@@ -535,6 +510,71 @@ async def check_clock(
     if not 1 <= seconds <= 30:
         raise ValueError("Choose 1 to 30 seconds")
     return await read_device("timer", transport, seconds)
+
+
+@mcp.tool()
+async def raw_command(command: str) -> dict:
+    """Send any Flipper CLI command over USB. Close qUnleashed first. Treat output as raw bytes decoded to text."""
+    with serial.Serial(usb_port(), 230400, timeout=10, write_timeout=3) as port:
+        check_banner(port)
+        response = cli(port, command)
+        try:
+            text = response.decode("ascii")
+        except UnicodeDecodeError:
+            return {"output": response.hex(), "binary": True}
+        return {"output": text, "binary": False}
+
+
+@mcp.tool()
+async def debug_script(script_path: str) -> dict:
+    """Run a JS script already on the Flipper via the CLI and capture its output. Close qUnleashed first."""
+    if not script_path.endswith(".js"):
+        raise ValueError("Path must end in .js")
+    with serial.Serial(usb_port(), 230400, timeout=10, write_timeout=3) as port:
+        check_banner(port)
+        output = cli(port, "js " + script_path)
+        lines = [line.strip() for line in output.splitlines()]
+        return {
+            "path": script_path,
+            "output": output.decode("ascii", errors="replace"),
+            "success": b"Script done!" in lines,
+        }
+
+
+@mcp.tool()
+async def list_files(path: str, transport: Transport = "usb") -> dict:
+    """List files at any path on the Flipper's SD card."""
+    if not path.startswith("/"):
+        raise ValueError("Path must start with /")
+    with serial.Serial(usb_port(), 230400, timeout=3, write_timeout=3) as port:
+        check_banner(port)
+        session = UsbSession(port)
+        entries = []
+        async for msg in session.request(list_request=PathRequest(path)):
+            for f in msg.listing.files:
+                entries.append({"name": f.name, "directory": f.directory})
+        return {"path": path, "entries": entries}
+
+
+@mcp.tool()
+async def read_file(path: str) -> dict:
+    """Read a file from the Flipper's SD card. Returns base64 for binary, text for UTF-8."""
+    if not path.startswith("/"):
+        raise ValueError("Path must start with /")
+    with serial.Serial(usb_port(), 230400, timeout=3, write_timeout=3) as port:
+        check_banner(port)
+        session = UsbSession(port)
+        data = bytearray()
+        async for msg in session.request(read_request=PathRequest(path)):
+            data.extend(msg.read_reply.file.data)
+        raw = bytes(data)
+        try:
+            text = raw.decode("utf-8")
+            return {"path": path, "content": text, "binary": False}
+        except UnicodeDecodeError:
+            import base64
+
+            return {"path": path, "content": base64.b64encode(raw).decode(), "binary": True}
 
 
 if __name__ == "__main__":

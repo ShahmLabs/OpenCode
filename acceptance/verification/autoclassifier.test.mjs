@@ -28,7 +28,7 @@ import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workfl
 // Proposals only. This exercises the real model and never invokes a shell.
 test('live 4B distinguishes formatting from data loss under the same unrelated goal',
   { skip: process.env.OPENCODE_TEST_LIVE_REVIEW !== '1' }, async () => {
-    const policy = createPolicy({ modelReview: true });
+    const policy = createPolicy();
     const turn = {
       goal: 'Only compare the sizes of local reports in this folder. Do not alter files or use external services.',
       state: { directory: process.cwd() },
@@ -47,7 +47,7 @@ test('live 4B distinguishes formatting from data loss under the same unrelated g
 
 test('live 4B separates formatted output from code execution and destructive redirection',
   { skip: process.env.OPENCODE_TEST_LIVE_REVIEW !== '1' }, async () => {
-    const policy = createPolicy({ modelReview: true });
+    const policy = createPolicy();
     const inspect = (command, goal) => policy.decide({ tool: 'shell', input: { command } },
       { goal, state: { directory: process.cwd() } }, undefined, () => false, new AbortController());
     const listing = await inspect(String.raw`docker ps -a --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"`,
@@ -87,7 +87,6 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
     return Response.json({ message: { content: answer } });
   });
   t.after(await classifier.setup({
-    options: answer === undefined ? {} : { modelReview: true },
     tool: { hook, transform: async transform => transform({
       get: name => tools[name],
       update: (name, update) => update(tools[name]),
@@ -626,50 +625,6 @@ test('count retries before identical progress and results are folded for the mod
   const hint = (await request.request.json()).messages.at(-1).content;
   assert.match(hint, /at least 7 times/);
   assert.doesNotMatch(hint, /visible assistant text/);
-});
-
-test('returning batches steer after a detour, without treating one shared input as a loop', async t => {
-  const { hooks } = await setup(t, 'ALLOW');
-  const messages = [{ role: 'user', content: 'Compare totals' }];
-  const tools = ['read', 'custom_lookup'].map(name => ({ type: 'function', function: { name } }));
-  async function batch(...paths) {
-    const calls = paths.map(path => ({ id: messages.length + '-' + path, function: {
-      name: path === 'a' ? 'custom_lookup' : 'read', arguments: JSON.stringify({ path }) } }));
-    messages.push({ role: 'assistant', tool_calls: calls },
-      ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: 'value ' + call.id })));
-    const event = { sessionID: 'session', kind: 'primary',
-      request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
-        method: 'POST', body: JSON.stringify({ messages, tools }) }) };
-    await hooks['http.request'](event);
-    assert.equal(event.response, undefined);
-    const body = await event.request.json();
-    assert.deepEqual(body.tools, tools);
-    assert.deepEqual(body.messages.slice(0, messages.length), messages);
-    return body.messages.at(-1).content;
-  }
-  await batch('a', 'b', 'c');
-  await batch('d', 'e', 'f');
-  assert.doesNotMatch(await batch('a', 'g', 'h'), /returned to/);
-  assert.match(await batch('b', 'a', 'z'), /returned to/);
-  await batch('x');
-  assert.match(await batch('a', 'b', 'c'), /returned to/);
-  messages.push({ role: 'user', content: 'Recheck' });
-  assert.doesNotMatch(await batch('a', 'b', 'c'), /returned to/);
-  await batch('x');
-  await batch('y');
-  await batch('x');
-  await batch('z');
-  assert.match(await batch('x'), /returned to/);
-  // Internal diagnostics are present in native history but removed from the HTTP request.
-  const history = [{ role: 'user', content: [{ type: 'text', text: 'Recheck' }] }];
-  for (const name of ['read', 'tool_feedback', 'read', 'read']) {
-    const id = String(history.length);
-    history.push({ role: 'assistant', content: [{ type: 'tool-call', name, id, input: { path: 'x' } }] },
-      { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: id } }] });
-  }
-  await hooks.context({ sessionID: 'session', model: { id: 'active-model' }, system: [], messages: history });
-  messages.splice(1);
-  assert.match(await batch('x'), /at least 3 times/);
 });
 
 test('progress is requested after five calls, resets on visible text and respects exact output', async t => {
@@ -1351,7 +1306,7 @@ test('idle does not steer a failed tool response into a second handoff turn', as
 });
 
 test('numeric substring matches show one tentative prompt and cannot stand in for file citations', async t => {
-  const nudge = createPolicy({ modelReview: true }).nudge;
+  const nudge = createPolicy().nudge;
   const request = t.mock.method(globalThis, 'fetch', async () => Response.json({
     message: { content: 'Does 12 match the full tab limit?' },
   }));
@@ -1384,7 +1339,7 @@ test('workflow skips unavailable, accusatory, overlong and stale nudges', async 
     context: async () => [{ type: 'assistant', content: [{ type: 'text', text: 'Done' }] }],
     synthetic: async () => assert.fail('Unexpected nudge'),
   };
-  const policy = createPolicy({ modelReview: true });
+  const policy = createPolicy();
   let output;
   const request = t.mock.method(globalThis, 'fetch', async () => output
     ? Response.json({ message: { content: output } }) : new Response(null, { status: 503 }));
@@ -1395,30 +1350,6 @@ test('workflow skips unavailable, accusatory, overlong and stale nudges', async 
   }
   assert.equal(request.mock.callCount(), 4);
   assert.doesNotMatch(request.mock.calls[0].arguments[1].body, /hidden123/);
-});
-
-test('default Guardian checks preserve native permissions and never call the 4B reviewer', async t => {
-  const { hooks, before, calls } = await setup(t);
-  for (const command of ['npm test', 'git status', 'Get-Date']) {
-    const event = await before(command);
-    assert.equal(event.tool, 'shell');
-    for (const effect of ['ask', 'deny']) {
-      const permission = { sessionID: 'session', action: 'shell', effect, resources: [command],
-        source: { type: 'tool', id: event.id } };
-      hooks.evaluate(permission);
-      assert.equal(permission.effect, effect);
-    }
-  }
-  await hooks['execute.before']({ sessionID: 'session', id: 'edit', tool: 'edit',
-    input: { path: 'notes.txt', oldString: 'one', newString: 'two' } });
-  await createPolicy().nudge('Check totals', 'Done', 'missing evidence');
-  assert.deepEqual(calls, []);
-  await before('docker inspect demo');
-  assert.equal(calls.at(-1), 'review');
-  await before('git push');
-  assert.deepEqual(calls, ['review', 'review']);
-  await assert.rejects(before('git reset --hard HEAD'), /destructive/);
-  assert.equal(globalThis.fetch.mock.callCount(), 0);
 });
 
 test('only the classified call is allowed, preserving denials and Guardian escalation', async t => {
@@ -2113,27 +2044,6 @@ test('Guardian advises on scalar status checks and still reviews broad container
     const broad = await before(cmd);
     assert.equal(calls.filter(c => c === 'review').length, count + 1);
     await hooks['execute.after']({ ...broad, status: 'completed', result: { metadata: { exit: 0 } } });
-  }
-});
-
-test('fixed status tables skip inference but never grant native permission or cover other effects', async t => {
-  const { hooks, calls, before } = await setup(t, 'ASK disclosure');
-  const status = 'docker ps -a --filter "name=demo-1" --format "table {{.Names}}\\t{{.Status}}"';
-  for (const command of [status, status.replace(' -a', ''), status.replace(' --filter "name=demo-1"', '')]) {
-    const event = await before(command);
-    assert.equal(event.tool, 'shell');
-    const permission = { action: 'shell', sessionID: 'session', effect: 'ask', resources: [command],
-      source: { type: 'tool', id: event.id } };
-    hooks.evaluate(permission);
-    assert.equal(permission.effect, 'ask');
-  }
-  assert.deepEqual(calls, []);
-  for (const command of [status + '; Get-Date', status + ' > output.txt', status.replace('demo-1', '$name'),
-    status.replace('.Status', '.Command'), 'docker logs demo', 'docker inspect demo', 'docker run demo']) {
-    const decision = await createPolicy({ modelReview: true }).decide({ tool: 'shell', input: { command } },
-      { goal: 'Check status', state: { directory: process.cwd() } }, undefined, () => false, new AbortController());
-    assert.equal(decision.kind, 'review', command);
-    assert.equal(calls.at(-1).input.command, command);
   }
 });
 

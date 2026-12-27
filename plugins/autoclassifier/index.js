@@ -40,7 +40,7 @@ const strategies = new Map([
 
 // Use the original turn before history compaction can fold repeated tool results.
 function toolActivity(messages) {
-  const keys = [], batches = [];
+  const keys = [];
   let batch = 0, calls = 0, text = '', scanning = true;
   const maxWidth = 16;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -49,7 +49,6 @@ function toolActivity(messages) {
     if (message.role !== 'assistant') continue;
     const parts = Array.isArray(message.content) ? message.content : [];
     const tools = message.tool_calls ?? parts.filter(part => part.type === 'tool-call');
-    if (tools.length === 1 && (tools[0].function?.name ?? tools[0].name) === 'tool_feedback') continue;
     if (!text) {
       calls += tools.length;
       text = (typeof message.content === 'string' ? message.content :
@@ -58,7 +57,6 @@ function toolActivity(messages) {
     if (!tools.length) scanning = false;
     if (scanning) {
       batch ||= tools.length;
-      const start = keys.length;
       for (const call of tools.toReversed()) {
         const name = call.function?.name ?? call.name;
         let input = call.input;
@@ -70,7 +68,6 @@ function toolActivity(messages) {
         keys.push([name, name === 'shell' && input?.command ? [input.workdir, input.command] : input]);
         if (keys.length >= 3 * maxWidth + batch) { scanning = false; break; }
       }
-      if (keys.length - start === tools.length) batches.push(keys.slice(start));
     }
     if (!scanning && (text || calls >= 5)) break;
   }
@@ -84,21 +81,6 @@ function toolActivity(messages) {
       if (length % width && length + end < 3 * maxWidth + batch) continue;
       return { ...progress, width, count: Math.floor(length / width) };
     }
-  }
-  // A detour or reordered parallel calls can hide a return to an earlier batch.
-  const [latest, ...earlier] = batches;
-  if (latest && latest.length <= maxWidth) {
-    let repeats = 0;
-    for (const prior of earlier) {
-      if (prior.length !== latest.length) continue;
-      const remaining = prior.slice();
-      for (const key of latest) {
-        const match = remaining.findIndex(other => isDeepStrictEqual(other, key));
-        if (match !== -1) remaining.splice(match, 1);
-      }
-      if (remaining.length < latest.length / 2) repeats++;
-    }
-    if (repeats >= (latest.length === 1 ? 2 : 1)) return { ...progress, returning: true };
   }
   return progress;
 }
@@ -214,7 +196,7 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
-    const policy = createPolicy({ modelReview: ctx.options?.modelReview === true });
+    const policy = createPolicy();
     const repairing = new Set();
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();
@@ -317,12 +299,10 @@ export default {
         const { width, count } = progress;
         const updates = !/\b(?:no (?:updates|commentary|progress|preamble)|only (?:reply|return|output|respond|answer)|(?:reply|return|output|respond|answer) (?:with )?(?:only|exactly)|(?:json|csv|xml|yaml|code|diff) only|machine-readable)\b/i.test(turn.goal);
         if (updates) turn.lastProgress = progress.text;
-        if (width || progress.returning) {
-          const pattern = width ? (width === 1 ? 'The same tool input' : 'The same ' + width + '-call sequence') +
-            ' already ran at least ' + count + ' times.' : 'You returned to earlier tool inputs after changing course.';
-          hint = pattern + ' Compare the results. Count these attempts toward any requested repeats. ' +
-            'If nothing relevant changed, use the existing evidence and advance to an untried step. ' +
-            'Retry only for a specific expected change or a requested repeat. Continue without repeating the previous update.';
+        if (width) {
+          hint = (width === 1 ? 'The same tool input' : 'The same ' + width + '-call sequence') +
+            ' already ran at least ' + count + ' times. Compare the results. Count these attempts toward any requested repeats. ' +
+            'Use the evidence already obtained and advance to the next unfinished step now. Change approach unless more retries are still required or conditions changed. Do not repeat the previous update.';
         }
         if (updates && progress.calls >= 5) {
           hint = (hint ? hint + ' ' : '') + 'You have made ' + progress.calls +

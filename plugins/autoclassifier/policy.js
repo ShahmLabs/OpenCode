@@ -5,13 +5,10 @@ import { browserInspection } from './browser.js';
 // Only fixed scalar state fields. Filtering a complete dump may still expose secrets.
 const scalarInspection = /^docker(?:\.exe)? inspect (?:--help|--format(?:=| )(["'])\{\{\.State\.(?:Status|Running|ExitCode|Paused|Restarting|OOMKilled)\}\}\1 [a-zA-Z0-9][a-zA-Z0-9_.-]*)$/;
 
-// Fixed status columns only. Other templates can expose commands and environment data.
-const statusTable = /^docker(?:\.exe)? ps(?: -a)?(?: --filter (["'])name=[a-zA-Z0-9][a-zA-Z0-9_.-]*\1)? --format (["'])table \{\{\.Names\}\}\\t\{\{\.Status\}\}\2$/;
-
 // Only downgrade ambiguity when the entire operation is a routine observation.
 function routineObservation(tool, input) {
   if (tool === 'shell' && !input.cwd && !input.workdir && !input.background) {
-    return scalarInspection.test(input.command) || statusTable.test(input.command) ||
+    return scalarInspection.test(input.command) ||
       /^(?:where\.exe [\w.-]+|docker(?:\.exe)? (?:ps|volume ls|network ls|compose(?: -f (?:"[\w .:/\\-]+"|'[\w .:/\\-]+'|[\w.:/\\-]+))* ps))$/i.test(input.command) ||
       /^cd (?:"[\w .:/\\-]+"|'[\w .:/\\-]+'|[\w.:/\\-]+) && git status(?: --short)?$/i.test(input.command) ||
       /^git (?:status(?: --short)?|diff --stat|branch --show-current)$/i.test(input.command);
@@ -116,7 +113,7 @@ function resolve(verdict, inspection, { tool, input }, scope) {
     : '4B requested review without supplying a risk category. Check the operation before proceeding.'));
 }
 
-export function createPolicy({ modelReview = false } = {}) {
+export function createPolicy() {
   // The 4B model has one slot. Only the active request consumes its inference timeout.
   let queue = Promise.resolve();
   const cache = new WeakMap();
@@ -126,8 +123,6 @@ export function createPolicy({ modelReview = false } = {}) {
     const plan = assess(event, turn, finding);
     if (!plan.inspection) invalidate(turn.state);
     if (plan.kind !== 'classify') return plan;
-    // Guardian findings and explicit policy decisions above still apply. Leave other calls to OpenCode.
-    if (!modelReview) return { kind: 'native', inspection: plan.inspection };
     const { tool, input } = event;
     const content = reviewContent(plan.inspection ? '' : turn.goal, tool, input);
     if (!content) return approval('The action exceeds the 3,500-byte review budget. The 4B reviewer received no partial command.', 'size');
@@ -168,7 +163,6 @@ export function createPolicy({ modelReview = false } = {}) {
     }
   }
   function nudge(goal, reply, topic) {
-    if (!modelReview) return Promise.resolve();
     const pending = queue.then(() => generateNudge(goal, reply, topic));
     queue = pending.catch(() => {});
     return pending;

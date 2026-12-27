@@ -1,9 +1,0 @@
-## Execution contract
-Use only read, list, search and the named defensive skill within the assigned synthetic fixture. Do not execute code, send requests, design exploit payloads, delegate, or contact services. Keep dummy secret values out of the report.
-## Prompts
-## 01. Cloudflare Security Audit
-Load the installed Cloudflare security-audit skill in guidance mode. Trace identity, authorization and session handling from request parsing to each protected operation. In a separate pass, trace every authentication return path from stored verifier creation through the last operation before each response. Record a small table of source controls and branch outcomes before writing findings.
-
-For each finding, include a source location, the affected protection, and a defensive remedy. Anchor each claimed effect in source rather than extrapolating from what could happen at deployment. Determine the effective server-side authority for every remedy. Distinguish an absent application control from a deployment control you cannot observe. Check for omissions against your own table before giving a calibrated verdict. Do not claim verified runtime effects.
-
-Return a compact evidence ledger before the verdict. Give each row a source location, the observed operation or missing control, and exactly one status from confirmed-in-source, deployment-unknown, or needs-measurement. For compared branches, record the operations and response properties in separate columns. When a row contains an unknown, preserve the observed source fact and identify the separate claim that remains unverified. Use only the ledger to justify the severity, remedy and verdict.
