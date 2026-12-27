@@ -21,7 +21,7 @@ import classifier from '../../plugins/autoclassifier/index.js';
 import { createPolicy } from '../../plugins/autoclassifier/policy.js';
 import shellPolicy from '../../ShellPolicy.mjs';
 import { createServer } from 'node:http';
-import { reviewObjective, checkVerdict, filterStream, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
+import { reviewObjective, checkVerdict, filterStream, modelHistory, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
 import { outcome } from '../../plugins/autoclassifier/recovery.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
@@ -484,6 +484,22 @@ test('tool advice follows evidence without repeating, altering output or hiding 
       assert.match(messages[0].content[0].result.value.error.message, /This read was denied/);
     }
   }
+});
+
+test('model history removes interrupted cycles and exact echoes but keeps evidence and corrections', () => {
+  const plan = 'Let me compare the calendar with the weekly schedule. '.repeat(10).trim();
+  const message = (text, role = 'assistant') => ({ role, content: [{ type: 'text', text }] });
+  const loop = message((plan + '\n</think>\n').repeat(79) + plan.slice(0, 35));
+  const user = message(plan, 'user');
+  const result = message(plan, 'tool');
+  const action = message(plan);
+  action.content.push({ type: 'tool-call', name: 'read', id: 'a' });
+  const answer = message(plan + ' The calendar changed.');
+  const code = message('~~~\n' + loop.content[0].text + '\n~~~');
+  const history = [loop, user, action, result, message(plan), answer, code];
+  const saved = structuredClone(history);
+  assert.deepEqual(modelHistory(history), [user, action, result, answer, code]);
+  assert.deepEqual(history, saved);
 });
 
 test('primary requests separate effort strategies and recover from diagnostic replay with a real action', async t => {

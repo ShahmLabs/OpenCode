@@ -112,7 +112,10 @@ function withoutDisplayMasks(text) {
 }
 
 export function modelHistory(messages) {
-  return messages.filter(keepContextMessage).map(message => {
+  // Interrupted streams can leave repeated thinking blocks and later verbatim echoes.
+  // Exclude only matching assistant prose from model input, preserving every real action.
+  const loops = new Set();
+  return messages.filter(message => keepContextMessage(message, loops)).map(message => {
     if (!['assistant', 'tool'].includes(message.role) || !Array.isArray(message.content)) return message;
     const interrupted = message.role === 'assistant' && message.content.some(part =>
       part.type === 'tool-call' && part.name === 'tool_feedback' && ['reasoning-loop', 'rethink'].includes(part.input?.id));
@@ -138,12 +141,19 @@ export function modelHistory(messages) {
   });
 }
 
-export function keepContextMessage(message) {
+function keepContextMessage(message, loops) {
   const parts = message.content;
   if (!Array.isArray(parts) || !parts.length || parts.some(p => p.type !== 'text' && p.type !== 'reasoning')) return true;
   const text = parts.filter(p => p.type === 'text').map(p => p.text).join('').trim();
-  if (message.role === 'assistant') return !formatNotice(text);
-  return message.role !== 'user' || (text !== oldSteer && text !== continueAuth);
+  if (message.role !== 'assistant') return message.role !== 'user' || (text !== oldSteer && text !== continueAuth);
+  if (formatNotice(text) || loops.has(text)) return false;
+  if (!text.includes('</think>') || /^\s*(?:\x60{3}|~~~)/m.test(text)) return true;
+  const blocks = text.split('</think>').map(part => part.trim());
+  const tail = blocks.pop();
+  const first = blocks[0];
+  if (blocks.length < 2 || first.length < 360 || !blocks.every(block => block === first)) return true;
+  loops.add(first);
+  return !first.startsWith(tail);
 }
 
 // The native reviewer sends the original objective in its own request.
