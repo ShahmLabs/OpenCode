@@ -1,4 +1,4 @@
-import { classify, reviewContent, timeout } from './review.js';
+import { classify, generateNudge, reviewContent, timeout } from './review.js';
 import { shellDecision, shellRequest } from '../../ShellPolicy.mjs';
 import { browserInspection } from './browser.js';
 
@@ -162,5 +162,10 @@ export function createPolicy() {
       await result.wait;
     }
   }
-  return { decide, invalidate };
+  function nudge(goal, reply, topic) {
+    const pending = queue.then(() => generateNudge(goal, reply, topic));
+    queue = pending.catch(() => {});
+    return pending;
+  }
+  return { decide, invalidate, nudge };
 }

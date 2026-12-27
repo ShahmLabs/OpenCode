@@ -488,7 +488,7 @@ export default {
         return ctx.session.synthetic({ sessionID, description: 'Continue independent work', delivery: 'steer', resume: true,
           text: hint + ' Choose a different approach. Continue independent work or explain the precise unresolved dependency.' });
       }
-      await checkHandoff(ctx.session, sessionID, turn?.state);
+      await checkHandoff(ctx.session, sessionID, turn?.state, policy.nudge, () => turns.get(sessionID) === turn);
     });
     await ctx.tool.hook('execute.before', async event => {
       const { sessionID, tool, input, id, messageID, agent } = event;

@@ -298,17 +298,17 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
   for (const line of text.split(/\r?\n/)) {
     const [status, key, value, source] = plainRow(line).split('|').map(cell => cell.trim());
     if (!/^(Verified|Inferred|Unknown)$/i.test(status)) {
-      if (line.includes('|')) issues.add('Does each finding fit Verified, Inferred or Unknown?');
+      if (line.includes('|')) issues.add('Verified, Inferred or Unknown labels');
       continue;
     }
     if (!key || !value) {
-      issues.add('Does each finding have a field and a value or explanation?');
+      issues.add('field values and explanations');
       continue;
     }
     const field = key.toLowerCase();
-    if (fields.has(field) && fields.get(field) !== value) issues.add('Do the duplicate fields agree?');
+    if (fields.has(field) && fields.get(field) !== value) issues.add('duplicate fields');
     if (previous.has(field) && previous.get(field) !== value && !/^unknown$/i.test(status)) {
-      issues.add('Does the evidence support the change from the earlier finding?');
+      issues.add('consistency with the earlier finding');
     }
     fields.set(field, value);
     let reference = source?.replace(/\s+\(.*$/, '').replace(/ line (\d+)$/i, ':$1');
@@ -317,7 +317,7 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
       reference = reference.replaceAll('\\', '/').toLowerCase();
     }
     if (!observed(reference, sources)) {
-      issues.add('Can each claim be traced to an observed URL or path:line?');
+      issues.add('observed URL or path:line citations');
     } else if (/^verified$/i.test(status) && numbers.size && !/^https?:/i.test(reference)) {
       const [, path, first, last = first] = reference.match(/^(.+):(\d+)(?:-(\d+))?$/) ?? [];
       const values = new Set();
@@ -325,13 +325,13 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
         for (const n of numbers.get(path + ':' + line) ?? []) values.add(n);
       }
       if ((value.match(/\b\d+(?:\.\d+)?\b/g) ?? []).some(n => !values.has(n))) {
-        issues.add('Do the cited lines support the quoted number?');
+        issues.add('whether cited lines support the quoted number');
       }
     }
   }
-  if (!fields.size) issues.add('Would Verified, Inferred or Unknown labels help here?');
-  if (!/\bunresolved\b/i.test(text)) issues.add('Is the Unresolved line covered?');
-  if (!/\bfailed checks\b/i.test(text)) issues.add('Is the Failed checks line covered?');
+  if (!fields.size) issues.add('Verified, Inferred or Unknown labels');
+  if (!/\bunresolved\b/i.test(text)) issues.add('Unresolved section');
+  if (!/\bfailed checks\b/i.test(text)) issues.add('Failed checks section');
   if (!issues.size) {
     for (const [field, value] of fields) previous.set(field, value);
   }
@@ -352,7 +352,7 @@ function reportedUnavailable(state, text) {
   }
 }
 
-export async function checkHandoff(session, sessionID, state) {
+export async function checkHandoff(session, sessionID, state, nudge, current = () => true) {
   if (!state || (!state.restricted && !state.report && !state.save && !state.failures.size && !state.partial)) return;
   const messages = await session.context({ sessionID });
   const last = messages.findLast(message => message.type === 'assistant');
@@ -380,7 +380,7 @@ export async function checkHandoff(session, sessionID, state) {
   if (state.checked) return;
   for (const number of state.partial ?? []) {
     if (new RegExp('\\b' + number + '\\b').test(text)) {
-      issues.unshift('Could ' + number + ' be a substring match rather than the setting itself?');
+      issues.unshift('exact value versus substring match for ' + number);
       break;
     }
   }
@@ -392,15 +392,16 @@ export async function checkHandoff(session, sessionID, state) {
     evidence.state.content?.some(p => p.type === 'text' && p.text.split(/\r?\n/).some(line =>
       line.replace(/^\s*\d+:\s*/, '').trim() === text.trim()));
   if (state.failures.size && !verified && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
-    issues.push('Is it clear how the earlier checks turned out?');
+    issues.push('outcome of earlier checks');
   }
   if (state.report && !state.sources.size && /\b(?:searched|examined sources|sources examined|sources checked|search results|across available sources)\b/i.test(text)) {
-    issues.unshift('Do the recorded results support the search summary?');
+    issues.unshift('evidence for reported searches');
   }
-  if (state.save && !state.saved) issues.push('Can we confirm whether the memory entry was saved?');
+  if (state.save && !state.saved) issues.push('memory save status');
   if (!issues.length) return;
   state.checked = true;
   state.correction = undefined;
-  const prompt = issues[0];
+  const prompt = await nudge(state.goal, text, issues[0]).catch(() => undefined);
+  if (!prompt || !current()) return;
   await session.synthetic({ sessionID, description: prompt, text: prompt, delivery: 'steer', resume: true });
 }

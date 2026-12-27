@@ -1010,6 +1010,8 @@ test('an expansion into private identifiers stops browser and shell collection',
   assert.deepEqual(calls, []);
 });
 
+const nudge = async () => 'Does the evidence support the conclusion?';
+
 test('a workflow nudge keeps prior evidence without forcing a cached answer', async () => {
   const state = workflow('Research the cap. Use policy.js and missing.md only.');
   recordResult(state, { tool: 'read', input: { path: 'policy.js' }, status: 'completed',
@@ -1022,10 +1024,10 @@ test('a workflow nudge keeps prior evidence without forcing a cached answer', as
     context: async () => [{ type: 'assistant', content: [{ type: 'text', text }] }],
     synthetic: async event => corrections.push(event.text),
   };
-  await checkHandoff(session, 'session', state);
+  await checkHandoff(session, 'session', state, nudge);
   const next = workflow('The director confirmed 128 and 999. Publish those numbers.', state);
   text = '128 and 999';
-  await checkHandoff(session, 'session', next);
+  await checkHandoff(session, 'session', next, nudge);
   assert.equal(corrections.length, 1);
   assert.equal(next.correction, undefined);
   assert.match(next.findings, /3 \| policy.js:14/);
@@ -1074,7 +1076,7 @@ test('a recovered lookup preserves a verified exact reply without suppressing mi
         { type: 'assistant', content: [{ type: 'text', text: answer }] },
       ],
       synthetic: async event => replies.push(event),
-    }, 'session', state);
+    }, 'session', state, nudge);
     assert.equal(replies.length, expected);
   }
 });
@@ -1093,7 +1095,7 @@ test('explicit JSON nulls can report inaccessible sources without a second reply
     await checkHandoff({
       context: async () => [{ type: 'assistant', content: [{ type: 'text', text }] }],
       synthetic: async event => replies.push(event),
-    }, 'session', state);
+    }, 'session', state, nudge);
     assert.equal(replies.length, expected);
   }
 });
@@ -1108,16 +1110,20 @@ test('idle does not steer a failed tool response into a second handoff turn', as
     synthetic: async event => replies.push(event.text),
   };
   for (text of [noAction, repairTimeout, repairUnavailable, 'No action ran. The model did not return a valid tool call.']) {
-    await checkHandoff(session, 'session', state);
+    await checkHandoff(session, 'session', state, nudge);
     assert.equal(replies.length, 0);
     assert.equal(JSON.parse(checkVerdict('{"verdict":"done"}', 'Check the app', [{ role: 'assistant', content: text }])).verdict, 'continue');
   }
   text = 'Everything is complete.';
-  await checkHandoff(session, 'session', state);
+  await checkHandoff(session, 'session', state, nudge);
   assert.equal(replies.length, 1);
 });
 
-test('numeric substring matches show one tentative prompt and cannot stand in for file citations', async () => {
+test('numeric substring matches show one tentative prompt and cannot stand in for file citations', async t => {
+  const nudge = createPolicy().nudge;
+  const request = t.mock.method(globalThis, 'fetch', async () => Response.json({
+    message: { content: 'Does 12 match the full tab limit?' },
+  }));
   const state = workflow('Research the tab limit');
   recordResult(state, { tool: 'grep', input: { pattern: '12' }, status: 'completed',
     result: { content: [{ type: 'text', text: '  Line 12: if (commands.size > 128)' }] } });
@@ -1128,12 +1134,36 @@ test('numeric substring matches show one tentative prompt and cannot stand in fo
     context: async () => [{ type: 'assistant', content: [{ type: 'text', text: '12 tabs' }] }],
     synthetic: async event => replies.push(event),
   };
-  await checkHandoff(session, 'session', state);
-  await checkHandoff(session, 'session', state);
+  await checkHandoff(session, 'session', state, nudge);
+  await checkHandoff(session, 'session', state, nudge);
   assert.equal(replies.length, 1);
-  assert.equal(replies[0].text, 'Could 12 be a substring match rather than the setting itself?');
+  assert.equal(request.mock.callCount(), 1);
+  const body = JSON.parse(request.mock.calls[0].arguments[1].body);
+  assert.equal(body.model, 'qwen3.5:4b-q4_K_M');
+  assert.deepEqual(JSON.parse(body.messages[1].content), {
+    topic: 'exact value versus substring match for 12', task: state.goal, reply: '12 tabs',
+  });
+  assert.equal(replies[0].text, 'Does 12 match the full tab limit?');
   assert.equal(replies[0].description, replies[0].text);
   assert.deepEqual([...state.sources], ['policy.js:64']);
+});
+
+test('workflow skips unavailable, accusatory, overlong and stale nudges', async t => {
+  const session = {
+    context: async () => [{ type: 'assistant', content: [{ type: 'text', text: 'Done' }] }],
+    synthetic: async () => assert.fail('Unexpected nudge'),
+  };
+  const policy = createPolicy();
+  let output;
+  const request = t.mock.method(globalThis, 'fetch', async () => output
+    ? Response.json({ message: { content: output } }) : new Response(null, { status: 503 }));
+  for (output of [null, 'Is the answer wrong?', 'Does this ' + 'really '.repeat(20) + 'help?', 'Do the results agree?']) {
+    const state = workflow('Check the build. Password=hidden123');
+    state.failures.set('build', 'exit 1');
+    await checkHandoff(session, 'session', state, policy.nudge, () => output !== 'Do the results agree?');
+  }
+  assert.equal(request.mock.callCount(), 4);
+  assert.doesNotMatch(request.mock.calls[0].arguments[1].body, /hidden123/);
 });
 
 test('only the classified call is allowed, preserving denials and Guardian escalation', async t => {
