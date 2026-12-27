@@ -20,7 +20,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import policy, { shellDecision } from '../../ShellPolicy.mjs';
+import policy, { shellDecision, reviewedResource } from '../../ShellPolicy.mjs';
 
 test.beforeEach(t => t.mock.method(os, 'freemem', () => 4 * 1024 ** 3));
 
@@ -390,3 +390,11 @@ test('version observation requires a single installed binary with no shadowing',
   writeFileSync(join(dir, 'example.ps1'), '');
   assert.equal(decide('example --version'), 'ask');
 });
+
+test('parser ignores hashes in strings and does not reduce compound commands to a prefix',
+  { skip: process.platform !== 'win32' }, async () => {
+    for (const text of ["Write-Output 'name # value'", 'Get-Date; Get-Location # note', 'Get-Date | Out-String # note',
+      'Get-Date > example.txt # note', 'Get-Date # note\nGet-Location', "Write-Output 'unterminated # note"]) {
+      assert.equal(await reviewedResource(text), undefined, text);
+    }
+  });

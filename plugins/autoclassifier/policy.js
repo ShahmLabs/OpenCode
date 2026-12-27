@@ -86,6 +86,8 @@ function assess(event, turn, finding) {
   const routine = routineObservation(tool, input);
   if (routine && shell && /^(?:git|cd) /i.test(input.command) && !finding)
     return { kind: 'classify', inspection: true };
+  if (routine && shell && request.directory && !finding)
+    return { kind: 'observation', inspection: true };
   if (routine || browserInspection(tool, input, turn.goal) ||
       (tool === 'local_browser' && Array.isArray(input.steps) && input.steps.length === 0) ||
       /^(read|glob|grep|skill|todowrite|question|windows-mcp_(ListWindows|InspectWindow|ViewWindow|ControlStatus))$/.test(tool))

@@ -17,6 +17,7 @@
  * Recovery: Check the wrapper build and restart the client.
  * Example: Load through the OpenCode plugin configuration
  */
+import { execFile } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -62,19 +63,34 @@ function installedVersionQuery(raw) {
   const match = /^([a-zA-Z][\w-]*)(\.exe)?[ \t]+--version(?:[ \t]+2>&1)?$/.exec(raw);
   if (!match || process.platform !== 'win32') return false;
   const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+  const binary = resolveBinary(match[1], match[2] ? ['.exe'] : ['.ps1', '.com', '.exe', '.bat', '.cmd']);
+  return !!binary && roots.some(root => binary.toLowerCase().startsWith(root.toLowerCase() + sep));
+}
+
+function resolveBinary(name, extensions) {
   for (const dir of (process.env.PATH ?? '').split(delimiter)) {
     if (!dir) continue;
-    if (!/^[a-z]:[\\/]/i.test(dir)) return false;
-    for (const ext of match[2] ? ['.exe'] : ['.ps1', '.com', '.exe', '.bat', '.cmd']) {
+    if (!/^[a-z]:[\\/]/i.test(dir)) return;
+    for (const ext of extensions) {
       try {
-        const path = realpathSync.native(join(dir, match[1] + ext));
-        return ext === '.exe' && roots.some(root => path.toLowerCase().startsWith(root.toLowerCase() + sep));
+        const path = realpathSync.native(join(dir, name + ext));
+        return ext === '.exe' ? path : undefined;
       } catch (error) {
-        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return false;
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return;
       }
     }
   }
-  return false;
+}
+
+// The policy must already have verified the entire operation. Binary location
+// alone says nothing about whether an operation is safe.
+function systemObservation(command) {
+  if (process.platform !== 'win32' || !process.env.SystemRoot || /[\r\n]/.test(command)) return false;
+  const name = /^([a-z0-9_-]+)\.exe(?=[ \t]|$)/i.exec(command)?.[1];
+  if (!name) return false;
+  const binary = resolveBinary(name, ['.exe']);
+  const expected = join(process.env.SystemRoot, 'System32', name + '.exe');
+  return binary?.toLowerCase() === expected.toLowerCase();
 }
 
 function shellDenial(command, resources) {
@@ -117,6 +133,39 @@ export function shellRequest(input, location) {
   return { tool: 'shell', command, directory, kind: 'static' };
 }
 
+// OpenCode omits trailing comments from permission resources. Accept a second
+// spelling only when the parser proves it is the entire single command.
+// The reviewed text travels on stdin as data, never as a script or argument.
+const parseResource = String.raw`
+$ErrorActionPreference = 'Stop'
+$text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
+$tokens = $errors = $null
+$tree = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
+$last = $tokens[-2]
+if ($errors.Count -or $last.Kind -ne 'Comment' -or !$last.Text.StartsWith('#')) { exit }
+$statements = $tree.EndBlock.Statements
+if ($statements.Count -ne 1 -or $statements[0].PipelineElements.Count -ne 1) { exit }
+$cmd = $statements[0].PipelineElements[0]
+if ($cmd -isnot [Management.Automation.Language.CommandAst] -or $cmd.Redirections.Count) { exit }
+if ([string]::Equals($cmd.Extent.Text, $text.Substring(0, $last.Extent.StartOffset).Trim(), [StringComparison]::Ordinal)) {
+  [Console]::Write($last.Extent.StartOffset)
+}`;
+
+export async function reviewedResource(command) {
+  if (process.platform !== 'win32' || !process.env.SystemRoot || typeof command !== 'string' ||
+      !command.includes('#') || /[\r\n\0]/.test(command)) return;
+  const parser = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return new Promise(resolve => {
+    const child = execFile(parser, ['-NoProfile', '-NonInteractive', '-Command', parseResource],
+      { windowsHide: true, timeout: 3000 }, (error, offset) => {
+        if (error || !/^\d+$/.test(offset) || command[Number(offset)] !== '#') return resolve();
+        resolve(command.slice(0, Number(offset)).trim());
+      });
+    child.stdin.on('error', () => resolve());
+    child.stdin.end(Buffer.from(command, 'utf16le').toString('base64'));
+  });
+}
+
 // Both host adapters use the same precedence. Native resource denials always win.
 // A reviewed action is bound to its invocation, never to the program name.
 export function applyPermission(event, call) {
@@ -134,8 +183,16 @@ export function applyPermission(event, call) {
   if (event.effect !== 'ask' || event.source?.type !== 'tool') return;
   if (call && call.tool !== event.action) return;
   if (event.source.messageID && call?.messageID !== event.source.messageID) return;
+  if (call?.kind === 'observation') {
+    if (shell && resources.length === 1 && resources[0] === call.command && systemObservation(call.command))
+      event.effect = 'allow';
+    return;
+  }
   if (call?.kind === 'allow') {
-    if (shell && event.resources && (resources.length !== 1 || resources[0] !== call.command)) return;
+    if (shell && event.resources) {
+      if (resources.length !== 1 || typeof resources[0] !== 'string') return;
+      if (resources[0] !== call.command && resources[0] !== call.reviewedResource) return;
+    }
     event.effect = 'allow';
     return;
   }

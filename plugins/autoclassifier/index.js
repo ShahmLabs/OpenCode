@@ -26,7 +26,7 @@ import { route, integration, failure, controlError, readyOpera, browseStatus, in
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
-import { applyPermission, shellMemoryFloor } from '../../ShellPolicy.mjs';
+import { applyPermission, reviewedResource, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
@@ -508,6 +508,7 @@ export default {
       const stale = () => turns.get(sessionID) !== turn || event.signal?.aborted ||
         (messageID && turn.closedBatch === messageID) ||
         controller.signal.aborted || turn.reviews.has(reviewKey);
+      const command = tool === 'shell' ? input.command : undefined;
       let decision = await policy.decide(event, turn, finding, stale, controller);
       if (decision.kind === 'deny') return stopCall('Shell policy blocked this destructive operation. Do not retry it.');
       if (decision.kind === 'skip' || stale())
@@ -546,6 +547,10 @@ export default {
           release();
         }
       }
+      if (decision.kind === 'allow' && command?.includes('#'))
+        decision.reviewedResource = await reviewedResource(command);
+      if (tool === 'shell' && command !== event.input.command)
+        return stopCall('The proposed command changed while under review. The changed action did not run.');
       if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted)
         return skip(event, 'Skipped because the call was superseded.');
       if (mode === 'opera' && !browseStatus(tool, input)) {
@@ -572,12 +577,12 @@ export default {
       }
       store(sessionID)?.save(turn.state);
       if (browseStatus(tool, input)) turn.checkedBrowse = true;
-      turn.calls.set(id, { ...decision, tool, messageID, command: tool === 'shell' ? input.command : undefined });
+      turn.calls.set(id, { ...decision, tool, messageID, command });
     });
     await ctx.permission.hook('evaluate', event => {
       if (event.source?.type !== 'tool') return;
       const call = turns.get(event.sessionID)?.calls?.get(event.source.id);
-      if (call?.kind === 'allow') applyPermission(event, call);
+      if (call) applyPermission(event, call);
     });
     await ctx.tool.hook('execute.after', event => {
       // Log readers can run outside a tracked agent turn.

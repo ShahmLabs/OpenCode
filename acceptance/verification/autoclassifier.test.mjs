@@ -2107,3 +2107,49 @@ test('only a completed approval binds the exact invocation, independent of hook 
   await hooks['execute.after']({ ...event, status: 'completed', result: { metadata: { exit: 0 } } });
   assert.equal(evaluate([native, hooks]), 'ask');
 });
+
+test('a routine lookup needs both system provenance and the exact active resource',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { hooks, calls, before } = await setup(t, 'ASK execution');
+    const command = 'where.exe python';
+    const event = await before(command);
+    const effect = overrides => {
+      const request = { sessionID: event.sessionID, action: 'shell', effect: 'ask', resources: [command],
+        source: { type: 'tool', id: event.id }, ...overrides };
+      hooks.evaluate(request);
+      return request.effect;
+    };
+    assert.deepEqual(calls, []);
+    assert.equal(effect(), 'allow');
+    assert.equal(effect({ effect: 'deny' }), 'deny');
+    assert.equal(effect({ resources: ['where.exe node'] }), 'ask');
+    assert.equal(effect({ resources: [command, 'other'] }), 'ask');
+    assert.equal(effect({ sessionID: 'unrelated' }), 'ask');
+    assert.equal(effect({ action: 'external_directory' }), 'ask');
+    const original = process.env.PATH;
+    try {
+      process.env.PATH = './untrusted;' + original;
+      assert.equal(effect(), 'ask');
+    } finally {
+      process.env.PATH = original;
+    }
+    await hooks['execute.after']({ ...event, status: 'completed', result: { metadata: { exit: 0 } } });
+    assert.equal(effect(), 'ask');
+  });
+
+test('a confirmed shell call can match a parser-proven trailing comment only',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { hooks, before } = await setup(t, 'ASK scope');
+    const exact = "Write-Output 'A # B'";
+    const event = await before(exact + ' # note');
+    const effect = resources => {
+      const request = { sessionID: event.sessionID, action: 'shell', effect: 'ask', resources,
+        source: { type: 'tool', id: event.id } };
+      hooks.evaluate(request);
+      return request.effect;
+    };
+    assert.equal(effect([exact]), 'allow');
+    assert.equal(effect(["Write-Output 'A"]), 'ask');
+    assert.equal(effect(["Write-Output 'C'"]), 'ask');
+    assert.equal(effect([exact, 'other']), 'ask');
+  });
