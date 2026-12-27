@@ -627,6 +627,50 @@ test('count retries before identical progress and results are folded for the mod
   assert.doesNotMatch(hint, /visible assistant text/);
 });
 
+test('returning batches steer after a detour, without treating one shared input as a loop', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const messages = [{ role: 'user', content: 'Compare totals' }];
+  const tools = ['read', 'custom_lookup'].map(name => ({ type: 'function', function: { name } }));
+  async function batch(...paths) {
+    const calls = paths.map(path => ({ id: messages.length + '-' + path, function: {
+      name: path === 'a' ? 'custom_lookup' : 'read', arguments: JSON.stringify({ path }) } }));
+    messages.push({ role: 'assistant', tool_calls: calls },
+      ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: 'value ' + call.id })));
+    const event = { sessionID: 'session', kind: 'primary',
+      request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
+        method: 'POST', body: JSON.stringify({ messages, tools }) }) };
+    await hooks['http.request'](event);
+    assert.equal(event.response, undefined);
+    const body = await event.request.json();
+    assert.deepEqual(body.tools, tools);
+    assert.deepEqual(body.messages.slice(0, messages.length), messages);
+    return body.messages.at(-1).content;
+  }
+  await batch('a', 'b', 'c');
+  await batch('d', 'e', 'f');
+  assert.doesNotMatch(await batch('a', 'g', 'h'), /returned to/);
+  assert.match(await batch('b', 'a', 'z'), /returned to/);
+  await batch('x');
+  assert.match(await batch('a', 'b', 'c'), /returned to/);
+  messages.push({ role: 'user', content: 'Recheck' });
+  assert.doesNotMatch(await batch('a', 'b', 'c'), /returned to/);
+  await batch('x');
+  await batch('y');
+  await batch('x');
+  await batch('z');
+  assert.match(await batch('x'), /returned to/);
+  // Internal diagnostics are present in native history but removed from the HTTP request.
+  const history = [{ role: 'user', content: [{ type: 'text', text: 'Recheck' }] }];
+  for (const name of ['read', 'tool_feedback', 'read', 'read']) {
+    const id = String(history.length);
+    history.push({ role: 'assistant', content: [{ type: 'tool-call', name, id, input: { path: 'x' } }] },
+      { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: id } }] });
+  }
+  await hooks.context({ sessionID: 'session', model: { id: 'active-model' }, system: [], messages: history });
+  messages.splice(1);
+  assert.match(await batch('x'), /at least 3 times/);
+});
+
 test('progress is requested after five calls, resets on visible text and respects exact output', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const messages = [{ role: 'user', content: 'Compare totals' }];
