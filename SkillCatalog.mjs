@@ -25,8 +25,9 @@ function compactCatalog(catalog, details) {
     const id = entry.match(/<id>([^<]+)<\/id>/)?.[1];
     const description = entry.match(/<description>([\s\S]*?)<\/description>/)?.[1];
     if (!id || !description || details.has(id)) return catalog;
-    const text = description.replace(/\s+/g, ' ').trim();
-    const summary = text.length > 72 ? text.slice(0, 72).replace(/\s+\S*$/, '') + '…' : text;
+    const text = description.replace(/\s+/g, ' ').trim()
+      .replace(/^use (?:this skill )?(?:when (?:the user )?(?:wants to )?|for )(?=\S)/i, '');
+    const summary = text.length > 48 ? text.slice(0, 48).replace(/\s+\S*$/, '') + '…' : text;
     lines.push(id + ' ' + summary);
     details.set(id, raw);
   }
