@@ -17,10 +17,10 @@
  * Recovery: Check the wrapper build and restart the client.
  * Example: Load through the OpenCode plugin configuration
  */
-import { lstatSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
-import { isAbsolute, join, parse, relative, sep } from 'node:path';
+import { delimiter, isAbsolute, join, parse, relative, sep } from 'node:path';
 
 export const shellMemoryFloor = 1024 ** 3;
 const localObservation = /^(?:pwd|Get-Location|Get-Date|Get-TimeZone|Start-Sleep (?:-Seconds )?\d{1,2})$/i;
@@ -56,6 +56,27 @@ function regularLocalPath(cwd, segments) {
   }
 }
 
+// A lone version query is an observation only for a machine-installed binary.
+// Never trust the flag alone on a project script or a shadowing executable.
+function installedVersionQuery(raw) {
+  const match = /^([a-zA-Z][\w-]*)(\.exe)?[ \t]+--version(?:[ \t]+2>&1)?$/.exec(raw);
+  if (!match || process.platform !== 'win32') return false;
+  const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!dir) continue;
+    if (!/^[a-z]:[\\/]/i.test(dir)) return false;
+    for (const ext of match[2] ? ['.exe'] : ['.ps1', '.com', '.exe', '.bat', '.cmd']) {
+      try {
+        const path = realpathSync.native(join(dir, match[1] + ext));
+        return ext === '.exe' && roots.some(root => path.toLowerCase().startsWith(root.toLowerCase() + sep));
+      } catch (error) {
+        if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') return false;
+      }
+    }
+  }
+  return false;
+}
+
 export function shellDecision(command, resources, cwd) {
   const inputs = [command, ...resources].filter(value => typeof value === 'string');
   if (inputs.some(value => diskOrHostChange.test(value) || destructiveGit.test(value) || recursiveRemoval.test(value))) {
@@ -64,7 +85,7 @@ export function shellDecision(command, resources, cwd) {
   if (typeof command !== 'string' || /[\r\n]/.test(command) || resources.length !== 1) return 'ask';
   const raw = command.trim();
   if (raw !== resources[0]) return 'ask';
-  if (localObservation.test(raw)) return 'allow';
+  if (localObservation.test(raw) || installedVersionQuery(raw)) return 'allow';
   if (gitInspection.test(raw) || localListing.test(raw)) return regularLocalPath(cwd, []) ? 'allow' : 'ask';
 
   const match = literalInspection.exec(raw);

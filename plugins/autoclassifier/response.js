@@ -307,9 +307,42 @@ function reasoningMonitor() {
   };
 }
 
+// Planning paragraphs can alternate for several screens without ever becoming tool calls.
+// Require complete repeated plans, retaining numbers and paths so new evidence breaks a cycle.
+function planMonitor() {
+  const plans = [];
+  let line = '', fenced = false;
+  return chunk => {
+    const lines = (line + chunk).split('\n');
+    line = lines.pop();
+    if (line.length > 4096) line = '…';
+    for (const raw of lines) {
+      const text = raw.trim();
+      if (!text) continue;
+      if (/^(?:\x60{3}|~~~)/.test(text)) fenced = !fenced;
+      const plan = text.replace(/^(?:(?:actually|wait|okay|ok),?\s+)+/i, '');
+      if (fenced || text.length > 4096 || !/^(?:let me |i(?:'ll|’ll| will| should| need to| can try| have a better idea) )/i.test(plan)) {
+        plans.length = 0;
+        continue;
+      }
+      plans.push(plan.replace(/\s+/g, ' '));
+      if (plans.length > 24) plans.shift();
+      for (let width = 1; width * 2 <= plans.length; width++) {
+        const rounds = width < 3 ? 3 : 2;
+        if (plans.length < rounds * width) continue;
+        const recent = plans.slice(-rounds * width);
+        if (recent.join('').length >= 360 &&
+            recent.slice(width).every((item, i) => item === recent[i])) return true;
+      }
+    }
+    return false;
+  };
+}
+
 // Stream text while assembling complete arguments before any tool reaches the UI.
 export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop) {
   let monitor = onLoop && !review && reasoningMonitor(), ended = false;
+  let plans = monitor && planMonitor();
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
@@ -330,18 +363,24 @@ export function filterStream(response, onMalformed, review, validate = calls => 
     try { data = JSON.parse(raw.slice(5)); } catch { return controller.enqueue(raw); }
     const choice = data.choices?.[0], delta = choice?.delta;
     if (!delta) return controller.enqueue(raw);
-    if (delta.content || delta.tool_calls?.length || delta.function_call || choice.finish_reason ||
-        data.choices.length !== 1 || choice.index > 0) monitor = null;
+    if (delta.tool_calls?.length || delta.function_call || data.choices.length !== 1 || choice.index > 0)
+      plans = monitor = null;
+    if (delta.content || choice.finish_reason) monitor = null;
     const thought = delta.reasoning_content || delta.reasoning;
-    if (monitor && typeof thought === 'string' && monitor(thought)) {
-      monitor = null;
-      const call = onLoop();
-      if (call) {
-        frame = data;
-        tools.set(0, call);
-        await flushTools(controller);
+    const cycle = plans && plans((delta.content || thought || '') + (choice.finish_reason ? '\n' : ''));
+    if (cycle || (monitor && typeof thought === 'string' && monitor(thought))) {
+      plans = monitor = null;
+      const action = onLoop(cycle);
+      if (action) {
+        const stop = action === 'stop';
+        if (!stop) {
+          frame = data;
+          tools.set(0, action);
+          await flushTools(controller);
+        }
         controller.enqueue('data: ' + JSON.stringify({ ...data, choices: [
-          { index: 0, delta: {}, finish_reason: 'tool_calls' },
+          { index: 0, delta: stop ? { content: '\n\nStopped because the same plan repeated without new evidence. No further action was taken.' } : {},
+            finish_reason: stop ? 'stop' : 'tool_calls' },
         ] }) + '\n\ndata: [DONE]\n\n');
         ended = true;
         controller.terminate();

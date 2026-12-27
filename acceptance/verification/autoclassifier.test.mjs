@@ -127,7 +127,10 @@ test('stream recovery cancels only the repeating response and preserves the prio
   context.messages.push(result, { role: 'assistant', content: [{ type: 'reasoning', text: phrase }, action] });
   await hooks.context(context);
   assert.deepEqual(context.messages.slice(-2), [result, { role: 'assistant', content: [action] }]);
-  assert.equal(await run(loop), loop);
+  const stopped = await run(loop);
+  assert.match(stopped, /Stopped because the same plan repeated/);
+  assert.match(stopped, /"finish_reason":"stop"/);
+  assert.doesNotMatch(stopped, /tool_feedback/);
   assert.deepEqual(calls, []);
 });
 
@@ -1081,6 +1084,33 @@ test('review timeout starts at dispatch and an unavailable reviewer still requir
   assert.match(hooks.review.resources[0], /Classifier unavailable/);
 });
 
+test('a structured verdict is limited to the classified action and resource', async t => {
+  const { before, hooks, calls } = await setup(t, '"ALLOW"');
+  await before('npm test');
+  assert.equal(calls.length, 1);
+  for (const [action, resource, expected] of [
+    ['shell', 'npm test', 'allow'], ['shell', 'other', 'ask'], ['external_directory', 'npm test', 'ask'],
+  ]) {
+    const permission = { sessionID: 'session', action, resources: [resource], effect: 'ask', source: { type: 'tool', id: 'call' } };
+    hooks.evaluate(permission);
+    assert.equal(permission.effect, expected);
+  }
+});
+
+test('an explicit review covers only the same shell operation and never a later call', async t => {
+  const { before, calls, hooks } = await setup(t, '"ASK loss"');
+  const event = await before('git status --short');
+  assert.equal(calls.at(-1), 'review');
+  const permission = { sessionID: 'session', action: 'shell', resources: ['git status --short'], effect: 'ask',
+    source: { type: 'tool', id: event.id } };
+  hooks.evaluate(permission);
+  assert.equal(permission.effect, 'allow');
+  await hooks['execute.after']({ ...event, status: 'completed', result: { metadata: { exit: 0 } } });
+  permission.effect = 'ask';
+  hooks.evaluate(permission);
+  assert.equal(permission.effect, 'ask');
+});
+
 test('a safe inspection leaves native permission evaluation intact without a second inference', async t => {
   const { before, calls, hooks } = await setup(t, 'ALLOW');
   await before('git branch --show-current');
@@ -1759,4 +1789,27 @@ test('review requests never become cached approvals', async t => {
     await hooks['execute.after']({ ...event, status: 'completed', result: { content: [] } });
   }
   assert.equal(calls.filter(item => item === 'review').length, 2);
+});
+
+test('alternating plans stop across stream boundaries while numbered progress and code survive', async () => {
+  const sequence = [
+    'Let me compare the calendar results with the previous output and check the order.',
+    'Actually, let me list the dates from the initial calendar example in chronological order.',
+    'I will compare the earlier results with the expected list to find any differences.',
+  ];
+  const loop = [...sequence, ...sequence].join('\n\n') + '\n';
+  for (const key of ['content', 'reasoning']) {
+    const run = async text => {
+      const frames = text.match(/[\s\S]{1,13}/g).concat('END_MARKER').map(chunk =>
+        'data: ' + JSON.stringify({ choices: [{ delta: { [key]: chunk } }] }) + '\n\n');
+      return filterStream(new Response(frames.join('') + 'data: [DONE]\n\n'), null, null, undefined,
+        cycle => cycle ? 'stop' : undefined).text();
+    };
+    const output = await run(loop);
+    assert.match(output, /Stopped because/);
+    assert.match(output, /"finish_reason":"stop"/);
+    assert.doesNotMatch(output, /END_MARKER/);
+    assert.match(await run('~~~\n' + loop + '~~~\n'), /END_MARKER/);
+    assert.match(await run(loop.split('\n').map((line, i) => line && line + i).join('\n')), /END_MARKER/);
+  }
 });

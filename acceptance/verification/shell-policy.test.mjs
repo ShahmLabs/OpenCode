@@ -369,3 +369,23 @@ test('terminal browser history releases an abandoned owner without unlocking an 
   hooks['execute.after'](call('abandoned'));
   assert.throws(() => hooks['execute.before'](call('late')), /Wait/);
 });
+
+test('version observation requires a single installed binary with no shadowing', { skip: process.platform !== 'win32' }, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'version-check-'));
+  const original = { PATH: process.env.PATH, ProgramFiles: process.env.ProgramFiles };
+  t.after(() => {
+    Object.assign(process.env, original);
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const root = join(dir, 'installed');
+  mkdirSync(root);
+  writeFileSync(join(root, 'example.exe'), '');
+  process.env.ProgramFiles = root;
+  process.env.PATH = [dir, root].join(';');
+  const decide = command => shellDecision(command, [command], dir);
+  assert.equal(decide('example --version'), 'allow');
+  for (const command of ['example --version; other', 'example --version > file', 'unknown --version', '.\\example --version'])
+    assert.equal(decide(command), 'ask');
+  writeFileSync(join(dir, 'example.ps1'), '');
+  assert.equal(decide('example --version'), 'ask');
+});
