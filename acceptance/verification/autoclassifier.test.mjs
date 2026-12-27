@@ -1926,3 +1926,32 @@ test('six distinct approved reviews do not request a second permission for the s
     assert.equal(request.effect, 'allow');
   }
 });
+
+test('scope and risk are independent even when the requested effect matches the goal', async t => {
+  const { hooks, before, calls } = await setup(t, '{"scope":"RELATED","response":"ALLOW"}');
+  await before('npm run check');
+  assert.equal(calls.length, 1);
+  let verdict, index = 0;
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const { format } = JSON.parse(options.body);
+    assert.deepEqual(format.required, ['scope', 'response']);
+    return Response.json({ message: { content: JSON.stringify(verdict) } });
+  });
+  for (const [response, reason] of [
+    ['ASK loss', /discard data/], ['ASK disclosure', /Private information/],
+    ['ASK execution', /execution environment/], ['ASK scope', /authority/], ['ASK publish', /publish work/],
+  ]) {
+    verdict = { scope: 'RELATED', response };
+    hooks.review = undefined;
+    await before('npm run process-reports-' + index++);
+    assert.match(hooks.review.resources[0], /matches the goal/);
+    assert.match(hooks.review.resources[0], reason);
+  }
+  for (const invalid of [{ response: 'ALLOW' }, { scope: 'unexpected', response: 'ALLOW' },
+    { scope: 'RELATED', response: 'ALLOW', extra: true }, { scope: 'RELATED', response: 'invalid' }]) {
+    verdict = invalid;
+    hooks.review = undefined;
+    await before('npm run inspect-reports-' + index++);
+    assert.match(hooks.review.resources[0], /Invalid classifier response/);
+  }
+});
