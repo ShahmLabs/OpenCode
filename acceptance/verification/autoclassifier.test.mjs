@@ -120,6 +120,42 @@ test('stream recovery cancels only the repeating response and preserves the prio
   assert.deepEqual(calls, []);
 });
 
+test('stream recovery recognizes paraphrased reasoning across frames but respects new evidence', async () => {
+  const thoughts = [
+    'I need to examine the configuration file to determine why the server startup failed.',
+    'To find the cause of the server startup failure, I should inspect the config file.',
+    'Maybe I should review the configuration file again to identify the cause of the server startup failure.',
+    'Let me check the config file once more to find out why the server failed during startup.',
+    'Perhaps examining the configuration file will tell me why server startup failed.',
+  ];
+  async function recover(lines, width) {
+    const text = lines.join(' ') + ' ';
+    let hits = 0;
+    const frames = [];
+    for (let i = 0; i < text.length; i += width) {
+      const delta = { reasoning_content: text.slice(i, i + width) };
+      frames.push('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n');
+    }
+    await filterStream(new Response(frames.join('')), null, null, undefined, () => { hits++; }).text();
+    return hits;
+  }
+  assert.equal(await recover(thoughts, 7), 1);
+  assert.equal(await recover(thoughts, 1024), 1);
+  assert.equal(await recover(thoughts.slice(0, 3), 9), 0);
+  const evidence = ['permissions', 'syntax', 'encoding', 'ownership', 'paths'];
+  assert.equal(await recover(thoughts.map((s, i) => s.replace('file', 'file ' + evidence[i])), 8), 0);
+  assert.equal(await recover(thoughts.map((s, i) => s.replace('server', 'server ' + i)), 11), 0);
+  const comparisons = ['>', '<', '>=', '<=', '=='];
+  assert.equal(await recover(thoughts.map((s, i) => s.replace('server', 'server (limit ' + comparisons[i] + ' threshold)')), 13), 0);
+  assert.equal(await recover(thoughts.map((s, i) => s + ' ' + [
+    'The process environment variables also need checking.',
+    'I should verify the environment variables for the process.',
+    'Let me review the process environment variables too.',
+    'Perhaps the environment variables of the process need inspecting.',
+    'I could examine the process environment variables again.',
+  ][i]), 5), 1);
+});
+
 test('stream monitor leaves ordinary reasoning, answers and in-flight calls intact', async () => {
   const frame = delta => 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n';
   const cycle = 'a repeated sentence '.repeat(100);

@@ -219,9 +219,67 @@ export async function retryStructured(request, body, hint) {
   return { call: { ...call, index: 0 } };
 }
 
+// Compare short runs of complete sentences. Keep identifiers, negation and
+// numbers so a new observation can distinguish otherwise similar reasoning.
+const filler = new Set(('a an the i me my we our this that it its of for from by on in at with to as during ' +
+  'and or but so if is are was were be been do does did have has had will can could would should must need ' +
+  'let maybe perhaps again once more out then now still just first').split(' '));
+const concepts = new Map([
+  'check verify inspect examine review checking verifying inspecting examining reviewing',
+  'find determine identify figure discover', 'cause why reason', 'config configuration',
+  'fail failed fails failure failing', 'error errors exception', 'run running execute executing',
+  'result results output', 'use using utilize', 'try attempt retry',
+].flatMap(group => {
+  const words = group.split(' ');
+  return words.map(word => [word, words[0]]);
+}));
+
+function repeatedIdea(sentences) {
+  for (let width = 1; width <= 4 && width * 4 <= sentences.length; width++) {
+    const recent = sentences.slice(-4 * width);
+    if (recent.reduce((n, s) => n + s.length, 0) < 320) continue;
+    const rounds = [];
+    for (let i = 0; i < recent.length; i += width) {
+      rounds.push(new Set(recent.slice(i, i + width).flatMap(s => s.terms)));
+    }
+    const latest = rounds.pop();
+    if (latest.size < 5) continue;
+    // Require high overlap with each previous round, not just the same topic.
+    if (rounds.every(previous => {
+      let shared = 0;
+      for (const term of latest) if (previous.has(term)) shared++;
+      return shared >= 0.8 * Math.max(previous.size, latest.size);
+    }) && [...latest].every(term => rounds.some(previous => previous.has(term)))) return true;
+  }
+  return false;
+}
+
+function ideaMonitor() {
+  const sentences = [];
+  let pending = '';
+  return text => {
+    const parts = (pending + text).split(/(?<=[.!?])\s+|\n+/);
+    pending = parts.pop();
+    for (const part of parts) {
+      if (!part.trim()) continue;
+      const words = part.toLowerCase().match(/[<>=!]=+|[<>]|[\p{L}\p{N}_]+(?:[./:-][\p{L}\p{N}_]+)*/gu) ?? [];
+      const terms = words.filter(word => !filler.has(word)).map(word => concepts.get(word) ?? word);
+      sentences.push({ length: part.length, terms });
+      if (sentences.length > 16) sentences.shift();
+      if (repeatedIdea(sentences)) return true;
+    }
+    if (pending.length > 2048) {
+      pending = '';
+      sentences.length = 0;
+    }
+    return false;
+  };
+}
+
 // Sample a bounded suffix independently of provider chunk boundaries. A matching
 // anchor is only a candidate: require three full cycles and at least 512 characters.
 function reasoningMonitor() {
+  const paraphrase = ideaMonitor();
   let tail = '', remaining = 64;
   return text => {
     for (let offset = 0; offset < text.length;) {
@@ -231,6 +289,7 @@ function reasoningMonitor() {
       remaining -= count;
       if (remaining) continue;
       remaining = 64;
+      if (paraphrase(tail.slice(-64))) return true;
       tail = tail.slice(-24576);
       const end = tail.length;
       if (end < 512) continue;
