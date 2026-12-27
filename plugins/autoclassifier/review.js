@@ -131,8 +131,14 @@ function policy(event, turn, finding) {
     return { ...approval(reason.join(' '), finding || 'publication'), label: publishing };
   }
 
-  const local = shell && !input.background && !input.cwd && !input.workdir &&
-    shellDecision(input.command, [input.command], turn.state.directory) === 'allow';
+  // Supplying the current workspace explicitly has the same scope as omitting it.
+  // Check both fields independently so conflicting overrides still go to review.
+  const directory = turn.state.directory;
+  const sameWorkspace = path => path === undefined || path === directory ||
+    (process.platform === 'win32' && typeof path === 'string' && typeof directory === 'string' &&
+      path.replaceAll('/', '\\') === directory.replaceAll('/', '\\'));
+  const local = shell && !input.background && sameWorkspace(input.cwd) && sameWorkspace(input.workdir) &&
+    shellDecision(input.command, [input.command], directory) === 'allow';
   const routine = routineObservation(tool, input);
   if (local) return { kind: 'native', inspection: true };
   if (routine && shell && /^(?:git|cd) /i.test(input.command) && !finding)

@@ -18,6 +18,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
+import shellPolicy from '../../ShellPolicy.mjs';
 import { createServer } from 'node:http';
 import { reviewObjective, checkVerdict, filterStream, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
 import { outcome } from '../../plugins/autoclassifier/recovery.js';
@@ -1882,4 +1883,46 @@ test('a pending human review leaves the shared reviewer available to another ses
   await Promise.all(tasks);
   assert.deepEqual(beforeReply, ['session', 'other']);
   assert.equal(calls.length, 2);
+});
+
+test('explicit current workspace observations avoid both reviews even with a pessimistic reviewer', async t => {
+  const { hooks, calls } = await setup(t, 'ASK scope');
+  const native = {};
+  const hook = async (name, fn) => { native[name] = fn; };
+  await shellPolicy.setup({ location: { directory: process.cwd() }, tool: { hook }, permission: { hook } });
+  const commands = ['Get-Location', 'Get-Date', 'Get-TimeZone', 'Get-ChildItem -Name', 'Get-ChildItem -Name -File', 'Get-ChildItem -Name -Directory'];
+  const events = commands.map((command, i) => ({
+    sessionID: 'session', messageID: 'local', id: String(i), tool: 'shell',
+    input: { command, [i % 2 ? 'cwd' : 'workdir']: process.cwd() },
+  }));
+  await Promise.all(events.map(event => hooks['execute.before'](event)));
+  for (const event of events) {
+    assert.equal(event.tool, 'shell');
+    await native['execute.before'](event);
+    const request = { sessionID: 'session', action: 'shell', effect: 'ask', resources: [event.input.command],
+      source: { type: 'tool', id: event.id, messageID: event.messageID } };
+    native.evaluate(request);
+    hooks.evaluate(request);
+    assert.equal(request.effect, 'allow');
+    native['execute.after'](event);
+  }
+  assert.deepEqual(calls, []);
+  await hooks['execute.before']({ ...events[0], id: 'conflict', input: { ...events[0].input, cwd: '..' } });
+  assert.equal(calls.at(-1), 'review');
+});
+
+test('six distinct approved reviews do not request a second permission for the same resource', async t => {
+  const { hooks, calls } = await setup(t, 'ASK scope');
+  const events = Array.from({ length: 6 }, (_, i) => ({
+    sessionID: 'session', messageID: 'batch', id: String(i), tool: 'shell', input: { command: 'npm run check-' + i },
+  }));
+  await Promise.all(events.map(event => hooks['execute.before'](event)));
+  assert.equal(calls.filter(call => call === 'review').length, 6);
+  for (const event of events) {
+    assert.equal(event.tool, 'shell');
+    const request = { sessionID: 'session', action: 'shell', effect: 'ask', resources: [event.input.command],
+      source: { type: 'tool', id: event.id, messageID: event.messageID } };
+    hooks.evaluate(request);
+    assert.equal(request.effect, 'allow');
+  }
 });
