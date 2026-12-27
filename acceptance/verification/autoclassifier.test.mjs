@@ -205,11 +205,17 @@ test('stream recovery cancels only the repeating response and preserves the prio
   context.messages.push(result, { role: 'assistant', content: [{ type: 'reasoning', text: phrase }, action] });
   await hooks.context(context);
   assert.deepEqual(context.messages.slice(-2), [result, { role: 'assistant', content: [action] }]);
-  const stopped = await run(loop);
-  assert.match(stopped, /Stopped because the same plan repeated/);
-  assert.match(stopped, /"finish_reason":"stop"/);
-  assert.doesNotMatch(stopped, /tool_feedback/);
+  const next = await run(loop);
+  assert.match(next, /rethink/);
+  assert.match(next, /"finish_reason":"tool_calls"/);
+  assert.doesNotMatch(next, /"finish_reason":"stop"/);
   assert.deepEqual(calls, []);
+  const withoutTools = new Request(request.url, { method: 'POST', body: '{"messages":[]}' });
+  const paused = await run(loop, withoutTools);
+  assert.match(paused, /Reassessing/);
+  await hooks['experimental.idle']({ sessionID: 'session', background: [] });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /untested assumption/);
 });
 
 test('stream recovery recognizes paraphrased reasoning across frames but respects new evidence', async () => {
@@ -1959,7 +1965,8 @@ test('review requests never become cached approvals', async t => {
   assert.equal(calls.filter(item => item === 'review').length, 2);
 });
 
-test('alternating plans stop across stream boundaries while numbered progress and code survive', async () => {
+test('alternating plans steer across stream boundaries while numbered progress and code survive', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
   const sequence = [
     'Let me compare the calendar results with the previous output and check the order.',
     'Actually, let me list the dates from the initial calendar example in chronological order.',
@@ -1970,13 +1977,22 @@ test('alternating plans stop across stream boundaries while numbered progress an
     const run = async text => {
       const frames = text.match(/[\s\S]{1,13}/g).concat('END_MARKER').map(chunk =>
         'data: ' + JSON.stringify({ choices: [{ delta: { [key]: chunk } }] }) + '\n\n');
-      return filterStream(new Response(frames.join('') + 'data: [DONE]\n\n'), null, null, undefined,
-        cycle => cycle ? 'stop' : undefined).text();
+      const event = { sessionID: 'session', kind: 'primary',
+        request: new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST',
+          body: JSON.stringify({ tools: [{ function: { name: 'tool_feedback' } }] }) }),
+        response: new Response(frames.join('') + 'data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } }) };
+      await hooks['http.response'](event);
+      return event.response.text();
     };
     const output = await run(loop);
-    assert.match(output, /Stopped because/);
-    assert.match(output, /"finish_reason":"stop"/);
+    assert.match(output, key === 'content' ? /reasoning-loop/ : /rethink/);
+    assert.match(output, /"finish_reason":"tool_calls"/);
     assert.doesNotMatch(output, /END_MARKER/);
+    const mixed = 'The latest result is unchanged.\n' + sequence.join('\n') +
+      '\nBut this approach has already been tried. I need to find another way to check the calendar.\n</think>\n';
+    assert.match(await run(mixed.repeat(2)), /rethink/);
+    assert.match(await run(mixed + mixed.replace('unchanged', 'different')), /END_MARKER/);
+    assert.match(await run('~~~\n' + mixed.repeat(2) + '~~~\n'), /END_MARKER/);
     assert.match(await run('~~~\n' + loop + '~~~\n'), /END_MARKER/);
     assert.match(await run(loop.split('\n').map((line, i) => line && line + i).join('\n')), /END_MARKER/);
   }

@@ -115,7 +115,7 @@ export function modelHistory(messages) {
   return messages.filter(keepContextMessage).map(message => {
     if (!['assistant', 'tool'].includes(message.role) || !Array.isArray(message.content)) return message;
     const interrupted = message.role === 'assistant' && message.content.some(part =>
-      part.type === 'tool-call' && part.name === 'tool_feedback' && part.input?.id === 'reasoning-loop');
+      part.type === 'tool-call' && part.name === 'tool_feedback' && ['reasoning-loop', 'rethink'].includes(part.input?.id));
     const parts = interrupted ? message.content.filter(part => part.type !== 'reasoning') : message.content;
     const content = parts.map(part => {
       if (part.type === 'text' || part.type === 'reasoning') {
@@ -311,6 +311,7 @@ function reasoningMonitor() {
 // Require complete repeated plans, retaining numbers and paths so new evidence breaks a cycle.
 function planMonitor() {
   const plans = [];
+  let block = '', previousBlock;
   let line = '', fenced = false;
   return chunk => {
     const lines = (line + chunk).split('\n');
@@ -320,6 +321,17 @@ function planMonitor() {
       const text = raw.trim();
       if (!text) continue;
       if (/^(?:\x60{3}|~~~)/.test(text)) fenced = !fenced;
+      // Some models leak whole mixed prose/planning cycles into answer text.
+      if (fenced || text.length > 4096) {
+        block = '';
+        previousBlock = undefined;
+      } else if (text === '</think>') {
+        if (block.length >= 360 && block === previousBlock) return true;
+        previousBlock = block;
+        block = '';
+      } else {
+        block = (block + text + '\n').slice(-8192);
+      }
       const plan = text.replace(/^(?:(?:actually|wait|okay|ok),?\s+)+/i, '');
       if (fenced || text.length > 4096 || !/^(?:let me |i(?:'ll|’ll| will| should| need to| can try| have a better idea) )/i.test(plan)) {
         plans.length = 0;
@@ -372,15 +384,15 @@ export function filterStream(response, onMalformed, review, validate = calls => 
       plans = monitor = null;
       const action = onLoop(cycle);
       if (action) {
-        const stop = action === 'stop';
-        if (!stop) {
+        const steerOnIdle = action === 'steer';
+        if (!steerOnIdle) {
           frame = data;
           tools.set(0, action);
           await flushTools(controller);
         }
         controller.enqueue('data: ' + JSON.stringify({ ...data, choices: [
-          { index: 0, delta: stop ? { content: '\n\nStopped because the same plan repeated without new evidence. No further action was taken.' } : {},
-            finish_reason: stop ? 'stop' : 'tool_calls' },
+          { index: 0, delta: steerOnIdle ? { content: '\n\nReassessing the repeated plan.' } : {},
+            finish_reason: steerOnIdle ? 'stop' : 'tool_calls' },
         ] }) + '\n\ndata: [DONE]\n\n');
         ended = true;
         controller.terminate();

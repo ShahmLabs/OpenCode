@@ -153,12 +153,13 @@ export default {
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();
     const recoveredThinking = new WeakSet();
+    const rethink = 'The previous approach repeated without new evidence. Pick one untested assumption and use a different check now. Skip planning prose. If evidence is sufficient, give the result. If blocked, identify the missing fact and continue independent work.';
     const resumeThinking = 'Reasoning repeated before an action. Continue from verified results without replaying completed work. Choose a new step or give the supported answer.';
     const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified.';
     const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and continue independent work. Never request secrets in chat.';
     const formatHint = 'The previous action did not run. If a tool is needed, use an advertised function via structured tool calling. Otherwise answer from verified evidence. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
     const feedback = new Map([
-      [resumeThinking, 'reasoning-loop'], [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
+      [resumeThinking, 'reasoning-loop'], [rethink, 'rethink'], [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
       [changeRoute, 'change-route'], [changeAuth, 'change-auth'],
     ]);
@@ -186,7 +187,7 @@ export default {
         options: { codemode: false },
         execute: async ({ id }) => {
           const hint = [...feedback].find(([, code]) => code === id)?.[0] ?? formatHint;
-          return { isError: hint !== resumeThinking, content: [{ type: 'text', text: hint }] };
+          return { isError: hint !== resumeThinking && hint !== rethink, content: [{ type: 'text', text: hint }] };
         },
       });
       tools.add({
@@ -308,16 +309,13 @@ export default {
         return { calls: result?.call ? [result.call] : [], content: result?.content };
       };
       if (type.includes('text/event-stream')) {
-        const recover = event.kind === 'primary' && turn?.state && !turn.clarify ? planCycle => {
-          if (event.request.signal.aborted || turns.get(event.sessionID) !== turn) return;
-          if (planCycle || turn.memoryPaused || turn.state.restricted || recoveredThinking.has(turn.state) ||
-              ![undefined, 'auto'].includes(body.tool_choice) ||
-              !nativeFeedback) {
-            turn.loopStopped = true;
-            return 'stop';
-          }
+        const recover = event.kind === 'primary' && turn?.state && !turn.clarify ? () => {
+          if (event.request.signal.aborted || turns.get(event.sessionID) !== turn || turn.state.controlStopped) return;
+          const hint = recoveredThinking.has(turn.state) ? rethink : resumeThinking;
           recoveredThinking.add(turn.state);
-          return diagnostic(resumeThinking).call;
+          if (nativeFeedback && [undefined, 'auto'].includes(body.tool_choice)) return diagnostic(hint).call;
+          turn.resteer = hint;
+          return 'steer';
         } : undefined;
         event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate, recover);
       } else if (type.includes('application/json')) {
@@ -476,7 +474,11 @@ export default {
     await ctx.session.hook('experimental.idle', async ({ sessionID, background }) => {
       if (background.length) return;
       const turn = turns.get(sessionID);
-      if (turn?.loopStopped) return;
+      if (turn?.resteer && !turn.state.controlStopped) {
+        const text = turn.resteer;
+        delete turn.resteer;
+        return ctx.session.synthetic({ sessionID, description: 'Reassess repeated plan', delivery: 'steer', resume: true, text });
+      }
       if (turn?.redirect && !redirected.has(turn.state)) {
         const hint = turn.redirect;
         delete turn.redirect;
