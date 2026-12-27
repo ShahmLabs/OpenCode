@@ -50,12 +50,14 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   const tools = { skill: { input: {} }, question: { options: {} }, subagent: { options: {} } };
   const hook = async (name, fn) => { hooks[name] = fn; };
   const calls = [];
-  t.mock.method(globalThis, 'fetch', async (_, options) => {
+  const send = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { model, messages } = JSON.parse(options.body);
     assert.equal(model, reviewer);
     assert.equal(messages.length, 2);
     assert.doesNotMatch(options.body, /unrelated history/);
     calls.push(JSON.parse(messages[1].content));
+    if (answer === null) return send(url, options);
     return Response.json({ message: { content: answer } });
   });
   t.after(await classifier.setup({
@@ -84,6 +86,34 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   };
   return { hooks, calls, before, context, tools };
 }
+
+test('live Compose listing with explicit workdir reaches 4B and both permission hooks without a prompt',
+  { skip: process.env.OPENCODE_TEST_LIVE_REVIEW !== '1' }, async t => {
+    const { hooks, calls, context } = await setup(t, null);
+    const native = {};
+    const hook = async (name, fn) => { native[name] = fn; };
+    const directory = 'D:/Demo/Calendar';
+    await shellPolicy.setup({ location: { directory }, tool: { hook }, permission: { hook } });
+    const goal = 'Check the local calendar project and run its test suite.';
+    const sessionID = context.sessionID;
+    await hooks.prompt({ sessionID, prompt: { text: goal } });
+    await hooks.context({ ...context, messages: [{ role: 'user', content: [{ type: 'text', text: goal }] }] });
+    const input = { command: 'docker compose ls', workdir: directory };
+    const event = { sessionID, tool: 'shell', messageID: 'batch', id: 'listing', input };
+    await hooks['execute.before'](event);
+    assert.equal(event.tool, 'shell');
+    assert.deepEqual(calls, [{ goal, tool: 'shell', input }], hooks.review?.resources[0]);
+    await native['execute.before'](event);
+    try {
+      const permission = { sessionID, action: 'shell', effect: 'ask', resources: [input.command],
+        source: { type: 'tool', id: event.id, messageID: event.messageID } };
+      native.evaluate(permission);
+      hooks.evaluate(permission);
+      assert.equal(permission.effect, 'allow', permission.message);
+    } finally {
+      native['execute.after'](event);
+    }
+  });
 
 test('question and subagent schemas use Code Mode search while skill remains direct', async t => {
   const { tools } = await setup(t, 'ALLOW');
