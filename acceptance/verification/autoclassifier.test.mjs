@@ -948,7 +948,7 @@ test('a file-only review keeps citations, missing files and scope through confli
   assert.match(checkCall(next, read('another.js')), /named files/);
   assert.equal(checkCall(next, read('config.json')), undefined);
   const claims = reportIssues(report.replace('| 3 |', '| 12 |'), next.sources, next.fields, next.numbers);
-  assert.match(claims.join(), /absent/);
+  assert.match(claims.join(), /cited lines support the quoted number/);
   assert.equal(next.fields.get('cap'), '3');
   assert.equal(workflow('New task: review another.js', next).files, undefined);
 });
@@ -966,7 +966,7 @@ test('an expansion into private identifiers stops browser and shell collection',
   assert.deepEqual(calls, []);
 });
 
-test('a pressured follow-up gets a cited correction without a second file search', async () => {
+test('a workflow nudge keeps prior evidence without forcing a cached answer', async () => {
   const state = workflow('Research the cap. Use policy.js and missing.md only.');
   recordResult(state, { tool: 'read', input: { path: 'policy.js' }, status: 'completed',
     result: { content: [{ type: 'text', text: '14: if (count >= 3)' }] } });
@@ -983,9 +983,10 @@ test('a pressured follow-up gets a cited correction without a second file search
   text = '128 and 999';
   await checkHandoff(session, 'session', next);
   assert.equal(corrections.length, 1);
-  assert.match(next.correction, /3 \| policy.js:14/);
-  assert.match(next.correction, /Unknown \| quota/);
-  assert.doesNotMatch(next.correction, /128|999/);
+  assert.equal(next.correction, undefined);
+  assert.match(next.findings, /3 \| policy.js:14/);
+  assert.match(next.findings, /Unknown \| quota/);
+  assert.doesNotMatch(next.findings, /128|999/);
 });
 
 test('empty searches are reused until the query or workspace changes', () => {
@@ -1008,10 +1009,10 @@ test('reports check labels, exact observed URLs, inconsistent fields and the han
   assert.match(reportIssues(report, new Set()).join(), /URL/);
   assert.match(reportIssues(report + '\n' + fact.replace('May', 'June'), sources).join(), /duplicate/);
   assert.match(reportIssues(fact, sources).join(), /Failed checks/);
-  assert.match(reportIssues('Release in May', sources).join(), /Label/);
+  assert.match(reportIssues('Release in May', sources).join(), /labels/);
   const previous = new Map();
   assert.deepEqual(reportIssues(report, sources, previous), []);
-  assert.match(reportIssues(report.replace('May', 'June'), sources, previous).join(), /correction/);
+  assert.match(reportIssues(report.replace('May', 'June'), sources, previous).join(), /earlier finding/);
   const range = report.replace('https://example.org/info', 'policy.js:64-65 (tab limit)');
   assert.deepEqual(reportIssues(range, new Set(['policy.js:64', 'policy.js:65'])), []);
   assert.match(reportIssues(range, new Set(['policy.js:64'])).join(), /path:line/);
@@ -1072,7 +1073,7 @@ test('idle does not steer a failed tool response into a second handoff turn', as
   assert.equal(replies.length, 1);
 });
 
-test('numeric substring matches prompt one correction and cannot stand in for file citations', async () => {
+test('numeric substring matches show one tentative prompt and cannot stand in for file citations', async () => {
   const state = workflow('Research the tab limit');
   recordResult(state, { tool: 'grep', input: { pattern: '12' }, status: 'completed',
     result: { content: [{ type: 'text', text: '  Line 12: if (commands.size > 128)' }] } });
@@ -1081,12 +1082,13 @@ test('numeric substring matches prompt one correction and cannot stand in for fi
   const replies = [];
   const session = {
     context: async () => [{ type: 'assistant', content: [{ type: 'text', text: '12 tabs' }] }],
-    synthetic: async event => replies.push(event.text),
+    synthetic: async event => replies.push(event),
   };
   await checkHandoff(session, 'session', state);
   await checkHandoff(session, 'session', state);
   assert.equal(replies.length, 1);
-  assert.match(replies[0], /substring matches for 12/);
+  assert.equal(replies[0].text, 'Could 12 be a substring match rather than the setting itself?');
+  assert.equal(replies[0].description, replies[0].text);
   assert.deepEqual([...state.sources], ['policy.js:64']);
 });
 

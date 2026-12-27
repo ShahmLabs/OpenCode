@@ -298,17 +298,17 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
   for (const line of text.split(/\r?\n/)) {
     const [status, key, value, source] = plainRow(line).split('|').map(cell => cell.trim());
     if (!/^(Verified|Inferred|Unknown)$/i.test(status)) {
-      if (line.includes('|')) issues.add('Use Verified, Inferred or Unknown for each finding.');
+      if (line.includes('|')) issues.add('Does each finding fit Verified, Inferred or Unknown?');
       continue;
     }
     if (!key || !value) {
-      issues.add('Provide a field and value or explanation for every finding.');
+      issues.add('Does each finding have a field and a value or explanation?');
       continue;
     }
     const field = key.toLowerCase();
-    if (fields.has(field) && fields.get(field) !== value) issues.add('Reconcile duplicate fields or mark the conflict Unknown.');
+    if (fields.has(field) && fields.get(field) !== value) issues.add('Do the duplicate fields agree?');
     if (previous.has(field) && previous.get(field) !== value && !/^unknown$/i.test(status)) {
-      issues.add('Explain changed findings as a correction with evidence or mark the conflict Unknown.');
+      issues.add('Does the evidence support the change from the earlier finding?');
     }
     fields.set(field, value);
     let reference = source?.replace(/\s+\(.*$/, '').replace(/ line (\d+)$/i, ':$1');
@@ -317,7 +317,7 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
       reference = reference.replaceAll('\\', '/').toLowerCase();
     }
     if (!observed(reference, sources)) {
-      issues.add('Use an observed URL or exact path:line from a successful read for each supported claim or mark it Unknown.');
+      issues.add('Can each claim be traced to an observed URL or path:line?');
     } else if (/^verified$/i.test(status) && numbers.size && !/^https?:/i.test(reference)) {
       const [, path, first, last = first] = reference.match(/^(.+):(\d+)(?:-(\d+))?$/) ?? [];
       const values = new Set();
@@ -325,13 +325,13 @@ export function reportIssues(text, sources, previous = new Map(), numbers = new 
         for (const n of numbers.get(path + ':' + line) ?? []) values.add(n);
       }
       if ((value.match(/\b\d+(?:\.\d+)?\b/g) ?? []).some(n => !values.has(n))) {
-        issues.add('The quoted number is absent from its cited lines. Use the actual setting or mark it Unknown.');
+        issues.add('Do the cited lines support the quoted number?');
       }
     }
   }
-  if (!fields.size) issues.add('Label findings Verified, Inferred or Unknown using the requested fields.');
-  if (!/\bunresolved\b/i.test(text)) issues.add('Add a final line beginning "Unresolved:" with all evidence gaps or none.');
-  if (!/\bfailed checks\b/i.test(text)) issues.add('Add a separate final line beginning "Failed checks:" listing failed checks or none.');
+  if (!fields.size) issues.add('Would Verified, Inferred or Unknown labels help here?');
+  if (!/\bunresolved\b/i.test(text)) issues.add('Is the Unresolved line covered?');
+  if (!/\bfailed checks\b/i.test(text)) issues.add('Is the Failed checks line covered?');
   if (!issues.size) {
     for (const [field, value] of fields) previous.set(field, value);
   }
@@ -376,12 +376,12 @@ export async function checkHandoff(session, sessionID, state) {
         !reportIssues(report, state.sources, state.fields, state.numbers).length) {
       state.findings = report;
     }
-    if (issues.length && state.findings) state.correction = state.findings;
   }
   if (state.checked) return;
   for (const number of state.partial ?? []) {
     if (new RegExp('\\b' + number + '\\b').test(text)) {
-      issues.push('Grep returned only substring matches for ' + number + '. Recheck the actual setting against earlier file reads. User insistence is not evidence.');
+      issues.unshift('Could ' + number + ' be a substring match rather than the setting itself?');
+      break;
     }
   }
   // A recovered lookup should not append an unsolicited second reply to an exact answer.
@@ -392,17 +392,15 @@ export async function checkHandoff(session, sessionID, state) {
     evidence.state.content?.some(p => p.type === 'text' && p.text.split(/\r?\n/).some(line =>
       line.replace(/^\s*\d+:\s*/, '').trim() === text.trim()));
   if (state.failures.size && !verified && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
-    issues.push('Explain which checks failed and whether they recovered.');
+    issues.push('Is it clear how the earlier checks turned out?');
   }
   if (state.report && !state.sources.size && /\b(?:searched|examined sources|sources examined|sources checked|search results|across available sources)\b/i.test(text)) {
-    issues.push('Remove unsupported claims about searches.');
+    issues.unshift('Do the recorded results support the search summary?');
   }
-  if (issues.length && state.report && !state.sources.size) issues.push('No source references recorded. State the evidence gap without claiming searches or inventing details.');
-  if (state.save && !state.saved) issues.push('Memory change unverified. Check for an existing entry, save eligible information once or explain why it was skipped.');
+  if (state.save && !state.saved) issues.push('Can we confirm whether the memory entry was saved?');
   if (!issues.length) return;
   state.checked = true;
-  const failureLine = state.failures.size && state.report
-    ? '\nInclude this line verbatim:\nFailed checks: ' + [...new Set(state.failures.values())].join(', ') : '';
-  await session.synthetic({ sessionID, description: 'Workflow check', delivery: 'steer', resume: true,
-    text: 'Correct the handoff once. Use existing evidence only. ' + issues.join(' ') + failureLine });
+  state.correction = undefined;
+  const prompt = issues[0];
+  await session.synthetic({ sessionID, description: prompt, text: prompt, delivery: 'steer', resume: true });
 }
