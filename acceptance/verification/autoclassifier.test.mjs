@@ -502,6 +502,45 @@ test('model history removes interrupted cycles and exact echoes but keeps eviden
   assert.deepEqual(history, saved);
 });
 
+test('progress is requested after five calls, resets on visible text and respects exact output', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const messages = [{ role: 'user', content: 'Compare totals' }];
+  const tools = [{ type: 'function', function: { name: 'read' } }];
+  const batch = (count, content = '') => {
+    const calls = Array.from({ length: count }, (_, i) => ({ id: messages.length + '-' + i, function: { name: 'read' } }));
+    messages.push({ role: 'assistant', content, tool_calls: calls },
+      ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: '10' })));
+  };
+  async function due() {
+    const event = { sessionID: 'session', kind: 'primary',
+      request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
+        method: 'POST', body: JSON.stringify({ messages, tools }) }) };
+    await hooks['http.request'](event);
+    const body = await event.request.json();
+    assert.deepEqual(body.tools, tools);
+    assert.deepEqual(body.messages.slice(0, messages.length), messages);
+    return body.messages.at(-1).content.includes('visible assistant text');
+  }
+  batch(4);
+  assert.equal(await due(), false);
+  batch(1);
+  assert.equal(await due(), true);
+  const call = { index: 0, id: 'next', type: 'function', function: { name: 'read', arguments: '{"path":"six.txt"}' } };
+  const frame = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
+  const output = await filterStream(new Response(frame({ content: 'Five totals match.' }) +
+    frame({ tool_calls: [call] }, 'tool_calls') + 'data: [DONE]\n\n')).text();
+  assert.match(output, /Five totals match.*"name":"read".*"finish_reason":"tool_calls"/s);
+  batch(1, 'The totals agree so far. I will check the remaining files.');
+  assert.equal(await due(), false);
+  batch(4);
+  assert.equal(await due(), true);
+  messages.push({ role: 'user', content: 'Continue' });
+  assert.equal(await due(), false);
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'Return JSON only' } });
+  batch(5);
+  assert.equal(await due(), false);
+});
+
 test('primary requests separate effort strategies and recover from diagnostic replay with a real action', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const tools = ['read', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));

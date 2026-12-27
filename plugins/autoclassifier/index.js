@@ -37,6 +37,19 @@ const strategies = new Map([
   ['ultra', 'Before answering, check the result against the original constraints using an independent method. For calculations, substitute the actual values into each decision condition and reconcile totals. For diagnoses, look for a counterexample and distinguish evidence from assumptions. Resolve contradictions before reporting. Keep the requested scope and format.'],
 ]);
 
+function progressDue(messages) {
+  let calls = 0;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === 'user') break;
+    if (message.role !== 'assistant') continue;
+    calls += message.tool_calls?.length ?? 0;
+    if (calls >= 5) return true;
+    if (typeof message.content === 'string' && message.content.trim()) break;
+  }
+  return false;
+}
+
 const skippedTool = 'classifier_skipped';
 
 function recoverAuth(turn, tools, alone) {
@@ -244,6 +257,11 @@ export default {
         const first = messages[0];
         if (first?.role === 'system' && typeof first.content === 'string') first.content += '\n' + strategy;
         else messages.unshift({ role: 'system', content: strategy });
+      }
+      if (!hint && body.tools?.length && !body.response_format && progressDue(messages) &&
+          !/\b(?:no (?:updates|commentary|progress|preamble)|only (?:reply|return|output|respond|answer)|(?:reply|return|output|respond|answer) (?:with )?(?:only|exactly)|(?:json|csv|xml|yaml|code|diff) only|machine-readable)\b/i.test(turn.goal) &&
+          !reviewObjective(messages)) {
+        hint = 'If more tools are needed, write one short sentence in visible assistant text before the next tool call. Mention a concrete finding and what you are checking next. Include the tool call in this same response. Avoid private details, internal reasoning and repetitive narration. If finished, just give the requested answer.';
       }
       if (hint) messages.push({ role: 'user', content: hint });
       body.messages = messages;
