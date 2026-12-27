@@ -152,7 +152,11 @@ function resolve(verdict, inspection, { tool, input }) {
     return { kind: inspection ? 'native' : 'allow', inspection, advisory: true };
   }
   const category = advisory ? 'scope' : verdict.slice(4);
-  return approval('Classifier requested approval. ' + (risks[category] ?? 'No specific risk was returned. Check the action against your request.'));
+  if (category === 'scope' && tool === 'shell' && /^\s*docker(?:\.exe)?\s+exec\b/i.test(input.command))
+    return approval('Classifier requested approval. 4B flagged scope. Confirm the target container and the process it would start are part of this task.');
+  return approval('Classifier requested approval. ' + (risks[category]
+    ? '4B flagged ' + category + '. ' + risks[category]
+    : '4B requested review without supplying a risk category. Check the operation before proceeding.'));
 }
 
 export function createReviewer() {
@@ -167,14 +171,15 @@ export function createReviewer() {
     if (plan.kind !== 'classify') return plan;
     const { tool, input } = event;
     const content = reviewContent(plan.inspection ? '' : turn.goal, tool, input);
-    if (!content) return approval('The complete action exceeds the local review budget. Check the original action.', 'size');
+    if (!content) return approval('The action exceeds the 3,500-byte review budget. The 4B reviewer received no partial command.', 'size');
     let known;
     if (plan.inspection) {
       known = cache.get(turn.state);
       if (!known) cache.set(turn.state, known = new Set());
     }
-    const pending = queue.then(async () => {
+    const dispatch = async () => {
       if (stale()) return { kind: 'skip' };
+      if (turn.pendingReview) return { wait: turn.pendingReview };
       if (known?.has(content) && cache.get(turn.state) === known) return { kind: 'native', inspection: true };
       const signals = [controller.signal, AbortSignal.timeout(timeout)];
       if (event.signal) signals.push(event.signal);
@@ -187,12 +192,20 @@ export function createReviewer() {
         if (stale()) return { kind: 'skip' };
         const cause = error.name === 'TimeoutError' ? 'Classifier timed out (' + timeout / 1000 + 's)' :
           error instanceof SyntaxError ? 'Invalid classifier response' : 'Classifier unavailable';
-        turn.warning = cause + '. Safety review did not finish. Check the proposed action before allowing it.';
+        turn.warning = '4B reviewer — ' + cause + '. Safety review did not finish. Check the proposed action before allowing it.';
         return approval(turn.warning, 'unavailable');
       }
-    });
-    queue = pending.then(() => {}, () => {});
-    return pending;
+    };
+    // A person considering a prompt must not occupy the shared inference slot.
+    for (;;) {
+      const pending = queue.then(dispatch);
+      // Give the permission hook a turn to register a prompt before the next dispatch.
+      queue = pending.then(result => result.kind === 'review'
+        ? new Promise(resolve => setImmediate(resolve)) : undefined, () => {});
+      const result = await pending;
+      if (!result.wait) return result;
+      await result.wait;
+    }
   }
   return { decide, invalidate };
 }

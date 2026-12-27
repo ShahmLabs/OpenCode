@@ -81,6 +81,21 @@ function logRead(tool, input) {
   return /(?:^|[\\/\s'"])(?:logs?|journal)(?:[\\/\s'"]|$)|\.(?:log|jsonl|ndjson|evtx)(?:\b|$)|\b(?:journalctl|Get-WinEvent|Get-EventLog|wevtutil|dmesg)\b/i.test(source);
 }
 
+// Labels describe the operation without displaying arguments or affecting permission decisions.
+function reviewLabel(tool, input, label) {
+  if (label || tool !== 'shell') return label || tool;
+  const raw = String(input.command ?? '').trim().replace(/^rtk\s+/i, '');
+  if (/^docker(?:\.exe)?\s+exec\b/i.test(raw))
+    return 'Docker exec (runs a process inside an existing container)';
+  if (/^docker(?:\.exe)?(?:-|\s+)compose\b/i.test(raw))
+    return 'Docker Compose (project services)';
+  const name = raw.match(/^(git (?:reset|clean|commit|pull|merge|rebase)|curl(?:\.exe)?|(?:Get|Remove|Set)-Item|Invoke-WebRequest|python(?:\.exe)?|node|npm (?:install|run|test))(?=\s|$)/i)?.[1];
+  if (name) return name;
+  if (/[;&|\r\n]/.test(raw)) return 'Compound shell command or pipeline';
+  if (input.workdir || input.cwd) return 'Shell command with an explicit working directory';
+  return 'Shell command';
+}
+
 async function requestReview(permission, request) {
   const { sessionID, source } = request;
   let timer;
@@ -476,22 +491,32 @@ export default {
         return skip(event, blocked);
       }
       const stale = () => turns.get(sessionID) !== turn || event.signal?.aborted ||
+        (messageID && turn.closedBatch === messageID) ||
         controller.signal.aborted || turn.reviews.has(reviewKey);
       const decision = await reviewer.decide(event, turn, finding, stale, controller);
       if (decision.kind === 'skip' || stale())
         return stopCall(turn.reviews.get(reviewKey) ?? 'Review cancelled. Action skipped.');
       if (decision.kind === 'review') {
         const { reason, label } = decision;
-        // Keep raw command arguments, URLs and form values out of the permission resource.
-        const displayName = label || (tool === 'shell' &&
-          input.command?.match(/^\s*(?:rtk\s+)?(docker compose (?:up|down|build|restart)|git (?:reset|clean|commit|pull|merge|rebase)|curl(?:\.exe)?|(?:Get|Remove|Set)-Item|Invoke-WebRequest|python(?:\.exe)?|node|npm (?:install|run|test))(?=\s|$)/i)?.[1]);
+        const displayName = reviewLabel(tool, input, label);
+        const previous = turn.pendingReview;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        turn.pendingReview = pending;
         turn.reviews.set(reviewKey, 'This action is already awaiting review. Duplicate skipped.');
         try {
+          if (previous) await previous;
+          if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted ||
+              (messageID && turn.closedBatch === messageID)) {
+            turn.reviews.delete(reviewKey);
+            return stopCall('Pending review cancelled. This operation did not run.');
+          }
           await requestReview(ctx.permission, { sessionID, agent, action: 'review',
-            resources: [(displayName || tool) + ' — ' + reason],
+            resources: [displayName + ' — ' + reason],
             source: { type: 'tool', messageID, id }, metadata: { finding: decision.finding, reason } });
           turn.reviews.delete(reviewKey);
         } catch (error) {
+          if (messageID) turn.closedBatch = messageID;
           turn.reviews.set(reviewKey, 'Permission was not granted for this action. Do not repeat it.');
           recordResult(turn.state, { ...event, status: 'denied' });
           if (mode && browser) browser.order = [];
@@ -499,9 +524,13 @@ export default {
           if (event.signal?.aborted || controller.signal.aborted) throw error;
           const cause = error.name === 'TimeoutError' ? 'Review timed out' : 'Permission was not granted';
           return skip(event, cause + '. This action did not run. Respect that decision and continue independent work.');
+        } finally {
+          if (turn.pendingReview === pending) delete turn.pendingReview;
+          release();
         }
       }
-      if (turns.get(sessionID) !== turn) return skip(event, 'Skipped because the call was superseded.');
+      if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted)
+        return skip(event, 'Skipped because the call was superseded.');
       if (mode === 'opera' && !browseStatus(tool, input)) {
         try {
           await readyOpera(controller.signal);

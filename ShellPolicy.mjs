@@ -291,6 +291,13 @@ export default {
         event.message = 'Shell policy blocked this operation. ' + reason + ' Use a safe alternative and preserve the denial across tools.';
       } else if (event.effect === 'ask' && decision === 'allow') {
         event.effect = 'allow';
+      } else if (event.effect === 'ask' && !event.message) {
+        const cause = !input ? 'No active shell call matches this permission request.'
+          : event.resources.length !== 1 || event.resources[0] !== input.command?.trim()
+            ? 'The requested resources differ from the original command.'
+          : /[;&|\r\n]/.test(input.command) ? 'The command contains a separator, pipeline or line break.'
+          : 'The shell policy could not verify this operation as a read-only local check.';
+        event.message = 'OpenCode shell permission — ' + cause;
       }
     });
   },

@@ -1076,6 +1076,7 @@ test('review timeout starts at dispatch and an unavailable reviewer still requir
   assert.equal(timeout.mock.calls[0].arguments[0], 20000);
   finish(Response.json({}, { status: 503 }));
   await first;
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(fetch.mock.callCount(), 2);
   assert.equal(timeout.mock.callCount(), 2);
   finish(Response.json({ message: { content: 'ALLOW' } }));
@@ -1812,4 +1813,73 @@ test('alternating plans stop across stream boundaries while numbered progress an
     assert.match(await run('~~~\n' + loop + '~~~\n'), /END_MARKER/);
     assert.match(await run(loop.split('\n').map((line, i) => line && line + i).join('\n')), /END_MARKER/);
   }
+});
+
+test('a rejected parallel batch opens one review and drops queued calls without leaking arguments', async t => {
+  const { hooks, calls } = await setup(t, 'ASK scope');
+  const shown = [];
+  const gate = Promise.withResolvers();
+  hooks.permission.assert = async request => {
+    shown.push(request.resources[0]);
+    await gate.promise;
+  };
+  const events = Array.from({ length: 6 }, (_, i) => ({
+    sessionID: 'session', messageID: 'one', id: String(i), tool: 'shell',
+    input: { command: 'docker exec private_name_' + i + ' date' },
+  }));
+  const pending = Promise.all(events.map(event => hooks['execute.before'](event)));
+  await new Promise(resolve => setImmediate(resolve));
+  const active = shown.length;
+  gate.reject(new Error('declined'));
+  await pending;
+  assert.equal(active, 1);
+  assert.equal(shown.length, 1);
+  assert.match(shown[0], /Docker exec.*inside an existing container.*4B flagged scope/);
+  assert.doesNotMatch(shown[0], /private_name/);
+  assert.ok(events.every(event => event.tool === 'classifier_skipped'));
+  assert.equal(calls.length, 1);
+});
+
+test('parallel approvals remain distinct and one cannot authorize the next', async t => {
+  const { hooks } = await setup(t, 'ASK loss');
+  const shown = [];
+  const gate = Promise.withResolvers();
+  hooks.permission.assert = async request => {
+    shown.push(request.source.id);
+    if (shown.length === 1) await gate.promise;
+    else throw new Error('declined');
+  };
+  const events = ['first', 'second'].map(id => ({
+    sessionID: 'session', messageID: 'one', id, tool: 'shell', input: { command: 'git push ' + id },
+  }));
+  const pending = Promise.all(events.map(event => hooks['execute.before'](event)));
+  await new Promise(resolve => setImmediate(resolve));
+  const active = shown.length;
+  gate.resolve();
+  await pending;
+  assert.equal(active, 1);
+  assert.deepEqual(shown, ['first', 'second']);
+  assert.deepEqual(events.map(event => event.tool), ['shell', 'classifier_skipped']);
+});
+
+test('a pending human review leaves the shared reviewer available to another session', async t => {
+  const { hooks, context, calls } = await setup(t, 'ASK scope');
+  hooks.prompt({ sessionID: 'other', prompt: { text: 'Run local tests' } });
+  hooks.context({ ...context, sessionID: 'other' });
+  const gate = Promise.withResolvers();
+  const shown = [];
+  hooks.permission.assert = async request => {
+    shown.push(request.sessionID);
+    if (request.sessionID === 'session') await gate.promise;
+  };
+  const run = (sessionID, id) => hooks['execute.before']({
+    sessionID, id, messageID: 'batch', tool: 'shell', input: { command: 'npm run check-' + id },
+  });
+  const tasks = [run('session', 'one'), run('session', 'two'), run('other', 'three')];
+  for (let i = 0; i < 5 && shown.length < 2; i++) await new Promise(resolve => setImmediate(resolve));
+  const beforeReply = shown.slice();
+  gate.reject(new Error('declined'));
+  await Promise.all(tasks);
+  assert.deepEqual(beforeReply, ['session', 'other']);
+  assert.equal(calls.length, 2);
 });

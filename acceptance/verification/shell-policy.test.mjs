@@ -336,6 +336,7 @@ test('the permission hook matches a shell call and preserves explicit decisions'
   const ended = { ...event, effect: 'ask' };
   evaluate(ended);
   assert.equal(ended.effect, 'ask');
+  assert.match(ended.message, /No active shell call/);
   const approved = { ...event, effect: 'allow', resources: ['git --version'] };
   evaluate(approved);
   assert.equal(approved.effect, 'allow');
