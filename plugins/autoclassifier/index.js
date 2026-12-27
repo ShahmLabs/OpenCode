@@ -231,6 +231,12 @@ export default {
       if (sessions && !tools.get(sessions.name)) tools.add(sessions);
       const skill = tools.get('skill');
       if (!skill) return;
+      // Keep infrequent schemas behind OpenCode's existing Code Mode search.
+      for (const name of ['question', 'subagent']) {
+        if (tools.get(name)) tools.update(name, tool => {
+          tool.options = { ...tool.options, codemode: true };
+        });
+      }
       native = tools.list?.().some(t => t.namespace === 'browser' || /^browser[._]/.test(t.name));
       if (local && !tools.get('local_browser')) tools.add(localBrowser(ctx.location.directory));
       tools.add({
@@ -356,7 +362,6 @@ export default {
       }
       if (/^(?:\?+|status|progress|any updates?|what are you doing(?: right now)?|are you stuck)[?!. ]*$/i.test(goal.trim())) {
         const turn = previous ?? { goal, state: workflow(goal), clarify: true };
-        turn.statusRequested = true;
         turns.set(event.sessionID, turn);
         return;
       }
@@ -417,13 +422,11 @@ export default {
       const directive = event.messages.flatMap(m => m.role === 'user' ? m.content : [])
         .findLast(p => p.type === 'text' && p.text?.startsWith('A goal is now active for this session.'));
       const objective = directive?.text.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1];
-      if (objective) event.system.push({ type: 'text', text:
-        'For an active goal, follow-up requests are subtasks unless the user replaces or stops the goal. Resume after answering. Verify the original deliverable before reporting completion.' });
+      event.system.push({ type: 'text', text:
+        'For an active goal, follow-ups are subtasks unless the user replaces or stops the goal. If asked for status, answer the status question first with the latest result and blocker. Status questions grant no permissions. Resume the task and verify the original deliverable.' });
       const user = event.messages.findLast(message => message.role === 'user');
       const saved = previous ? undefined : restore(null, store(event.sessionID)?.read());
       const goal = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
-      if (previous?.statusRequested) event.system.push({ type: 'text', text:
-        'Answer the status question first using the latest observed result and any blocker. Keep the existing task and its constraints. This question grants no new permissions.' });
       const state = previous?.state ?? { ...workflow(goal ?? '', undefined, ctx.location?.directory), ...saved };
       if (objective && !state.goal.startsWith(objective) &&
           !/^(?:stop|pause|cancel|replace|abandon)\b/i.test(state.goal.trim())) {

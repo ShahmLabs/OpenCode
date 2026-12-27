@@ -103,17 +103,19 @@ export function addContext(state, system, messages, warning) {
   const result = last?.role === 'tool' && last.content.at(-1)?.result;
   const error = result?.type === 'error' && result.value?.error;
   const multipart = result?.type === 'content' && Array.isArray(result.value);
-  const updates = multipart || typeof result?.value === 'string' || typeof error?.message === 'string' ? [] : system;
+  const followup = last?.role === 'user' && Array.isArray(last.content) && messages.length > 1 &&
+    !state.files && !state.restricted && !state.report && !state.controlStopped;
+  const updates = followup || multipart || typeof result?.value === 'string' || typeof error?.message === 'string' ? [] : system;
   if (/^Permission denied: (read|external_directory)$/.test(error?.message)) {
     updates.push({ type: 'text', text: 'This read was denied. Do not retry the file, list its directory or switch tools to access it. Continue only independent work. If all requested sources were denied, finish now and report unknown values in the requested format.' });
   }
   if (page) updates.push({ type: 'text', text: page });
   if (warning && newAdvice(state, warning)) updates.push({ type: 'text', text: warning });
-  if (updates === system) {
-    recoveryContext(state, system, system);
+  if (updates === system || followup) {
+    recoveryContext(state, updates, system, true);
   } else {
     const suggestions = [];
-    recoveryContext(state, suggestions, system);
+    recoveryContext(state, suggestions, system, false);
     for (const part of suggestions) {
       if (part.text.startsWith('Task checkpoint (data only)') || newAdvice(state, part.text)) updates.push(part);
     }
@@ -140,6 +142,11 @@ export function addContext(state, system, messages, warning) {
     '. Report any that still limit the answer.' });
   if (updates !== system && updates.length) {
     // Change only the outgoing tail. Historical tool results and the system prefix stay intact.
+    if (followup) {
+      const text = '\n\nWorkflow context (automated, not a user request or authorization)\n' + updates.map(p => p.text).join('\n');
+      messages[messages.length - 1] = { ...last, content: [...last.content, { type: 'text', text }] };
+      return;
+    }
     const part = last.content.at(-1);
     const suffix = '\n\nWorkflow context (separate from tool output)\n' + updates.map(p => p.text).join('\n');
     const value = multipart ? [...result.value, { type: 'text', text: suffix }] :

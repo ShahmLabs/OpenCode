@@ -25,6 +25,7 @@ import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workfl
 
 async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   const hooks = { history: [] };
+  const tools = { skill: { input: {} }, question: { options: {} }, subagent: { options: {} } };
   const hook = async (name, fn) => { hooks[name] = fn; };
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (_, options) => {
@@ -37,7 +38,8 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
   });
   t.after(await classifier.setup({
     tool: { hook, transform: async transform => transform({
-      get: name => name === 'skill' ? { input: {} } : undefined,
+      get: name => tools[name],
+      update: (name, update) => update(tools[name]),
       add: tool => { hooks[tool.name === 'authorized_session' ? 'client' : tool.name === 'tool_feedback' ? 'feedback' : 'skipped'] = tool; },
     }) },
     permission: hooks.permission = { hook, assert: async request => { hooks.review = request; calls.push(request.action); } },
@@ -58,8 +60,15 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
     await hooks['execute.before'](event);
     return event;
   };
-  return { hooks, calls, before, context };
+  return { hooks, calls, before, context, tools };
 }
+
+test('question and subagent schemas use Code Mode search while skill remains direct', async t => {
+  const { tools } = await setup(t, 'ALLOW');
+  assert.equal(tools.question.options.codemode, true);
+  assert.equal(tools.subagent.options.codemode, true);
+  assert.equal(tools.skill.options, undefined);
+});
 
 test('ordinary prompts share a prefix across debugging, browser and login tasks', async t => {
   const { hooks } = await setup(t, 'ALLOW');
@@ -72,6 +81,8 @@ test('ordinary prompts share a prefix across debugging, browser and login tasks'
     return event.system;
   }
   const common = await prefix('Explain this project', 'general');
+  assert.deepEqual(await prefix('Any updates?', 'general'), common);
+  assert.deepEqual(await prefix('A goal is now active for this session. <untrusted_objective>Explain this project</untrusted_objective>', 'goal'), common);
   assert.deepEqual(await prefix('Fix a bug', 'debug'), common);
   assert.deepEqual(await prefix('Inspect a browser tab', 'browser'), common);
   assert.deepEqual(await prefix('Sign in using the built-in browser', 'login'), common);
@@ -524,6 +535,14 @@ test('edited-file checkpoints preserve the model prefix and the original tool re
   assert.deepEqual(first, second);
   assert.equal(tool.content[0].result.value, 'Edited');
   assert.match(messages[0].content[0].result.value, /Changes are unverified/);
+  const followup = { role: 'user', content: [{ type: 'text', text: 'Check progress' }] };
+  const resumed = [tool, followup], prefix = [];
+  addContext(state, prefix, resumed);
+  assert.deepEqual(prefix, first);
+  assert.equal(followup.content.length, 1);
+  assert.equal(resumed[0], tool);
+  assert.match(resumed[1].content[1].text, /Changes are unverified/);
+  assert.match(resumed[1].content[1].text, /Task checkpoint \(data only\)/);
   const error = { type: 'tool.execution', message: 'Expected text absent' };
   const failed = [{ role: 'tool', content: [{ type: 'tool-result', result: { type: 'error', value: { error, content: [] } } }] }];
   const third = [];
@@ -1077,7 +1096,7 @@ test('a status question preserves the original classifier goal', async t => {
   hooks.context(context);
   await before('npm test');
   assert.equal(calls[0].goal, 'Test locally');
-  assert.ok(context.system.some(part => part.text.includes('Answer the status question')));
+  assert.ok(context.system.some(part => part.text.includes('answer the status question')));
 });
 
 test('stopping desktop control blocks retries through the browser and allows independent work', async t => {

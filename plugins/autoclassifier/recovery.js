@@ -493,14 +493,14 @@ export function observe(state, event) {
   return status;
 }
 
-export function recoveryContext(state, system, stable) {
+export function recoveryContext(state, system, stable, full) {
   const r = state.recovery;
   const fixing = /\b(?:bug|fix|broken|regression|disappears?|fails?)\b/i.test(state.goal) && !state.report;
   if (fixing || (stable && !state.report && !state.restricted && !state.files))
     (stable ?? system).push({ type: 'text', text:
       'For bug fixes, consider these checks if relevant. Reproduce the reported action. Trace the first wrong result and compare explanations against runtime evidence. A failed assertion proves the symptom only. Before changing another subsystem, identify evidence it failed. Prefer one minimal fix followed by the same check.' });
   if (fixing) {
-    if (r?.changed?.length && !r.verification && (!stable || stable === system || /^(edit|write|apply_patch)$/.test(r.last?.tool)))
+    if (r?.changed?.length && !r.verification && (full || /^(edit|write|apply_patch)$/.test(r.last?.tool)))
       system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
   }
   if (!r) return;
@@ -521,7 +521,7 @@ export function recoveryContext(state, system, stable) {
     'Test discovery failed. Verify the working directory or mounted path and use the documented command. Zero tests do not verify the fix.' });
   // The live turn already contains the tool history. Keep short hints within the runner's last checkpoint.
   // Restore the full checkpoint on a new turn, an unresolved job or a control stop.
-  if (stable !== system && !Object.keys(r.pending).length && !state.controlStopped) {
+  if (!full && !Object.keys(r.pending).length && !state.controlStopped) {
     if (r.diagnose) system.push({ type: 'text', text:
       r.hypothesis ?? 'No new evidence. Check the earliest failure before retrying.' });
     return;
