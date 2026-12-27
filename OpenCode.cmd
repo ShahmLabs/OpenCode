@@ -17,6 +17,8 @@
 @rem Example: OpenCode.cmd --version
 @echo off
 setlocal
+set "SHELL=C:\Program Files\PowerShell\7\pwsh.exe"
+if not exist "%SHELL%" exit /b 1
 set "XDG_CONFIG_HOME=D:\AI\OpenCode\Runtime\config"
 set "XDG_DATA_HOME=D:\AI\OpenCode\Runtime\data"
 set "XDG_CACHE_HOME=D:\AI\OpenCode\Runtime\cache"

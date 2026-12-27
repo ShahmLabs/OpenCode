@@ -26,7 +26,7 @@ import { route, integration, failure, controlError, readyOpera, browseStatus, in
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
-import { applyPermission, reviewedResource, shellMemoryFloor } from '../../ShellPolicy.mjs';
+import { applyPermission, shellParameterIssue, reviewedResource, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
@@ -384,7 +384,7 @@ export default {
       if (!localTest && event.tools) delete event.tools.local_browser;
       // Keep ordinary tasks on one system prefix so the runner can restore its pre-user checkpoint.
       const common = !state.restricted && !state.files;
-      if (common) event.system.push({ type: 'text', text: 'The local shell is Windows PowerShell. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
+      if (common) event.system.push({ type: 'text', text: 'The local shell is PowerShell 7 on Windows. It already starts in the project directory. Use workdir for another directory and native named parameters. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
       if (common || state.browser) {
         const next = state.browser ? state.browser.order[0] : 'builtin';
         const instruction = {
@@ -509,6 +509,12 @@ export default {
         (messageID && turn.closedBatch === messageID) ||
         controller.signal.aborted || turn.reviews.has(reviewKey);
       const command = tool === 'shell' ? input.command : undefined;
+      const issue = command && await shellParameterIssue(command);
+      if (issue) {
+        turn.warning = 'PowerShell 7. ' + issue + ' Nothing ran. No result exists. Correct the parameters and call the tool again before reporting any findings. Use the full cmdlet name and omit redundant directory changes.';
+        turn.reviews.set(reviewKey, turn.warning);
+        return stopCall(turn.warning);
+      }
       let decision = await policy.decide(event, turn, finding, stale, controller);
       if (decision.kind === 'deny') return stopCall('Shell policy blocked this destructive operation. Do not retry it.');
       if (decision.kind === 'skip' || stale())

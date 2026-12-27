@@ -857,6 +857,19 @@ test('Browse status runs directly even when a separate readiness probe cannot ru
   assert.deepEqual(calls, []);
 });
 
+test('PowerShell 7 diagnoses invalid alias parameters before review without splitting chains',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { before, calls } = await setup(t, 'ASK execution');
+    for (const command of ['cd "D:/project" && ls -la', 'dir -notAParameter']) {
+      const event = await before(command);
+      assert.equal(event.tool, 'classifier_skipped');
+      assert.match(event.input.id, /PowerShell 7.*Get-ChildItem.*Nothing ran/);
+    }
+    assert.deepEqual(calls, []);
+    assert.equal((await before('dir -Force')).tool, 'shell');
+    assert.equal((await before('Get-Date -Format "yyyy && MM || dd"')).tool, 'shell');
+  });
+
 test('routine status checks avoid approvals without allowing chained changes', async t => {
   const { before, calls } = await setup(t, 'ASK scope');
   await before('docker compose -f "D:/project/compose.yml" ps');

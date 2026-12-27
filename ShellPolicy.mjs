@@ -23,6 +23,7 @@ import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { delimiter, isAbsolute, join, parse, relative, sep } from 'node:path';
 
+const pwsh = 'C:/Program Files/PowerShell/7/pwsh.exe';
 export const shellMemoryFloor = 1024 ** 3;
 const localObservation = /^(?:pwd|Get-Location|Get-Date|Get-TimeZone|Start-Sleep (?:-Seconds )?\d{1,2})$/i;
 const gitInspection = /^(?:git branch --show-current|git --no-pager log --oneline -[1-9]|git rev-parse (?:--show-toplevel|--is-inside-work-tree|--short(?:=[4-9]|=1[0-6])? HEAD)|git --no-optional-locks -c core\.fsmonitor=false status(?: --short)?(?: --branch)?)$/i;
@@ -136,13 +137,16 @@ export function shellRequest(input, location) {
 // OpenCode omits trailing comments from permission resources. Accept a second
 // spelling only when the parser proves it is the entire single command.
 // The reviewed text travels on stdin as data, never as a script or argument.
-const parseResource = String.raw`
+const parseInput = String.raw`
 $ErrorActionPreference = 'Stop'
 $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd()))
 $tokens = $errors = $null
 $tree = [Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { exit }
+`;
+const parseResource = parseInput + String.raw`
 $last = $tokens[-2]
-if ($errors.Count -or $last.Kind -ne 'Comment' -or !$last.Text.StartsWith('#')) { exit }
+if ($last.Kind -ne 'Comment' -or !$last.Text.StartsWith('#')) { exit }
 $statements = $tree.EndBlock.Statements
 if ($statements.Count -ne 1 -or $statements[0].PipelineElements.Count -ne 1) { exit }
 $cmd = $statements[0].PipelineElements[0]
@@ -151,19 +155,46 @@ if ([string]::Equals($cmd.Extent.Text, $text.Substring(0, $last.Extent.StartOffs
   [Console]::Write($last.Extent.StartOffset)
 }`;
 
-export async function reviewedResource(command) {
-  if (process.platform !== 'win32' || !process.env.SystemRoot || typeof command !== 'string' ||
-      !command.includes('#') || /[\r\n\0]/.test(command)) return;
-  const parser = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+// Resolve built-in aliases in a clean PowerShell process, never by running the proposed command.
+const checkParameters = parseInput + String.raw`
+$env:PSModulePath = "$PSHOME\Modules"
+Import-Module Microsoft.PowerShell.Management
+foreach ($cmd in $tree.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst]}, $false)) {
+  $name = $cmd.GetCommandName()
+  if ($name -notmatch '^[a-z]+$') { continue }
+  $target = (Get-Alias -Name $name -ErrorAction SilentlyContinue).ResolvedCommand
+  if ($target.CommandType -ne 'Cmdlet') { continue }
+  $names = @($target.Parameters.Keys) + @($target.Parameters.Values.Aliases)
+  foreach ($arg in $cmd.CommandElements) {
+    if ($arg -isnot [Management.Automation.Language.CommandParameterAst]) { continue }
+    $key = $arg.ParameterName
+    if ($key -match '^[a-z]+$' -and !($names -like "$key*")) {
+      [Console]::Write("$name resolves to $($target.Name), which has no -$key parameter.")
+      exit
+    }
+  }
+}`;
+
+function parseShell(command, script) {
   return new Promise(resolve => {
-    const child = execFile(parser, ['-NoProfile', '-NonInteractive', '-Command', parseResource],
-      { windowsHide: true, timeout: 3000 }, (error, offset) => {
-        if (error || !/^\d+$/.test(offset) || command[Number(offset)] !== '#') return resolve();
-        resolve(command.slice(0, Number(offset)).trim());
-      });
+    const child = execFile(pwsh, ['-NoProfile', '-NonInteractive', '-Command', script],
+      { windowsHide: true, timeout: 3000 }, (error, result) => resolve(error ? undefined : result));
     child.stdin.on('error', () => resolve());
     child.stdin.end(Buffer.from(command, 'utf16le').toString('base64'));
   });
+}
+
+export async function shellParameterIssue(command) {
+  if (process.platform !== 'win32' || typeof command !== 'string' ||
+      !/(?:^|[;&|\n])\s*[a-z]+\s+-[a-z]+\b/i.test(command)) return;
+  return parseShell(command, checkParameters);
+}
+
+export async function reviewedResource(command) {
+  if (process.platform !== 'win32' || !process.env.SystemRoot || typeof command !== 'string' ||
+      !command.includes('#') || /[\r\n\0]/.test(command)) return;
+  const offset = await parseShell(command, parseResource);
+  if (/^\d+$/.test(offset) && command[Number(offset)] === '#') return command.slice(0, Number(offset)).trim();
 }
 
 // Both host adapters use the same precedence. Native resource denials always win.
@@ -274,7 +305,7 @@ export default {
         if (!isAbsolute(event.shell) || !/\\(?:powershell|pwsh)\.exe$/i.test(event.shell))
           throw new Error('Shell budget requires a Windows PowerShell or pwsh executable path.');
         // Keep the command intact for native permission checks and quoting.
-        event.env.OPENCODE_BUDGET_SHELL = event.shell;
+        event.env.OPENCODE_BUDGET_SHELL = pwsh;
         event.env.OPENCODE_BUDGET_OWNER = String(process.pid);
         event.shell = join('D:/AI/OpenCode/Runtime', 'ShellBudget', 'powershell.exe');
       });
