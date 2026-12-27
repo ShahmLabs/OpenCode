@@ -17,6 +17,7 @@
  * Recovery: Inspect classifier logs before retrying.
  * Example: Load through the OpenCode plugin configuration
  */
+import { isDeepStrictEqual } from 'node:util';
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freemem } from 'node:os';
@@ -37,49 +38,51 @@ const strategies = new Map([
   ['ultra', 'Before answering, check the result against the original constraints using an independent method. For calculations, substitute the actual values into each decision condition and reconcile totals. For diagnoses, look for a counterexample and distinguish evidence from assumptions. Resolve contradictions before reporting. Keep the requested scope and format.'],
 ]);
 
-// Match across parallel batches, even when timestamps in the results change.
-function repeatedShellBatch(messages) {
-  const commands = [];
-  let batch = 0;
+// Use the original turn before history compaction can fold repeated tool results.
+function toolActivity(messages) {
+  const keys = [];
+  let batch = 0, calls = 0, text = '', scanning = true;
   const maxWidth = 16;
-  history: for (let i = messages.length - 1; i >= 0; i--) {
-    const message = messages[i];
-    if (message.role === 'tool') continue;
-    if (message.role !== 'assistant' || !message.tool_calls?.length) break;
-    batch ||= message.tool_calls.length;
-    for (const call of message.tool_calls.toReversed()) {
-      if (call.function?.name !== 'shell') break history;
-      let input;
-      try { input = JSON.parse(call.function.arguments); } catch { break history; }
-      if (!input?.command) break history;
-      commands.push(JSON.stringify([input.workdir, input.command]));
-      if (commands.length >= 2 * maxWidth + batch) break history;
-    }
-  }
-  // Nudge when a cycle completes, not on every rotation of the same cycle.
-  for (let end = 0; end < batch; end++) {
-    for (let width = 1; width <= maxWidth; width++) {
-      const size = width === 1 ? 3 : 2 * width;
-      if (end + size > commands.length) break;
-      const run = commands.slice(end, end + size);
-      if (commands[end + size] === run[size - width]) continue;
-      if (run.slice(width).every((command, i) => command === run[i])) return width;
-    }
-  }
-  return 0;
-}
-
-function progressDue(messages) {
-  let calls = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
     const message = messages[i];
     if (message.role === 'user') break;
     if (message.role !== 'assistant') continue;
-    calls += message.tool_calls?.length ?? 0;
-    if (calls >= 5) return true;
-    if (typeof message.content === 'string' && message.content.trim()) break;
+    const parts = Array.isArray(message.content) ? message.content : [];
+    const tools = message.tool_calls ?? parts.filter(part => part.type === 'tool-call');
+    if (!text) {
+      calls += tools.length;
+      text = (typeof message.content === 'string' ? message.content :
+        parts.filter(part => part.type === 'text').map(part => part.text).join('')).trim();
+    }
+    if (!tools.length) scanning = false;
+    if (scanning) {
+      batch ||= tools.length;
+      for (const call of tools.toReversed()) {
+        const name = call.function?.name ?? call.name;
+        let input = call.input;
+        if (call.function) {
+          try { input = JSON.parse(call.function.arguments); } catch { scanning = false; break; }
+        }
+        if (!name || name === 'tool_feedback') { scanning = false; break; }
+        // A shell description may change without changing the requested operation.
+        keys.push([name, name === 'shell' && input?.command ? [input.workdir, input.command] : input]);
+        if (keys.length >= 3 * maxWidth + batch) { scanning = false; break; }
+      }
+    }
+    if (!scanning && (text || calls >= 5)) break;
   }
-  return false;
+  const progress = { calls, text };
+  // Check cycles ending anywhere in the newest parallel batch.
+  for (let end = 0; end < batch; end++) {
+    for (let width = 1; width <= maxWidth; width++) {
+      let length = width;
+      while (end + length < keys.length && isDeepStrictEqual(keys[end + length], keys[end + length - width])) length++;
+      if (length < Math.max(3, 2 * width)) continue;
+      if (length % width && length + end < 3 * maxWidth + batch) continue;
+      return { ...progress, width, count: Math.floor(length / width) };
+    }
+  }
+  return progress;
 }
 
 const skippedTool = 'classifier_skipped';
@@ -290,15 +293,20 @@ export default {
         if (first?.role === 'system' && typeof first.content === 'string') first.content += '\n' + strategy;
         else messages.unshift({ role: 'system', content: strategy });
       }
-      if (!hint && body.tools?.length && !body.response_format &&
-          !/\b(?:no (?:updates|commentary|progress|preamble)|only (?:reply|return|output|respond|answer)|(?:reply|return|output|respond|answer) (?:with )?(?:only|exactly)|(?:json|csv|xml|yaml|code|diff) only|machine-readable)\b/i.test(turn.goal) &&
-          !reviewObjective(messages)) {
-        const width = repeatedShellBatch(messages);
-        if (width || progressDue(messages)) {
-          const steer = width ? (width === 1 ? 'The same shell command ran three times. ' :
-            'The same ' + width + '-command sequence ran twice. ') +
-            'Compare the results. Unless a retry was requested or a specific change is expected, use a different check or continue independent work. ' : '';
-          hint = steer + 'If more tools are needed, write one short sentence in visible assistant text before the next tool call. Mention a concrete finding and what you are checking next. Include the tool call in this same response. Avoid private details, internal reasoning and repetitive narration. If finished, just give the requested answer.';
+      turn.lastProgress = '';
+      if (!hint && body.tools?.length && !body.response_format && !reviewObjective(messages)) {
+        const progress = turn.activity?.calls ? turn.activity : toolActivity(messages);
+        const { width, count } = progress;
+        const updates = !/\b(?:no (?:updates|commentary|progress|preamble)|only (?:reply|return|output|respond|answer)|(?:reply|return|output|respond|answer) (?:with )?(?:only|exactly)|(?:json|csv|xml|yaml|code|diff) only|machine-readable)\b/i.test(turn.goal);
+        if (updates) turn.lastProgress = progress.text;
+        if (width) {
+          hint = (width === 1 ? 'The same tool input' : 'The same ' + width + '-call sequence') +
+            ' already ran at least ' + count + ' times. Compare the results. Count these attempts toward any requested repeats. ' +
+            'Use the evidence already obtained and advance to the next unfinished step now. Change approach unless more retries are still required or conditions changed. Do not repeat the previous update.';
+        }
+        if (updates && progress.calls >= 5) {
+          hint = (hint ? hint + ' ' : '') + 'You have made ' + progress.calls +
+            ' tool calls since the last update. Before your next tool call, give the user one new finding or change of approach in one short sentence in visible assistant text. Include the tool call in this same response. Avoid private details and repeated updates. If finished, give the answer.';
         }
       }
       if (hint) messages.push({ role: 'user', content: hint });
@@ -378,7 +386,7 @@ export default {
           turn.resteer = hint;
           return 'steer';
         } : undefined;
-        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate, recover);
+        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate, recover, turn?.lastProgress);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
@@ -386,8 +394,10 @@ export default {
           if (message.tool_calls?.length) {
             const validated = await validate(message.tool_calls);
             message.tool_calls = validated.calls;
-            if (message.tool_calls.length) data.choices[0].finish_reason = 'tool_calls';
-            else {
+            if (message.tool_calls.length) {
+              data.choices[0].finish_reason = 'tool_calls';
+              if (turn?.lastProgress && typeof message.content === 'string' && message.content.trim() === turn.lastProgress) message.content = null;
+            } else {
               delete message.tool_calls;
               data.choices[0].finish_reason = 'stop';
               message.content = validated.content || noAction;
@@ -509,6 +519,7 @@ export default {
             : 'Desktop disconnected. Check once with return await tools.browser.tabs.list({}); connected:false means disconnected, even with zero tabs. If connected, reuse current IDs and inspect the page before continuing. Never replay unverified actions. Otherwise continue independent work while the session reconnects.' });
         } else event.system.push({ type: 'text', text: instruction ?? 'No browser route is available. Continue independent work and respect permission decisions.' });
       }
+      const activity = toolActivity(event.messages);
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
       if (common || signIn.test(goal ?? '') || previous?.attempts?.size) {
@@ -526,7 +537,7 @@ export default {
       }
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
-      turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, nativeBrowser: previous?.nativeBrowser, calls: new Map(),
+      turns.set(event.sessionID, { model: event.model.id, goal: active, state, activity, localTest, nativeBrowser: previous?.nativeBrowser, calls: new Map(),
         reviews: previous?.reviews ?? new Map(), memoryPaused, checkedBrowse: previous?.checkedBrowse,
         authRecovery: previous?.authRecovery, attempts: previous?.attempts ?? new Set() });
       if (turns.size > 128) turns.delete(turns.keys().next().value);

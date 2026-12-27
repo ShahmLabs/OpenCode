@@ -248,13 +248,14 @@ function step(messages, i) {
   const source = messages[i - 1], reply = messages[i];
   if (source?.role !== 'assistant' || reply?.role !== 'tool' ||
       !Array.isArray(source.content) || !Array.isArray(reply.content) || !reply.content.length) return;
-  const calls = source.content.filter(p => p.type !== 'reasoning');
+  const calls = source.content.filter(p => p.type !== 'reasoning' && p.type !== 'text');
+  const updates = source.content.filter(p => p.type === 'text').map(p => p.text);
   if (calls.length !== reply.content.length || !calls.every((call, j) => {
     const part = reply.content[j];
     return call.type === 'tool-call' && call.name && call.id && call.id === part.id &&
       part.type === 'tool-result' && part.result;
   })) return;
-  return calls.map(({ name, input }, j) => [name, input, reply.content[j].result]);
+  return { updates, calls: calls.map(({ name, input }, j) => [name, input, reply.content[j].result]) };
 }
 
 // Keep one complete cycle and its multiplicity in the outgoing view only.
@@ -312,8 +313,8 @@ function foldFeedback(messages) {
     let observation, last, repeats = 0, i = end;
     for (; i > 0; i -= 2) {
       const pair = step(messages, i);
-      if (pair?.length !== 1) break;
-      const [name, input, result] = pair[0];
+      if (pair?.calls.length !== 1 || pair.updates.length) break;
+      const [name, input, result] = pair.calls[0];
       if (name === 'tool_feedback' && ['authentication', 'change-auth'].includes(input?.id)) {
         diagnostics.push(i);
         continue;

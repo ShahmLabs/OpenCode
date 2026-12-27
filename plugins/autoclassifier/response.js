@@ -362,9 +362,11 @@ function planMonitor() {
 }
 
 // Stream text while assembling complete arguments before any tool reaches the UI.
-export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop) {
+export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop, lastProgress = '') {
   let monitor = onLoop && !review && reasoningMonitor(), ended = false;
   let plans = monitor && planMonitor();
+  // Hold only a matching prefix. Final answers and divergent text must still stream through.
+  let matching = Boolean(lastProgress), prefix = '';
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
@@ -464,6 +466,12 @@ export function filterStream(response, onMalformed, review, validate = calls => 
         } else if (repair?.content) output += repair.content;
         else if (!calls) output += noAction;
         else output += notice ?? '';
+      }
+      if (matching) {
+        prefix += output;
+        const text = prefix.trim();
+        matching = !choice.finish_reason && lastProgress.startsWith(text);
+        output = matching || (choice.finish_reason === 'tool_calls' && text === lastProgress) ? '' : prefix;
       }
       delta.content = output;
     }

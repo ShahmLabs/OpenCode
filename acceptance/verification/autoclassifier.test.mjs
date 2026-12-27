@@ -544,6 +544,89 @@ test('repeated shell sequences steer without cancelling, changing tools or repla
   assert.equal(await steered(), true);
 });
 
+test('tool loops steer across mixed tools, continued retries and output constraints', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  const tools = ['execute', 'read', 'custom_lookup'].map(name => ({ type: 'function', function: { name } }));
+  const messages = [{ role: 'user', content: 'Compare totals' }];
+  const add = (name, args) => {
+    const id = String(messages.length);
+    messages.push({ role: 'assistant', content: 'Checking totals.', tool_calls: [
+      { id, function: { name, arguments: JSON.stringify(args) } },
+    ] }, { role: 'tool', tool_call_id: id, content: '10' });
+  };
+  async function request() {
+    const event = { sessionID: 'session', kind: 'primary',
+      request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
+        method: 'POST', body: JSON.stringify({ messages, tools }) }) };
+    await hooks['http.request'](event);
+    const body = await event.request.clone().json();
+    assert.deepEqual(body.tools, tools);
+    assert.deepEqual(body.messages.slice(0, messages.length), messages);
+    assert.equal(event.response, undefined);
+    assert.deepEqual(calls, []);
+    return { event, hint: body.messages.at(-1).content };
+  }
+  add('execute', { code: 'sample' });
+  add('execute', { code: 'sample' });
+  assert.doesNotMatch((await request()).hint, /Compare the results/);
+  for (let i = 0; i < 2; i++) {
+    add('execute', { code: 'sample' });
+    assert.match((await request()).hint, /Compare the results/);
+  }
+  const { event } = await request();
+  const call = { index: 0, id: 'next', type: 'function', function: { name: 'read', arguments: '{"path":"next"}' } };
+  const frame = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
+  event.response = new Response(frame({ content: 'Checking' }) + frame({ content: ' totals.' }) +
+    frame({ tool_calls: [call] }) + frame({}, 'tool_calls') + 'data: [DONE]\n\n',
+    { headers: { 'content-type': 'text/event-stream' } });
+  await hooks['http.response'](event);
+  const stream = await event.response.text();
+  assert.doesNotMatch(stream, /Checking|totals|stop/);
+  assert.match(stream, /"name":"read".*"finish_reason":"tool_calls"/s);
+  for (const text of ['Checking totals.', 'Checking totals. New finding.']) {
+    const answer = await filterStream(new Response(frame({ content: text }) + frame({}, 'stop')),
+      undefined, undefined, undefined, undefined, 'Checking totals.').text();
+    assert.ok(answer.includes(text));
+  }
+  event.response = Response.json({ choices: [{ message: { content: 'Checking totals.', tool_calls: [call] } }] });
+  await hooks['http.response'](event);
+  const choice = (await event.response.json()).choices[0];
+  assert.equal(choice.message.content, null);
+  assert.equal(choice.message.tool_calls[0].id, 'next');
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'Return JSON only' } });
+  messages.push({ role: 'user', content: 'Return JSON only' });
+  for (const args of [{ a: 1, b: 2 }, { b: 2, a: 1 }]) {
+    add('custom_lookup', args);
+    add('read', args);
+  }
+  const { hint } = await request();
+  assert.match(hint, /2-call sequence/);
+  assert.doesNotMatch(hint, /visible assistant text/);
+});
+
+test('count retries before identical progress and results are folded for the model', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  const messages = [{ role: 'user', content: [{ type: 'text', text: 'Check totals' }] }];
+  for (let i = 0; i < 7; i++) {
+    const id = String(i);
+    messages.push({ role: 'assistant', content: [{ type: 'text', text: 'Checking totals.' },
+      { type: 'tool-call', id, name: 'execute', input: { code: '1+1' } }] },
+    { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: '2' } }] });
+  }
+  const event = { ...context, messages };
+  await hooks.context(event);
+  assert.equal(messages.length, 15);
+  assert.equal(event.messages.length, 3);
+  assert.match(event.messages[2].content[0].result.value, /7 identical cycles/);
+  const request = { sessionID: 'session', kind: 'primary',
+    request: new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST',
+      body: JSON.stringify({ messages: event.messages, tools: [{ function: { name: 'execute' } }] }) }) };
+  await hooks['http.request'](request);
+  const hint = (await request.request.json()).messages.at(-1).content;
+  assert.match(hint, /at least 7 times/);
+  assert.doesNotMatch(hint, /visible assistant text/);
+});
+
 test('progress is requested after five calls, resets on visible text and respects exact output', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const messages = [{ role: 'user', content: 'Compare totals' }];
