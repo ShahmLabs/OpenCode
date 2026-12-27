@@ -502,6 +502,48 @@ test('model history removes interrupted cycles and exact echoes but keeps eviden
   assert.deepEqual(history, saved);
 });
 
+test('repeated shell sequences steer without cancelling, changing tools or replaying command text', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const messages = [{ role: 'user', content: 'Compare local reports' }];
+  const tools = [{ type: 'function', function: { name: 'shell' } }];
+  function batch(numbers, workdir = 'reports') {
+    const calls = numbers.map(n => ({ id: messages.length + '-' + n,
+      function: { name: 'shell', arguments: JSON.stringify({ command: 'Get-Content report' + n, workdir }) } }));
+    messages.push({ role: 'assistant', tool_calls: calls },
+      ...calls.map(call => ({ role: 'tool', tool_call_id: call.id, content: 'time ' + call.id })));
+  }
+  async function steered() {
+    const event = { sessionID: 'session', kind: 'primary',
+      request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
+        method: 'POST', body: JSON.stringify({ messages, tools }) }) };
+    await hooks['http.request'](event);
+    assert.equal(event.response, undefined);
+    const body = await event.request.json();
+    assert.deepEqual(body.tools, tools);
+    assert.deepEqual(body.messages.slice(0, messages.length), messages);
+    const hint = body.messages.at(-1).content;
+    assert.doesNotMatch(hint, /Get-Content/);
+    return hint.includes('Compare the results.');
+  }
+  const sequence = Array.from({ length: 11 }, (_, i) => i);
+  batch(sequence);
+  batch(sequence.slice(0, 9));
+  assert.equal(await steered(), false);
+  batch([9, 10, 0]);
+  assert.equal(await steered(), true);
+  batch([1]);
+  assert.equal(await steered(), false);
+  messages.push({ role: 'user', content: 'Another report' });
+  batch([1, 2]);
+  batch([1, 2], 'other');
+  assert.equal(await steered(), false);
+  batch([3]);
+  batch([3]);
+  assert.equal(await steered(), false);
+  batch([3]);
+  assert.equal(await steered(), true);
+});
+
 test('progress is requested after five calls, resets on visible text and respects exact output', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const messages = [{ role: 'user', content: 'Compare totals' }];

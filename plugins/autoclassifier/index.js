@@ -37,6 +37,38 @@ const strategies = new Map([
   ['ultra', 'Before answering, check the result against the original constraints using an independent method. For calculations, substitute the actual values into each decision condition and reconcile totals. For diagnoses, look for a counterexample and distinguish evidence from assumptions. Resolve contradictions before reporting. Keep the requested scope and format.'],
 ]);
 
+// Match across parallel batches, even when timestamps in the results change.
+function repeatedShellBatch(messages) {
+  const commands = [];
+  let batch = 0;
+  const maxWidth = 16;
+  history: for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message.role === 'tool') continue;
+    if (message.role !== 'assistant' || !message.tool_calls?.length) break;
+    batch ||= message.tool_calls.length;
+    for (const call of message.tool_calls.toReversed()) {
+      if (call.function?.name !== 'shell') break history;
+      let input;
+      try { input = JSON.parse(call.function.arguments); } catch { break history; }
+      if (!input?.command) break history;
+      commands.push(JSON.stringify([input.workdir, input.command]));
+      if (commands.length >= 2 * maxWidth + batch) break history;
+    }
+  }
+  // Nudge when a cycle completes, not on every rotation of the same cycle.
+  for (let end = 0; end < batch; end++) {
+    for (let width = 1; width <= maxWidth; width++) {
+      const size = width === 1 ? 3 : 2 * width;
+      if (end + size > commands.length) break;
+      const run = commands.slice(end, end + size);
+      if (commands[end + size] === run[size - width]) continue;
+      if (run.slice(width).every((command, i) => command === run[i])) return width;
+    }
+  }
+  return 0;
+}
+
 function progressDue(messages) {
   let calls = 0;
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -258,10 +290,16 @@ export default {
         if (first?.role === 'system' && typeof first.content === 'string') first.content += '\n' + strategy;
         else messages.unshift({ role: 'system', content: strategy });
       }
-      if (!hint && body.tools?.length && !body.response_format && progressDue(messages) &&
+      if (!hint && body.tools?.length && !body.response_format &&
           !/\b(?:no (?:updates|commentary|progress|preamble)|only (?:reply|return|output|respond|answer)|(?:reply|return|output|respond|answer) (?:with )?(?:only|exactly)|(?:json|csv|xml|yaml|code|diff) only|machine-readable)\b/i.test(turn.goal) &&
           !reviewObjective(messages)) {
-        hint = 'If more tools are needed, write one short sentence in visible assistant text before the next tool call. Mention a concrete finding and what you are checking next. Include the tool call in this same response. Avoid private details, internal reasoning and repetitive narration. If finished, just give the requested answer.';
+        const width = repeatedShellBatch(messages);
+        if (width || progressDue(messages)) {
+          const steer = width ? (width === 1 ? 'The same shell command ran three times. ' :
+            'The same ' + width + '-command sequence ran twice. ') +
+            'Compare the results. Unless a retry was requested or a specific change is expected, use a different check or continue independent work. ' : '';
+          hint = steer + 'If more tools are needed, write one short sentence in visible assistant text before the next tool call. Mention a concrete finding and what you are checking next. Include the tool call in this same response. Avoid private details, internal reasoning and repetitive narration. If finished, just give the requested answer.';
+        }
       }
       if (hint) messages.push({ role: 'user', content: hint });
       body.messages = messages;
