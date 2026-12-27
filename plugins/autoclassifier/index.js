@@ -26,7 +26,7 @@ import { route, integration, failure, controlError, readyOpera, browseStatus, in
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
-import { applyPermission, shellParameterIssue, reviewedResource, shellMemoryFloor } from '../../ShellPolicy.mjs';
+import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
@@ -384,7 +384,7 @@ export default {
       if (!localTest && event.tools) delete event.tools.local_browser;
       // Keep ordinary tasks on one system prefix so the runner can restore its pre-user checkpoint.
       const common = !state.restricted && !state.files;
-      if (common) event.system.push({ type: 'text', text: 'The local shell is PowerShell 7 on Windows. It already starts in the project directory. Use workdir for another directory and native named parameters. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
+      if (common) event.system.push({ type: 'text', text: 'The local shell is PowerShell 7 on Windows. It already starts in the project directory. Use workdir for another directory. Use native PowerShell cmdlets and named parameters for pipelines and output limits. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
       if (common || state.browser) {
         const next = state.browser ? state.browser.order[0] : 'builtin';
         const instruction = {
@@ -553,8 +553,10 @@ export default {
           release();
         }
       }
-      if (decision.kind === 'allow' && command?.includes('#'))
-        decision.reviewedResource = await reviewedResource(command);
+      if (decision.kind === 'allow' && command) {
+        decision.elements = await reviewedElements(command);
+        if (command.includes('#')) decision.reviewedResource = await reviewedResource(command);
+      }
       if (tool === 'shell' && command !== event.input.command)
         return stopCall('The proposed command changed while under review. The changed action did not run.');
       if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted)
@@ -613,6 +615,9 @@ export default {
           ...(content ?? []).map(part => part.text)].join('\n').replace(/\x1b\[[0-9;]*m/g, '');
         if (/^\s*ParserError:|CategoryInfo\s*:\s*ParserError\b/im.test(failure)) {
           turn.warning = 'PowerShell rejected the syntax. The command did not run. The intended check is unverified. Do not repeat the same command.';
+          turn.reviews.set(operation(event), turn.warning);
+        } else if (/CommandNotFoundException|is not recognized as (?:(?:the|a) )?name of a cmdlet/i.test(failure)) {
+          turn.warning = 'A command was unavailable in PowerShell 7. Earlier pipeline stages may have run. Check their effects before retrying. Use a native cmdlet for the missing operation and verify the result.';
           turn.reviews.set(operation(event), turn.warning);
         } else if (/^ModuleNotFoundError: No module named /m.test(failure)) {
           turn.warning = 'Python started but an import failed in that interpreter. This does not establish whether the dependency is installed elsewhere.';

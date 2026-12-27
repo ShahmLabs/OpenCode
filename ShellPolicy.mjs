@@ -155,6 +155,19 @@ if ([string]::Equals($cmd.Extent.Text, $text.Substring(0, $last.Extent.StartOffs
   [Console]::Write($last.Extent.StartOffset)
 }`;
 
+// OpenCode reports pipeline elements separately, including nested expressions.
+// Return only offsets into the exact input that received the decision.
+const parseElements = parseInput + String.raw`
+$statements = $tree.EndBlock.Statements
+if ($statements.Count -ne 1 -or $statements[0] -isnot [Management.Automation.Language.PipelineAst] -or
+    $statements[0].Background -or $statements[0].Extent.Text -cne $text.Trim()) { exit }
+$elements = $tree.FindAll({param($node) $node -is [Management.Automation.Language.CommandBaseAst]}, $true)
+if ($elements.Count -lt 2) { exit }
+foreach ($element in $elements) {
+  $extent = $element.Extent
+  [Console]::WriteLine("$($extent.StartOffset):$($extent.EndOffset)")
+}`;
+
 // Resolve built-in aliases in a clean PowerShell process, never by running the proposed command.
 const checkParameters = parseInput + String.raw`
 $env:PSModulePath = "$PSHOME\Modules"
@@ -190,6 +203,20 @@ export async function shellParameterIssue(command) {
   return parseShell(command, checkParameters);
 }
 
+export async function reviewedElements(command) {
+  if (process.platform !== 'win32' || typeof command !== 'string' || !/[|(]/.test(command) || /[\r\n\0]/.test(command)) return;
+  const result = await parseShell(command, parseElements);
+  if (!result) return;
+  const elements = [];
+  for (const line of result.trim().split(/\r?\n/)) {
+    if (!/^\d+:\d+$/.test(line)) return;
+    const [start, end] = line.split(':').map(Number);
+    if (end <= start || end > command.length) return;
+    elements.push(command.slice(start, end));
+  }
+  if (elements.length > 1) return elements;
+}
+
 export async function reviewedResource(command) {
   if (process.platform !== 'win32' || !process.env.SystemRoot || typeof command !== 'string' ||
       !command.includes('#') || /[\r\n\0]/.test(command)) return;
@@ -221,8 +248,10 @@ export function applyPermission(event, call) {
   }
   if (call?.kind === 'allow') {
     if (shell && event.resources) {
-      if (resources.length !== 1 || typeof resources[0] !== 'string') return;
-      if (resources[0] !== call.command && resources[0] !== call.reviewedResource) return;
+      const exact = resources.length === 1 && typeof resources[0] === 'string' &&
+        (resources[0] === call.command || resources[0] === call.reviewedResource);
+      if (!exact && !(resources.length > 1 && resources.length === call.elements?.length &&
+          call.elements.every((element, i) => element === resources[i]))) return;
     }
     event.effect = 'allow';
     return;

@@ -137,9 +137,9 @@ export function addContext(state, system, messages, warning) {
     'Collection is blocked for this request. Do not call tools or claim to have searched. Explain the scope limit.' });
   if (state.report && !state.restricted) system.push({ type: 'text', text:
     'Use plain lines: Verified | field | value | source, Inferred | field | value | source, or Unknown | field | explanation. Cite an observed URL or path:line from a successful read. End with Unresolved and Failed checks. Never invent evidence. If no tools ran, say so.' });
-  if (state.failures.size && (updates === system || state.report)) updates.push({ type: 'text', text:
+  if (state.failures.size) updates.push({ type: 'text', text:
     'Earlier tool failures: ' + [...new Set(state.failures.values())].join(', ') +
-    '. Report any that still limit the answer.' });
+    '. In the final response briefly identify what failed and whether it recovered. Once a replacement check answers the question, use its result without repeating the check.' });
   if (updates !== system && updates.length) {
     // Change only the outgoing tail. Historical tool results and the system prefix stay intact.
     if (followup) {

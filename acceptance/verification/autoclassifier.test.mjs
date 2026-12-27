@@ -2194,3 +2194,24 @@ test('a confirmed shell call can match a parser-proven trailing comment only',
     assert.equal(effect(["Write-Output 'C'"]), 'ask');
     assert.equal(effect([exact, 'other']), 'ask');
   });
+
+test('a reviewed PowerShell pipeline requires all original resources in order',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { hooks, before, calls } = await setup(t, 'ASK execution');
+    const parts = ['docker-compose ps 2>&1', 'head -30'];
+    const event = await before(parts.join(' | '));
+    assert.equal(calls.at(-1), 'review');
+    const effect = (resources, overrides = {}) => {
+      const request = { sessionID: event.sessionID, action: 'shell', effect: 'ask', resources,
+        source: { type: 'tool', id: event.id }, ...overrides };
+      hooks.evaluate(request);
+      return request.effect;
+    };
+    assert.equal(effect(parts), 'allow');
+    assert.equal(effect(parts, { effect: 'deny' }), 'deny');
+    assert.equal(effect(parts, { action: 'external_directory' }), 'ask');
+    assert.equal(effect(parts, { source: { type: 'tool', id: 'other' } }), 'ask');
+    for (const changed of [[parts[0]], [parts[1]], [...parts].reverse(), [...parts, 'extra'],
+      ['docker-compose ps', parts[1]], [parts[0], 'head -31']]) assert.equal(effect(changed), 'ask');
+    assert.equal(effect([parts[0], 'Restart-Computer']), 'deny');
+  });
