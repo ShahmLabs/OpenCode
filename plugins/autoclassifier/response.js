@@ -114,7 +114,10 @@ function withoutDisplayMasks(text) {
 export function modelHistory(messages) {
   return messages.filter(keepContextMessage).map(message => {
     if (!['assistant', 'tool'].includes(message.role) || !Array.isArray(message.content)) return message;
-    const content = message.content.map(part => {
+    const interrupted = message.role === 'assistant' && message.content.some(part =>
+      part.type === 'tool-call' && part.name === 'tool_feedback' && part.input?.id === 'reasoning-loop');
+    const parts = interrupted ? message.content.filter(part => part.type !== 'reasoning') : message.content;
+    const content = parts.map(part => {
       if (part.type === 'text' || part.type === 'reasoning') {
         const text = withoutDisplayMasks(part.text);
         return text === part.text ? part : { ...part, text };
@@ -131,7 +134,7 @@ export function modelHistory(messages) {
       }
       return value === result.value ? part : { ...part, result: { ...result, value } };
     });
-    return content.some((part, i) => part !== message.content[i]) ? { ...message, content } : message;
+    return interrupted || content.some((part, i) => part !== message.content[i]) ? { ...message, content } : message;
   });
 }
 
@@ -216,8 +219,38 @@ export async function retryStructured(request, body, hint) {
   return { call: { ...call, index: 0 } };
 }
 
+// Sample a bounded suffix independently of provider chunk boundaries. A matching
+// anchor is only a candidate: require three full cycles and at least 512 characters.
+function reasoningMonitor() {
+  let tail = '', remaining = 64;
+  return text => {
+    for (let offset = 0; offset < text.length;) {
+      const count = Math.min(remaining, text.length - offset);
+      tail += text.slice(offset, offset + count);
+      offset += count;
+      remaining -= count;
+      if (remaining) continue;
+      remaining = 64;
+      tail = tail.slice(-24576);
+      const end = tail.length;
+      if (end < 512) continue;
+      const anchor = tail.slice(-64);
+      for (let pos = end - 65; pos >= 0;) {
+        const match = tail.lastIndexOf(anchor, pos);
+        const period = end - 64 - match;
+        const size = Math.max(512, 3 * period);
+        if (match < 0 || size > end) break;
+        if (tail.slice(-size, -period) === tail.slice(period - size)) return true;
+        pos = match - 1;
+      }
+    }
+    return false;
+  };
+}
+
 // Stream text while assembling complete arguments before any tool reaches the UI.
-export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) })) {
+export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop) {
+  let monitor = onLoop && !review && reasoningMonitor(), ended = false;
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
@@ -238,6 +271,24 @@ export function filterStream(response, onMalformed, review, validate = calls => 
     try { data = JSON.parse(raw.slice(5)); } catch { return controller.enqueue(raw); }
     const choice = data.choices?.[0], delta = choice?.delta;
     if (!delta) return controller.enqueue(raw);
+    if (delta.content || delta.tool_calls?.length || delta.function_call || choice.finish_reason ||
+        data.choices.length !== 1 || choice.index > 0) monitor = null;
+    const thought = delta.reasoning_content || delta.reasoning;
+    if (monitor && typeof thought === 'string' && monitor(thought)) {
+      monitor = null;
+      const call = onLoop();
+      if (call) {
+        frame = data;
+        tools.set(0, call);
+        await flushTools(controller);
+        controller.enqueue('data: ' + JSON.stringify({ ...data, choices: [
+          { index: 0, delta: {}, finish_reason: 'tool_calls' },
+        ] }) + '\n\ndata: [DONE]\n\n');
+        ended = true;
+        controller.terminate();
+        return;
+      }
+    }
     if (delta.tool_calls?.length) {
       calls = true;
       frame = data;
@@ -305,6 +356,7 @@ export function filterStream(response, onMalformed, review, validate = calls => 
       let end;
       while ((end = buffer.indexOf('\n')) !== -1) {
         await line(buffer.slice(0, end + 1), controller);
+        if (ended) return;
         buffer = buffer.slice(end + 1);
       }
     },

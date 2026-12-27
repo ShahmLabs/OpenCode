@@ -78,6 +78,61 @@ test('ordinary prompts share a prefix across debugging, browser and login tasks'
   assert.match(JSON.stringify(await prefix('Sign in to the app in Opera GX', 'profile')), /Opera GX/);
 });
 
+test('stream recovery cancels only the repeating response and preserves the prior result', async t => {
+  const { hooks, calls, context } = await setup(t, 'ALLOW');
+  const phrase = Array.from({ length: 200 }, (_, i) => 'word' + i + ' ').join('');
+  const request = new Request('http://127.0.0.1:11434/v1/chat/completions', { method: 'POST',
+    body: JSON.stringify({ reasoning_effort: 'xhigh', tools: [{ function: { name: 'tool_feedback' } }] }) });
+  let sent = 0, cancelled = false;
+  const stream = new ReadableStream({
+    pull(controller) {
+      if (++sent > 25) return controller.close();
+      const frame = { choices: [{ delta: { reasoning_content: phrase }, finish_reason: null }] };
+      controller.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(frame) + '\n\n'));
+    },
+    cancel() { cancelled = true; },
+  });
+  async function run(body, req = request) {
+    const event = { sessionID: 'session', kind: 'primary', request: req,
+      response: new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }) };
+    await hooks['http.response'](event);
+    return event.response.text();
+  }
+  const loop = 'data: ' + JSON.stringify({ choices: [{ delta: { reasoning: phrase.repeat(5) } }] }) + '\n\n';
+  const abort = new AbortController();
+  const aborted = new Request(request.clone(), { signal: abort.signal });
+  abort.abort();
+  assert.equal(await run(loop, aborted), loop);
+  const output = await run(stream);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.ok(cancelled && sent < 12, JSON.stringify({cancelled, sent}));
+  assert.equal(output.match(/tool_feedback/g)?.length, 1);
+  assert.match(output, /reasoning-loop/);
+  assert.match(output, /"finish_reason":"tool_calls".*\n\ndata: \[DONE\]/);
+  const input = { id: 'reasoning-loop' };
+  assert.equal((await hooks.feedback.execute(input)).isError, false);
+  const result = { role: 'tool', content: [{ type: 'tool-result', result: { type: 'text', value: 'saved' } }] };
+  const action = { type: 'tool-call', name: 'tool_feedback', input };
+  context.messages.push(result, { role: 'assistant', content: [{ type: 'reasoning', text: phrase }, action] });
+  await hooks.context(context);
+  assert.deepEqual(context.messages.slice(-2), [result, { role: 'assistant', content: [action] }]);
+  assert.equal(await run(loop), loop);
+  assert.deepEqual(calls, []);
+});
+
+test('stream monitor leaves ordinary reasoning, answers and in-flight calls intact', async () => {
+  const frame = delta => 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n';
+  const cycle = 'a repeated sentence '.repeat(100);
+  const unique = Array.from({ length: 3000 }, (_, i) => 'a repeated sentence ' + i).join(' ');
+  for (const text of [frame({ reasoning: unique }), frame({ content: cycle }),
+    frame({ content: 'Result' }) + frame({ reasoning: cycle }),
+    frame({ tool_calls: [{ index: 0, function: { name: 'read', arguments: '{}' } }] }) + frame({ reasoning: cycle })]) {
+    const output = await filterStream(new Response(text + 'data: [DONE]\n\n'), null, null, undefined,
+      () => assert.fail('unexpected recovery')).text();
+    assert.ok(output.includes(text.includes('tool_calls') ? 'read' : text));
+  }
+});
+
 test('a rejected proposal returns a diagnostic to the native tool loop without replaying its arguments', async t => {
   const { hooks, context, calls } = await setup(t, 'ALLOW');
   assert.match(JSON.stringify(context.system), /prefer the built-in browser/);

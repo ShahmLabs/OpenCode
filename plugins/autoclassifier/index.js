@@ -196,13 +196,15 @@ export default {
     const repairing = new Set();
     const redirected = new WeakSet();
     const diagnostics = new WeakMap();
+    const recoveredThinking = new WeakSet();
+    const resumeThinking = 'Reasoning repeated before an action. Continue from verified results without replaying completed work. Choose a new step or give the supported answer.';
     const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified. Never call tool_feedback yourself.';
     const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and continue independent work. Never request secrets in chat.';
     const formatHint = 'The previous action did not run. If a tool is needed, use an advertised function via structured tool calling. Otherwise answer from verified evidence. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
     const failedRepair = 'The proposed action did not run and automatic correction was unsuccessful. Use the last confirmed result. Distinguish a missing input from an incorrect tool call. Avoid repeating inspections without a state change. If only user interaction remains, ask for that specific step.';
     const unchangedAction = 'Proposal not executed. No new evidence since the previous diagnostic.';
     const feedback = new Map([
-      [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
+      [resumeThinking, 'reasoning-loop'], [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
       [changeRoute, 'change-route'], [changeAuth, 'change-auth'], [failedRepair, 'repair-failed'], [unchangedAction, 'unchanged'],
     ]);
@@ -224,7 +226,7 @@ export default {
         options: { codemode: false },
         execute: async ({ id }) => {
           const hint = [...feedback].find(([, code]) => code === id)?.[0] ?? formatHint;
-          return { isError: true, content: [{ type: 'text', text: hint }] };
+          return { isError: hint !== resumeThinking, content: [{ type: 'text', text: hint }] };
         },
       });
       tools.add({
@@ -249,6 +251,8 @@ export default {
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
+      const diagnostic = message => ({ call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
+        function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(message) ?? 'format' }) } } });
       const retry = async hint => {
         if (!turn?.model || turn.state.restricted || turn.clarify ||
             event.request.url !== 'http://127.0.0.1:11434/v1/chat/completions' ||
@@ -257,8 +261,6 @@ export default {
         const nativeFeedback = body.tools.some(t => t.function?.name === 'tool_feedback');
         // The diagnostic already reaches the model as a tool result.
         if (nativeFeedback && turn.warning === hint) delete turn.warning;
-        const diagnostic = message => ({ call: { id: 'call_' + crypto.randomUUID(), index: 0, type: 'function',
-          function: { name: 'tool_feedback', arguments: JSON.stringify({ id: feedback.get(message) ?? 'format' }) } } });
         const redirect = () => {
           if (nativeFeedback) return diagnostic(newAdvice(turn.state, failedRepair) ? failedRepair : unchangedAction);
           if (!redirected.has(turn.state)) turn.redirect = hint;
@@ -301,7 +303,15 @@ export default {
         return { calls: result?.call ? [result.call] : [], content: result?.content };
       };
       if (type.includes('text/event-stream')) {
-        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate);
+        const recover = event.kind === 'primary' && turn?.state && !turn.state.restricted && !turn.clarify &&
+          !recoveredThinking.has(turn.state) && [undefined, 'auto'].includes(body.tool_choice) &&
+          body.tools?.some(t => t.function?.name === 'tool_feedback') ? () => {
+            if (event.request.signal.aborted || turns.get(event.sessionID) !== turn || turn.memoryPaused ||
+                recoveredThinking.has(turn.state)) return;
+            recoveredThinking.add(turn.state);
+            return diagnostic(resumeThinking).call;
+          } : undefined;
+        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate, recover);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
@@ -351,6 +361,7 @@ export default {
         await reconcile(state, () => ctx.session.context({ sessionID: event.sessionID }), Date.now(), true);
       reviewed.delete(state);
       diagnostics.delete(state);
+      recoveredThinking.delete(state);
       if (state.goal !== goal && route(goal)) state.browser = route(goal);
       if (state.browser?.detached) delete state.browser.probed;
       store(event.sessionID)?.save(state);
@@ -701,6 +712,7 @@ export default {
       if (recovery?.last?.status === 'completed' && !recovery.unchanged && !recovery.repeatedSnapshot && !inventoryProbe(event.tool, event.input)) {
         repairing.delete(event.sessionID);
         diagnostics.delete(turn.state);
+        recoveredThinking.delete(turn.state);
         redirected.delete(turn.state);
       }
       if (recovery?.last?.status !== 'completed' || (!inspected && !['read', 'glob', 'grep'].includes(event.tool)))
