@@ -472,6 +472,37 @@ test('expired reviews close only their own request and return control without pe
   assert.equal((await before('pwd')).tool, 'shell');
 });
 
+test('an unchanged PowerShell parser failure is stopped before another review', async t => {
+  const { hooks, before, calls } = await setup(t, 'ALLOW');
+  const command = 'echo <<END';
+  const first = await before(command);
+  await hooks['execute.after']({ ...first, status: 'completed',
+    result: { metadata: { exit: 1 }, content: [{ type: 'text', text: 'ParserError: unexpected token' }] } });
+  const count = calls.length;
+  const next = await before(command);
+  assert.equal(next.tool, 'classifier_skipped');
+  assert.match(next.input.id, /PowerShell rejected the syntax/);
+  assert.equal(calls.length, count);
+});
+
+test('one outstanding review per action and no repeat prompts after rejection', async t => {
+  const { hooks, before } = await setup(t, 'ASK scope');
+  let reject;
+  let count = 0;
+  hooks.permission.assert = () => {
+    count++;
+    return new Promise((_, fail) => { reject = fail; });
+  };
+  const first = before('npm test');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await before('npm test')).tool, 'classifier_skipped');
+  reject(new Error('Permission denied'));
+  assert.equal((await first).tool, 'classifier_skipped');
+  await hooks.context({ sessionID: 'session', model: { id: 'active-model' }, messages: [], system: [] });
+  assert.equal((await before('npm test')).tool, 'classifier_skipped');
+  assert.equal(count, 1);
+});
+
 test('local app inspection skips classification but form actions still receive risk review', async t => {
   const { hooks, context, calls } = await setup(t, 'ASK disclosure');
   const sessionID = 'session';
@@ -1025,6 +1056,29 @@ test('unanswered review has one bounded attempt and preserves native approval', 
   await before('npm test');
   assert.match(hooks.review.resources[0], /Classifier timed out/);
   assert.equal(request.mock.callCount(), 1);
+});
+
+test('review timeout starts at dispatch and an unavailable reviewer still requires approval', async t => {
+  const { hooks, calls } = await setup(t, 'ALLOW');
+  let finish;
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal);
+  const fetch = t.mock.method(globalThis, 'fetch', async () =>
+    new Promise(resolve => { finish = resolve; }));
+  const run = (command, id) => hooks['execute.before']({ sessionID: 'session', tool: 'shell', input: { command }, id });
+  const first = run('npm test', 'first');
+  const second = run('npm run lint', 'second');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(timeout.mock.callCount(), 1);
+  assert.equal(timeout.mock.calls[0].arguments[0], 20000);
+  finish(Response.json({}, { status: 503 }));
+  await first;
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(timeout.mock.callCount(), 2);
+  finish(Response.json({ message: { content: 'ALLOW' } }));
+  await second;
+  assert.equal(calls.filter(c => c === 'review').length, 1);
+  assert.match(hooks.review.resources[0], /Classifier unavailable/);
 });
 
 test('a safe inspection leaves native permission evaluation intact without a second inference', async t => {

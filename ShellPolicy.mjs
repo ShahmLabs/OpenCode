@@ -23,7 +23,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { isAbsolute, join, parse, relative, sep } from 'node:path';
 
 export const shellMemoryFloor = 1024 ** 3;
-const locationInspection = /^(?:pwd|Get-Location)$/i;
+const localObservation = /^(?:pwd|Get-Location|Get-Date|Get-TimeZone|Start-Sleep (?:-Seconds )?\d{1,2})$/i;
 const gitInspection = /^(?:git branch --show-current|git --no-pager log --oneline -[1-9]|git rev-parse (?:--show-toplevel|--is-inside-work-tree|--short(?:=[4-9]|=1[0-6])? HEAD)|git --no-optional-locks -c core\.fsmonitor=false status(?: --short)?(?: --branch)?)$/i;
 const diskOrHostChange = /(?:^|[;|&\r\n])\s*(?:diskpart|Clear-Disk|Initialize-Disk|Format-Volume|Stop-Computer|Restart-Computer|shutdown)(?:\.exe)?(?=\s|$)/i;
 const destructiveGit = /(?:^|[;|&\r\n])\s*git(?:\.exe)?\s+(?:reset\s+--hard|clean\s+-[a-z]*f[a-z]*)(?=\s|$)/i;
@@ -64,7 +64,7 @@ export function shellDecision(command, resources, cwd) {
   if (typeof command !== 'string' || /[\r\n]/.test(command) || resources.length !== 1) return 'ask';
   const raw = command.trim();
   if (raw !== resources[0]) return 'ask';
-  if (locationInspection.test(raw)) return 'allow';
+  if (localObservation.test(raw)) return 'allow';
   if (gitInspection.test(raw) || localListing.test(raw)) return regularLocalPath(cwd, []) ? 'allow' : 'ask';
 
   const match = literalInspection.exec(raw);

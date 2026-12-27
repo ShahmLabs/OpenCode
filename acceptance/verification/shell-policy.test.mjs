@@ -235,6 +235,16 @@ test('only a complete recognized inspection gains automatic approval', () => {
   assert.equal(shellDecision('git reset --hard HEAD', ['git reset --hard HEAD']), 'deny');
 });
 
+test('clock observations and bounded waits require an exact standalone command', () => {
+  for (const cmd of ['Get-Date', 'Get-TimeZone', 'Start-Sleep 1', 'Start-Sleep -Seconds 15']) {
+    assert.equal(shellDecision(cmd, [cmd]), 'allow');
+    assert.equal(shellDecision(cmd, [cmd, 'another']), 'ask');
+    assert.equal(shellDecision(cmd + '; other', [cmd + '; other']), 'ask');
+  }
+  for (const cmd of ['Start-Sleep 100', 'Get-Date > file', 'Get-Date | other', 'Start-Sleep $delay'])
+    assert.equal(shellDecision(cmd, [cmd]), 'ask');
+});
+
 test('new local inspection commands require a regular workspace path', async t => {
   const fixture = mkdtempSync(join(tmpdir(), 'opencode-policy-'));
   t.after(() => rmSync(fixture, { recursive: true, force: true }));

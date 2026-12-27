@@ -23,7 +23,7 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { addContext, newAdvice, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browseStatus, browserInspection, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile, compactCycles } from './recovery.js';
+import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { shellDecision, shellMemoryFloor } from '../../ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
@@ -164,9 +164,10 @@ function reviewContent(goal, tool, input) {
   return Buffer.byteLength(content) <= budget ? content : action;
 }
 
+const reviewTimeout = 20000;
 async function classify(content) {
   const response = await fetch('http://127.0.0.1:11434/api/chat', {
-    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(reviewTimeout),
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: helperModel, stream: false, think: false, options: { temperature: 0, num_predict: 160 },
@@ -206,6 +207,8 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
+    // AWAC's compact reviewer has one inference slot. Start each timeout at dispatch.
+    let reviewer = Promise.resolve();
     const reviewed = new WeakMap();
     const repairing = new Set();
     const redirected = new WeakSet();
@@ -445,7 +448,7 @@ export default {
       if (!localTest && event.tools) delete event.tools.local_browser;
       // Keep ordinary tasks on one system prefix so the runner can restore its pre-user checkpoint.
       const common = !state.restricted && !state.files;
-      if (common) event.system.push({ type: 'text', text: 'Troubleshooting suggestions are optional. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
+      if (common) event.system.push({ type: 'text', text: 'The local shell is Windows PowerShell. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
       if (common || state.browser) {
         const next = state.browser ? state.browser.order[0] : 'builtin';
         const instruction = {
@@ -480,7 +483,8 @@ export default {
       turns.delete(event.sessionID);
       const active = objective ? state.goal : goal;
       turns.set(event.sessionID, { model: event.model.id, goal: active, state, localTest, nativeBrowser: previous?.nativeBrowser, allowed: new Set(),
-        memoryPaused, checkedBrowse: previous?.checkedBrowse, authRecovery: previous?.authRecovery, attempts: previous?.attempts ?? new Set() });
+        reviews: previous?.reviews ?? new Map(), memoryPaused, checkedBrowse: previous?.checkedBrowse,
+        authRecovery: previous?.authRecovery, attempts: previous?.attempts ?? new Set() });
       if (turns.size > 128) turns.delete(turns.keys().next().value);
     }, { providerID: 'ollama' });
 
@@ -554,6 +558,8 @@ export default {
         if (next === 'opera') return stopCall('The selected browser is Opera GX. Check Browse status and use its connected tab. Do not switch profiles or use desktop input.');
         return stopCall('This task requires desktop control. Confirm the target window before acting.');
       }
+      const reviewKey = operation(event);
+      if (turn.reviews.has(reviewKey)) return stopCall(turn.reviews.get(reviewKey));
       const blocked = checkCall(turn.state, event, warning => { turn.warning = warning; });
       if (blocked) {
         if (turn.state.files) throw new Error(blocked);
@@ -589,11 +595,18 @@ export default {
           reason = 'The complete action exceeds the local review budget. Check the original action.';
         } else if (!cache?.has(content)) {
           try {
-            decision = await classify(content);
+            const pending = reviewer.then(() => {
+              if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted ||
+                  turn.reviews.has(reviewKey)) return;
+              return classify(content);
+            });
+            reviewer = pending.then(() => {}, () => {});
+            decision = await pending;
+            if (!decision) return stopCall(turn.reviews.get(reviewKey) ?? 'Review cancelled. Action skipped.');
             if (decision === 'ALLOW' && cacheable && cache.size < 32) cache.add(content);
           } catch (error) {
             decision = 'ASK';
-            reason = error.name === 'TimeoutError' ? 'Classifier timed out (8s)' :
+            reason = error.name === 'TimeoutError' ? 'Classifier timed out (' + reviewTimeout / 1000 + 's)' :
               error.message === 'Incomplete classification' || error instanceof SyntaxError ?
                 'Invalid classifier response' : 'Classifier unavailable';
             reason += '. Safety review did not finish. Check the proposed action before allowing it.';
@@ -620,11 +633,16 @@ export default {
         // Keep raw command arguments, URLs and form values out of the permission resource.
         const operation = publishing || (tool === 'shell' &&
           input.command?.match(/^\s*(?:rtk\s+)?(docker compose (?:up|down|build|restart)|git (?:reset|clean|commit|pull|merge|rebase)|curl(?:\.exe)?|(?:Get|Remove|Set)-Item|Invoke-WebRequest|python(?:\.exe)?|node|npm (?:install|run|test))(?=\s|$)/i)?.[1]);
+        // Concurrent classifications can finish while the first review is still open.
+        if (turn.reviews.has(reviewKey)) return stopCall(turn.reviews.get(reviewKey));
+        turn.reviews.set(reviewKey, 'This action is already awaiting review. Duplicate skipped.');
         try {
           await requestReview(ctx.permission, { sessionID, agent, action: 'review',
             resources: [(operation || tool) + ' — ' + reason],
             source: { type: 'tool', messageID, id }, metadata: { finding: finding ?? 'classifier', reason } });
+          turn.reviews.delete(reviewKey);
         } catch (error) {
+          turn.reviews.set(reviewKey, 'Permission was not granted for this action. Do not repeat it.');
           recordResult(turn.state, { ...event, status: 'denied' });
           if (mode && browser) browser.order = [];
           store(sessionID)?.save(turn.state);
@@ -682,6 +700,14 @@ export default {
       clearTimeout(turn.timers?.get(event.id));
       turn.timers?.delete(event.id);
       const inspected = turn.inspections?.delete(event.id);
+      if (event.tool === 'shell' && (event.result?.metadata?.exit ?? event.result?.output?.exit)) {
+        const parserError = /(?:^|\n)\s*ParserError:|CategoryInfo\s*:\s*ParserError\b/i;
+        if (parserError.test(event.result.output?.stderr) ||
+            event.result.content?.some(part => parserError.test(part.text))) {
+          turn.warning = 'PowerShell rejected the syntax. The intended check is unverified. Do not repeat the same command.';
+          turn.reviews.set(operation(event), turn.warning);
+        }
+      }
       const mode = integration(event);
       if (mode) {
         const message = controlError(event);
