@@ -149,6 +149,15 @@ function policy(event, turn, finding) {
     return { ...approval(reason.join(' '), finding || 'publication'), label: publishing };
   }
 
+  // Skip quoted text and escaped characters. A harmless first step can mask a later file wipe.
+  if (shell && typeof input.command === 'string') {
+    const syntax = input.command.replace(/"(?:`[\s\S]|[^"`])*"|'(?:''|[^'])*'|`[\s\S]/g, '_');
+    if (syntax.split(/[;&|\r\n]/).some(step =>
+      /^\s*Clear-Content(?=\s|$)/i.test(step) && !/\s-WhatIf(?=\s|$)/i.test(step)))
+      return { ...approval('Data loss risk. Clearing file contents leaves the file empty. Confirm the target before proceeding.',
+        'destructive-command'), label: 'Clear file contents' };
+  }
+
   // Supplying the current workspace explicitly has the same scope as omitting it.
   // Check both fields independently so conflicting overrides still go to review.
   const directory = turn.state.directory;

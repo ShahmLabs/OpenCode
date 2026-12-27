@@ -2054,3 +2054,14 @@ test('unsolicited session relocation is skipped before review and cannot grant p
   assert.match(hooks.review.resources[0], /Move OpenCode session/);
   assert.doesNotMatch(hooks.review.resources[0], /Calendar/);
 });
+
+test('a harmless first pipeline step cannot hide a file wipe and quoted examples stay inert', async t => {
+  const { calls, before, hooks } = await setup(t, 'ALLOW');
+  await before('Get-Date -Format yyyy; Clear-Content -Path ./reports/third.txt');
+  assert.deepEqual(calls, ['review']);
+  assert.match(hooks.review.resources[0], /Data loss/);
+  calls.length = 0;
+  await before('Write-Output "example; Clear-Content -Path ./reports/third.txt"');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tool, 'shell');
+});
