@@ -1,0 +1,604 @@
+diff --git a/packages/desktop/features/browser/src/rpc/exec/input.rs b/packages/desktop/features/browser/src/rpc/exec/input.rs
+index c2e2f5a..109692f 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/input.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/input.rs
+@@ -22,6 +22,7 @@ use super::super::super::host::BrowserRpcHost;
+ type Target = ResolvedRef;
+
+ pub(super) enum InputStep {
++    ClickState { target: Target, after: bool },
+     ResolvePoint(Target),
+     ResolvePointNoScroll(Target),
+     StoreFromCenter,
+@@ -53,6 +54,8 @@ pub(super) struct InputState {
+     point: Option<PointResolver>,
+     saved_pos: Option<(f64, f64)>,
+     saved_from: Option<(f64, f64)>,
++    click_state: Option<Value>,
++    click_check_at: Option<Instant>,
+     saved_obj: Option<String>,
+     obj_session: Option<String>,
+     obj_frame: Option<String>,
+@@ -66,7 +69,7 @@ pub(super) struct InputState {
+
+ impl InputState {
+     pub fn next_wake(&self) -> Option<Instant> {
+-        self.drag_deadline
++        self.click_check_at.or(self.drag_deadline)
+     }
+
+     pub fn ingest_drag_intercepted(&mut self, data: Value) {
+@@ -150,7 +153,9 @@ fn start_click(att: &mut SessionAttachment, app: &mut dyn BrowserRpcHost, cmd: &
+             ));
+         }
+         let count = cmd.action.get("count").and_then(Value::as_u64).unwrap_or(1).clamp(1, 2) as u32;
+-        push_click_steps(steps, bid, button, count, parse_modifiers(cmd.action.get("modifiers")));
++        steps.push_back(InputStep::ClickState { target: bid.clone(), after: false });
++        push_click_steps(steps, bid.clone(), button, count, parse_modifiers(cmd.action.get("modifiers")));
++        steps.push_back(InputStep::ClickState { target: bid, after: true });
+         Ok(())
+     })
+ }
+@@ -292,6 +297,8 @@ fn launch_steps(att: &SessionAttachment, app: &mut dyn BrowserRpcHost, host_id:
+         point: None,
+         saved_pos: None,
+         saved_from: None,
++        click_state: None,
++        click_check_at: None,
+         saved_obj: None,
+         obj_session: None,
+         obj_frame: None,
+@@ -339,6 +346,12 @@ pub(super) fn step_input(att: &SessionAttachment, app: &mut dyn BrowserRpcHost,
+             return Some(outcome);
+         }
+     }
++    if let Some(deadline) = st.click_check_at {
++        if now < deadline {
++            return None;
++        }
++        st.click_check_at = None;
++    }
+     loop {
+         if st.steps.is_empty() {
+             st.cancel_cleanup(app);
+diff --git a/packages/desktop/features/browser/src/rpc/exec/input/dispatch.rs b/packages/desktop/features/browser/src/rpc/exec/input/dispatch.rs
+index a58851d..41c4e61 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/input/dispatch.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/input/dispatch.rs
+@@ -88,6 +88,16 @@ pub(super) fn dispatch_next_step(att: &SessionAttachment, app: &mut dyn BrowserR
+     let step = st.steps.pop_front()?;
+     let hid = st.host_id;
+     let res: Result<Option<u64>, String> = match &step {
++        InputStep::ClickState { target: (bid, sid, fid), after } => {
++            if *after && (st.click_state.is_none() || app.browser().host.tab(hid).is_none_or(|tab| tab.loading)) {
++                return None;
++            }
++            // Observations are optional. A click can detach its own target or navigate away.
++            Ok(app.browser_mut().host.send_typed_cdp_in_frame(
++                hid, "Accessibility.getPartialAXTree",
++                json!({ "backendNodeId": bid, "fetchRelatives": false }), sid.clone(), fid.clone(),
++            ).ok())
++        }
+         InputStep::ResolvePoint(target) => match PointResolver::start(att, app, hid, target.clone()) {
+             Ok(resolver) => {
+                 st.point = Some(resolver);
+@@ -237,7 +247,49 @@ pub(super) fn dispatch_next_step(att: &SessionAttachment, app: &mut dyn BrowserR
+     }
+ }
+
++fn click_state(tree: &Value, bid: i64) -> Option<Value> {
++    let node = tree["nodes"].as_array()?.iter().find(|n| n["backendDOMNodeId"] == bid)?;
++    let mut state = json!({});
++    for property in node["properties"].as_array()? {
++        let Some(name) = property["name"].as_str() else { continue };
++        if matches!(name, "disabled" | "focused" | "pressed" | "checked" | "expanded" | "selected") {
++            state[name] = property["value"]["value"].clone();
++        }
++    }
++    (!state.as_object()?.is_empty()).then_some(state)
++}
++
+ pub(super) fn handle_step_response(app: &dyn BrowserRpcHost, st: &mut InputState, step: InputStep, resp: Result<Value, Value>) -> Result<(), Outcome> {
++    if let InputStep::ClickState { target, after } = step {
++        if let Ok(tree) = resp
++            && let Some(state) = click_state(&tree, target.0)
++        {
++            let controls = ["pressed", "expanded", "checked", "selected"];
++            if !after {
++                if state["disabled"] == true {
++                    return Err(op_fail("Click target is disabled."));
++                }
++                if controls.iter().any(|key| !state[*key].is_null()) {
++                    st.click_state = Some(state);
++                }
++            } else if let Some(before) = &st.click_state
++                && controls.iter().all(|key| before[*key] == state[*key])
++            {
++                // The CLI decodes successful clicks as Tab, dropping any extra state fields.
++                return Err(op_fail(format!(
++                    "Click dispatched but no observed control state change (before {before}, after {state}). Inspect the page before acting again."
++                )));
++            }
++        }
++        return Ok(());
++    }
++    if matches!(step, InputStep::DispatchMouse { kind: "mouseReleased", .. })
++        && st.click_state.is_some()
++        && matches!(st.steps.front(), Some(InputStep::ClickState { after: true, .. }))
++    {
++        // Let a deferred render settle without replaying the click.
++        st.click_check_at = Some(Instant::now() + Duration::from_millis(250));
++    }
+     let val = match resp {
+         Ok(v) => v,
+         Err(e) => {
+diff --git a/packages/desktop/features/browser/src/rpc/exec/mod.rs b/packages/desktop/features/browser/src/rpc/exec/mod.rs
+index bffd728..5f90f15 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/mod.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/mod.rs
+@@ -85,16 +85,16 @@ impl ExecPhase {
+         match self {
+             Self::Wake(s) => Some(s.next_wake()),
+             Self::WaitLoad(s) => {
+-                // A back/forward also waits for its commit's events, at most until the grace. Past
+-                // the grace only the load ends the wait, and the load's own messages wake the poll.
+-                let grace = s.started_at + Duration::from_millis(1_200);
+-                if (s.saw_loading && s.history_from.is_none()) || Instant::now() >= grace {
++                // History and aborted transfers can both be waiting on the commit grace.
++                let grace = s.started_at + nav::LOAD_SETTLE_GRACE;
++                if Instant::now() >= grace {
+                     Some(s.deadline)
+                 } else {
+                     Some(grace.min(s.deadline))
+                 }
+             }
+             Self::Wait(s) => Some(s.next_poll.min(s.deadline)),
++            Self::Snapshot(s) => s.next_wake(),
+             Self::Input(s) => s.next_wake(),
+             _ => None,
+         }
+diff --git a/packages/desktop/features/browser/src/rpc/exec/nav.rs b/packages/desktop/features/browser/src/rpc/exec/nav.rs
+index 5e03214..6254c43 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/nav.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/nav.rs
+@@ -24,7 +24,7 @@ use super::{
+ use super::super::super::host::{AgentTabTarget, BrowserRpcHost, PreviewTarget};
+
+ const LOAD_TIMEOUT: Duration = Duration::from_secs(15);
+-const LOAD_SETTLE_GRACE: Duration = Duration::from_millis(1_200);
++pub(super) const LOAD_SETTLE_GRACE: Duration = Duration::from_millis(1_200);
+ /// Hard wall-clock cap for extending load/command waits while a cold browser engine downloads
+ /// and verifies on first use.
+ const ENGINE_DOWNLOAD_CAP: Duration = Duration::from_secs(300);
+@@ -116,11 +116,11 @@ pub(super) struct WaitLoadState {
+ pub(super) fn commit_baseline(att: &SessionAttachment, app: &dyn BrowserRpcHost, host_id: u64, is_new_tab: bool) -> settle::CommitBaseline {
+     let (document, target_blank) = app.browser().host.tab(host_id)
+         .map_or((0, false), |t| (t.prompts.document, t.url.is_empty() || t.url.eq_ignore_ascii_case("about:blank")));
+-    let (contexts_cleared, frame_navigations) = att
++    let (contexts_cleared, frame_navigations, same_document) = att
+         .frames
+         .get(&host_id)
+-        .map_or((0, 0), |f| (f.main_contexts_cleared, f.main_frame_navigations));
+-    settle::CommitBaseline { document, contexts_cleared, frame_navigations, is_new_tab, target_blank }
++        .map_or((0, 0, 0), |f| (f.main_contexts_cleared, f.main_frame_navigations, f.main_same_document_navigations));
++    settle::CommitBaseline { document, contexts_cleared, frame_navigations, same_document, is_new_tab, target_blank }
+ }
+
+ pub(super) fn tab_rejected_and_loading(app: &dyn BrowserRpcHost, host_id: u64) -> (u64, bool) {
+@@ -631,7 +631,7 @@ pub(super) fn step_wait_load(
+     });
+     let tab_now = settle::TabNow { url: &tab_url, loading: tab_loading, document: tab_doc };
+     let is_blank_url = tab_url.is_empty() || tab_url.eq_ignore_ascii_case("about:blank");
+-    if now >= st.deadline && tab_loading && tab_load_error.is_none() {
++    if now >= st.deadline && (tab_loading || st.history_from.is_none()) && tab_load_error.is_none() && !st.commit_base.target_blank {
+         // `navigationProgressDeadline` (`opencode#66217`): return a committed document immediately;
+         // close uncommitted abandoned `about:blank` opens; keep slow real-URL opens (`UP-147`).
+         if settle::deadline_outcome(&st.commit_base, tab_now, frames) == settle::DeadlineOutcome::TimedOut {
+@@ -661,6 +661,13 @@ pub(super) fn step_wait_load(
+         }
+     }
+     if let Some(err) = tab_load_error {
++        // An aborted hop can precede the replacement's loading notification.
++        if settle::is_aborted_load_error(&err) && now < st.deadline
++            && now.duration_since(st.started_at) < LOAD_SETTLE_GRACE
++            && !settle::is_committed(&st.commit_base, tab_now, frames)
++        {
++            return None;
++        }
+         let msg = match settle::classify_load_error(&err, &st.commit_base, tab_now, frames) {
+             settle::LoadErrorDisposition::WaitReplacement if now < st.deadline => return None,
+             settle::LoadErrorDisposition::CommittedOk => None,
+diff --git a/packages/desktop/features/browser/src/rpc/exec/settle.rs b/packages/desktop/features/browser/src/rpc/exec/settle.rs
+index 3ee1103..08fd9ee 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/settle.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/settle.rs
+@@ -18,6 +18,7 @@ pub(crate) struct CommitBaseline {
+     pub document: u64,
+     pub contexts_cleared: u64,
+     pub frame_navigations: u64,
++    pub same_document: u64,
+     pub is_new_tab: bool,
+     pub target_blank: bool,
+ }
+@@ -99,7 +100,7 @@ pub(crate) fn is_committed(base: &CommitBaseline, tab: TabNow<'_>, frames: Optio
+         return true;
+     }
+     if let Some(f) = frames {
+-        if f.frame_navigations > base.frame_navigations {
++        if f.frame_navigations > base.frame_navigations || (!base.is_new_tab && f.same_document > base.same_document) {
+             return true;
+         }
+         if f.contexts_cleared > base.contexts_cleared && f.main_context {
+@@ -164,10 +165,10 @@ pub(crate) fn settle(
+     if tab.loading {
+         return Settle::Wait;
+     }
+-    if base.is_new_tab
++    if w.history.is_none()
+         && !base.target_blank
+         && !w.has_load_error
+-        && (is_blank_url(tab.url) || !is_committed(base, tab, frames))
++        && !is_committed(base, tab, frames)
+     {
+         return Settle::Wait;
+     }
+diff --git a/packages/desktop/features/browser/src/rpc/exec/snapshot.rs b/packages/desktop/features/browser/src/rpc/exec/snapshot.rs
+index 28424b5..e82b02b 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/snapshot.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/snapshot.rs
+@@ -97,6 +97,8 @@ fn start_snapshot(
+             return Err(op_fail("Failed to query live frame tree on this tab."));
+         }
+         (None, SnapshotStage::CheckFrame(Box::new(CheckFrameStage { pending, top_tree: None })))
++    } else if app.browser().host.tab(host_id).is_some_and(|t| t.loading) {
++        (ref_session, SnapshotStage::WaitForPage)
+     } else {
+         let cdp_req = send_rpc_cdp(app, host_id, "Accessibility.getFullAXTree", json!({}), ref_session.clone())
+             .map_err(op_fail)?;
+@@ -110,6 +112,8 @@ fn start_snapshot(
+         expected_target,
+         cmd: cmd.clone(),
+         opts,
++        retry_at: rune::time::Instant::now(),
++        retry_until: rune::time::Instant::now() + std::time::Duration::from_secs(2),
+         stage,
+     })))
+ }
+diff --git a/packages/desktop/features/browser/src/rpc/exec/snapshot/stage.rs b/packages/desktop/features/browser/src/rpc/exec/snapshot/stage.rs
+index 17c8777..5d58fe4 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/snapshot/stage.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/snapshot/stage.rs
+@@ -24,12 +24,19 @@ pub(in super::super) struct SnapshotState {
+     pub expected_target: Option<TargetMeta>,
+     pub cmd: Command,
+     pub opts: SnapshotOptions,
++    pub retry_at: rune::time::Instant,
++    pub retry_until: rune::time::Instant,
+     pub stage: SnapshotStage,
+ }
+
+ impl SnapshotState {
++    pub fn next_wake(&self) -> Option<rune::time::Instant> {
++        matches!(self.stage, SnapshotStage::WaitForPage).then_some(self.retry_at.min(self.retry_until))
++    }
++
+     pub fn cancel_cleanup(&mut self, app: &mut dyn BrowserRpcHost) {
+         match &mut self.stage {
++            SnapshotStage::WaitForPage => {}
+             SnapshotStage::CheckFrame(s) => cancel_cdp_pending(app, &mut s.pending),
+             SnapshotStage::VerifyPost(s) => cancel_cdp_pending(app, &mut s.pending),
+             SnapshotStage::FetchAx { cdp_req } => {
+@@ -88,6 +95,7 @@ pub(in super::super) struct VerifyPostStage {
+ }
+
+ pub(in super::super) enum SnapshotStage {
++    WaitForPage,
+     CheckFrame(Box<CheckFrameStage>),
+     FetchAx { cdp_req: u64 },
+     ResolveFields(Box<ResolveFieldsStage>),
+diff --git a/packages/desktop/features/browser/src/rpc/exec/snapshot/step.rs b/packages/desktop/features/browser/src/rpc/exec/snapshot/step.rs
+index 26bed09..c192f59 100644
+--- a/packages/desktop/features/browser/src/rpc/exec/snapshot/step.rs
++++ b/packages/desktop/features/browser/src/rpc/exec/snapshot/step.rs
+@@ -45,6 +45,29 @@ pub(in super::super) fn step_snapshot(
+     ref_counter: &mut u64,
+ ) -> Option<Outcome> {
+     match &mut st.stage {
++        SnapshotStage::WaitForPage => {
++            let now = rune::time::Instant::now();
++            if now < st.retry_at.min(st.retry_until) {
++                return None;
++            }
++            if app.browser().host.tab(st.host_id).is_some_and(|t| t.loading) {
++                if now >= st.retry_until {
++                    return Some(op_fail("Page is still loading. No stable snapshot is available."));
++                }
++                st.retry_at = now + std::time::Duration::from_millis(100);
++                return None;
++            }
++            if let Err(o) = verify_authorized_state(att, app, &st.cmd, Some(st.expected_gen), st.expected_target.as_ref()) {
++                return Some(o);
++            }
++            match send_rpc_cdp(app, st.host_id, "Accessibility.getFullAXTree", json!({}), None) {
++                Ok(cdp_req) => {
++                    st.stage = SnapshotStage::FetchAx { cdp_req };
++                    None
++                }
++                Err(e) => Some(op_fail(e)),
++            }
++        }
+         SnapshotStage::CheckFrame(stage) => {
+             let CheckFrameStage { pending, top_tree } = stage.as_mut();
+             match step_live_frame_refresh(att, app, st.host_id, pending, Some(top_tree)) {
+@@ -98,6 +121,24 @@ pub(in super::super) fn step_snapshot(
+                 Err(e) => return Some(op_fail(cdp_err_msg(&e))),
+             };
+             let nodes = val.get("nodes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
++            // A newly committed SPA can expose only the root and layout containers before hydration.
++            let Some(tab) = app.browser().host.tab(st.host_id) else { return Some(op_fail("Tab unavailable.")) };
++            if st.frame_id.is_none() && st.opts.root.is_none() && tab.url != "about:blank"
++                && (tab.loading || !nodes.iter().any(|node| {
++                    node["ignored"] != true && node["role"]["value"] != "RootWebArea"
++                        && (node["name"]["value"].as_str().is_some_and(|name| !name.trim().is_empty())
++                            || node["properties"].as_array().is_some_and(|props| props.iter().any(|p| {
++                                p["name"] == "focusable" && p["value"]["value"] == true
++                            })))
++                }))
++            {
++                if rune::time::Instant::now() >= st.retry_until {
++                    return Some(op_fail("Page did not expose readable content before the snapshot deadline."));
++                }
++                st.retry_at = rune::time::Instant::now() + std::time::Duration::from_millis(100);
++                st.stage = SnapshotStage::WaitForPage;
++                return None;
++            }
+             let empty_map = HashMap::new();
+             let (prev, picked) = snapshot_prev_and_picked(att, st, &empty_map);
+             let prepared = match prepare_snapshot(nodes, st.opts.clone(), prev, picked) {
+@@ -286,6 +327,9 @@ fn finish_snapshot(
+         return o;
+     }
+     let host_id = st.host_id;
++    if app.browser().host.tab(host_id).is_some_and(|t| t.loading) {
++        return op_fail("Navigation started during the snapshot. Read the page after it finishes loading.");
++    }
+     let empty_map = HashMap::new();
+     let (prev, picked) = snapshot_prev_and_picked(att, st, &empty_map);
+     let out = prepared.finish(readable, boxes, prev, picked, &mut || {
+diff --git a/packages/desktop/features/browser/src/rpc/session.rs b/packages/desktop/features/browser/src/rpc/session.rs
+index 332269a..ed902fd 100644
+--- a/packages/desktop/features/browser/src/rpc/session.rs
++++ b/packages/desktop/features/browser/src/rpc/session.rs
+@@ -119,7 +119,7 @@ pub(super) struct SessionAttachment {
+     /// and consumed on the first `sync_tabs` pass so lazy re-attach keeps identical wire tab IDs.
+     pub restored_wire_tabs: BTreeMap<u64, String>,
+     pub generations: FxHashMap<u64, u64>,
+-    pub last_urls: FxHashMap<u64, String>,
++    pub last_urls: FxHashMap<u64, (String, u64)>,
+     pub refs: FxHashMap<u64, TabRefs>,
+     pub frames: FxHashMap<u64, TabFrameState>,
+     pub cdp_bootstrapped: FxHashSet<u64>,
+@@ -302,13 +302,17 @@ impl SessionAttachment {
+     }
+
+     pub fn bump_generation(&mut self, host_id: u64) {
+-        let entry = self.generations.entry(host_id).or_insert(1);
+-        *entry = entry.saturating_add(1);
++        self.advance_generation(host_id);
+         if let Some(r) = self.refs.get_mut(&host_id) {
+             r.clear_on_nav();
+         }
+     }
+
++    fn advance_generation(&mut self, host_id: u64) {
++        let entry = self.generations.entry(host_id).or_insert(1);
++        *entry = entry.saturating_add(1);
++    }
++
+     /// Resets renderer-ephemeral RPC state when the sidecar engine disconnects or respawns,
+     /// preserving `diagnostics`, `captures`, `files`, and wire tab IDs for offline reads.
+     pub(super) fn reset_for_engine_disconnect(&mut self, host: &browser_pane::BrowserHost) -> bool {
+diff --git a/packages/desktop/features/browser/src/rpc/session/tabs.rs b/packages/desktop/features/browser/src/rpc/session/tabs.rs
+index 5bb13dd..3d67026 100644
+--- a/packages/desktop/features/browser/src/rpc/session/tabs.rs
++++ b/packages/desktop/features/browser/src/rpc/session/tabs.rs
+@@ -113,21 +113,30 @@ impl SessionAttachment {
+                 })
+                 .clone();
+             let Some(tab) = app.browser().host.tab(*host_id) else { continue };
+-            let url_changed = match self.last_urls.entry(*host_id) {
++            let document = tab.prompts.document;
++            let (url_changed, document_changed) = match self.last_urls.entry(*host_id) {
+                 Entry::Occupied(mut e) => {
+-                    let changed = e.get() != &tab.url && !tab.url.is_empty();
++                    let (url, previous) = e.get_mut();
++                    let changed = *url != tab.url && !tab.url.is_empty();
+                     if changed {
+-                        e.insert(tab.url.clone());
++                        url.clone_from(&tab.url);
+                     }
+-                    changed
++                    let replaced = *previous != document || (changed && document == 0);
++                    *previous = document;
++                    (changed, replaced)
+                 }
+                 Entry::Vacant(v) => {
+-                    v.insert(tab.url.clone());
+-                    false
++                    v.insert((tab.url.clone(), document));
++                    (false, false)
+                 }
+             };
+-            if url_changed {
++            if document_changed {
+                 self.bump_generation(*host_id);
++            } else if url_changed {
++                // History API and fragment changes invalidate authorization, not DOM identity.
++                self.advance_generation(*host_id);
++            }
++            if url_changed {
+                 self.record_recording_url(*host_id, &tab.url);
+             }
+             let generation = *self.generations.entry(*host_id).or_insert(1);
+diff --git a/packages/desktop/plugins/browser/mcp.js b/packages/desktop/plugins/browser/mcp.js
+index 13842f8..3240038 100644
+--- a/packages/desktop/plugins/browser/mcp.js
++++ b/packages/desktop/plugins/browser/mcp.js
+@@ -161,26 +161,42 @@ mcp.create = function (ctx, Browser, Layout) {
+         throw new Error("Browser engine isn't installed yet in OpenCode");
+     }
+
+-    // Answer once the page says where it went (it changed address and stopped loading, was refused
+-    // after `beforeRejected`, or failed), as Desktop's navigate answers after the load; at most 10 s.
++    async function documentFrame(tab) {
++        const tree = await tab.DevtoolsAsync("Page.getFrameTree", {});
++        return tree.frameTree.frame;
++    }
++
++    // The host sets Loading before Chromium acknowledges a navigation.
++    // Only a new loader or a committed same-document URL change confirms the move.
+     // When `idleGraceTicks` is set (reusing a tab already at the target URL), exit after that
+     // grace if loading never flips true (e.g. instant local/mock/same-document navigation).
+-    async function waitLoad(tab, before, beforeRejected, idleGraceTicks = null) {
++    async function waitLoad(tab, before, beforeRejected, idleGraceTicks = null, previous = null) {
+         let loaded = tab.Loading();
+         for (let i = 0; i < 100; i++) {
+-            const st = Browser.Engine().state;
+-            if (st === "failed" || st === "unsupported") {
+-                break;
++            checkEngine();
++            if (tab.Rejected() > beforeRejected) {
++                return;
+             }
+-            if (tab.Rejected() > beforeRejected || tab.LoadError() != null || ((loaded || tab.Url() !== before) && !tab.Loading())) {
+-                break;
++            if (!tab.Loading()) {
++                if (tab.LoadError() != null) {
++                    throw new Error(`Page failed to load (${tab.LoadError()}).`);
++                }
++                if (previous != null) {
++                    const frame = await documentFrame(tab);
++                    if (frame.loaderId !== previous.loaderId || frame.url !== previous.url || frame.urlFragment !== previous.urlFragment) {
++                        return;
++                    }
++                } else if ((loaded || tab.Url() !== before) && tab.Url() !== "about:blank") {
++                    return;
++                }
+             }
+             if (idleGraceTicks != null && !loaded && i >= idleGraceTicks) {
+-                break;
++                return;
+             }
+             await task.wait(0.1);
+             loaded = loaded || tab.Loading();
+         }
++        throw new Error(`Navigation timed out on tab ${id(tab)} without a completed load.`);
+     }
+
+     function refusalMessage(code) {
+@@ -314,13 +330,13 @@ mcp.create = function (ctx, Browser, Layout) {
+             }
+             return { tabID: id(opened), url: opened.Url() };
+         }
++        const previous = await documentFrame(tab);
+         const before = tab.Url();
+         const beforeRejected = tab.Rejected();
+         tab.Navigate(normalized);
+         tab.Show({ sessionId: sid, background: true });
+-        await task.wait(0.05);
+         await waitEngine(null);
+-        await waitLoad(tab, before, beforeRejected);
++        await waitLoad(tab, before, beforeRejected, null, previous);
+         if (tab.Rejected() > beforeRejected) {
+             throw new Error(refusalMessage(tab.Refusal() || "browser.address.web"));
+         }
+@@ -341,6 +357,7 @@ mcp.create = function (ctx, Browser, Layout) {
+
+     handle("browser_close", (args, sid) => {
+         const tab = target(args, sid);
++        refs.delete(tab.Id);
+         tab.Close();
+         return { closedTabID: id(tab) };
+     });
+@@ -348,13 +365,41 @@ mcp.create = function (ctx, Browser, Layout) {
+     handle("browser_snapshot", async (args, sid) => {
+         const tab = target(args, sid);
+         const depth = Math.max(1, Math.min(32, typeof args.depth === "number" ? Math.floor(args.depth) : 8));
+-        const tree = await tab.DevtoolsAsync("Accessibility.getFullAXTree", { depth });
++        let nodes = [];
++        let loader;
++        for (let attempt = 0; attempt < 20; attempt++) {
++            if (attempt > 0) {
++                await task.wait(0.1);
++            }
++            if (tab.Loading()) {
++                continue;
++            }
++            if (tab.LoadError() != null) {
++                throw new Error(`Page failed to load (${tab.LoadError()}).`);
++            }
++            const before = await documentFrame(tab);
++            const tree = await tab.DevtoolsAsync("Accessibility.getFullAXTree", { depth });
++            const after = await documentFrame(tab);
++            if (tab.Loading() || before.loaderId !== after.loaderId || before.url !== after.url || before.urlFragment !== after.urlFragment) {
++                continue;
++            }
++            const blank = after.url === "about:blank" && tab.Url() === "about:blank";
++            if (Array.isArray(tree?.nodes) && (blank || tree.nodes.some((n) => !n.ignored &&
++                (ACTIONABLE.has(n.role?.value) || (n.role?.value !== "RootWebArea" && n.name?.value?.trim()))))) {
++                loader = after.loaderId;
++                nodes = tree.nodes;
++                break;
++            }
++        }
++        if (nodes.length === 0) {
++            throw new Error("No stable, readable page content was available for the snapshot.");
++        }
++        const last = refs.get(tab.Id);
++        const prior = loader && last?.loader === loader ? last.byNode : new Map();
++        const byNode = new Map();
+         const mine = new Map();
+-        refs.set(tab.Id, mine);
+         const lines = [];
+-        const nodes = typeof tree === "object" && tree !== null && Array.isArray(tree.nodes) ? tree.nodes : [];
+-        const limit = Math.min(nodes.length, 300);
+-        for (let n = 0; n < limit; n++) {
++        for (let n = 0; n < nodes.length && lines.length < 300; n++) {
+             const node = nodes[n];
+             if (node.ignored !== true) {
+                 const role = typeof node.role === "object" && node.role !== null && typeof node.role.value === "string" ? node.role.value : "node";
+@@ -362,8 +407,8 @@ mcp.create = function (ctx, Browser, Layout) {
+                 const actionable = ACTIONABLE.has(role);
+                 let prefix = "";
+                 if (actionable && typeof node.backendDOMNodeId === "number") {
+-                    const ref = `@e${nextRef}`;
+-                    nextRef += 1;
++                    const ref = prior.get(node.backendDOMNodeId) || `@e${nextRef++}`;
++                    byNode.set(node.backendDOMNodeId, ref);
+                     mine.set(ref, node.backendDOMNodeId);
+                     prefix = `${ref} `;
+                 }
+@@ -372,12 +417,13 @@ mcp.create = function (ctx, Browser, Layout) {
+                 }
+             }
+         }
++        refs.set(tab.Id, { loader, byNode, mine });
+         const out = page(tab);
+         out.snapshot = truncate(lines.join("\n"));
+         return out;
+     });
+
+-    handle("browser_highlight", (args, sid) => {
++    handle("browser_highlight", async (args, sid) => {
+         const tab = target(args, sid);
+         const raw = typeof args.ref === "string" ? args.ref.trim() : "";
+         if (raw === "") {
+@@ -386,7 +432,7 @@ mcp.create = function (ctx, Browser, Layout) {
+         }
+         const key = `@${raw.replace(/^@+/, "")}`;
+         const tabRefs = refs.get(tab.Id);
+-        const node = tabRefs ? tabRefs.get(key) : undefined;
++        const node = tabRefs && tabRefs.loader === (await documentFrame(tab)).loaderId ? tabRefs.mine.get(key) : undefined;
+         if (node == null) {
+             throw new Error(`Unknown ref '${key}' for tab ${id(tab)}; run browser_snapshot first`);
+         }
