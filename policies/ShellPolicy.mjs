@@ -170,10 +170,20 @@ foreach ($element in $elements) {
 
 // Resolve built-in aliases in a clean PowerShell process, never by running the proposed command.
 const checkParameters = parseInput + String.raw`
+if ($tree.Find({param($n) $n -is [Management.Automation.Language.FileRedirectionAst] -and $n.Location.Value -eq '/dev/null'}, $false)) {
+  [Console]::Write('Redirect to $null in PowerShell. Use 2>$null for stderr and >$null for stdout. ')
+}
 $env:PSModulePath = "$PSHOME\Modules"
 Import-Module Microsoft.PowerShell.Management
 foreach ($cmd in $tree.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst]}, $false)) {
   $name = $cmd.GetCommandName()
+  if ($name -in 'head','tail' -and $cmd.Parent -is [Management.Automation.Language.PipelineAst] -and
+      $cmd.Parent.PipelineElements[0] -ne $cmd -and $cmd.Extent.Text -match '^(head|tail)(?:\s+-(?:n\s*)?(\d+))?$') {
+    $limit = if ($name -eq 'head') { 'First' } else { 'Last' }
+    $count = if ($Matches[2]) { $Matches[2] } else { 10 }
+    [Console]::Write("Use Select-Object -$limit $count instead of $name.")
+    exit
+  }
   if ($name -notmatch '^[a-z]+$') { continue }
   $target = (Get-Alias -Name $name -ErrorAction SilentlyContinue).ResolvedCommand
   if ($target.CommandType -ne 'Cmdlet') { continue }
@@ -199,7 +209,7 @@ function parseShell(command, script) {
 
 export async function shellParameterIssue(command) {
   if (process.platform !== 'win32' || typeof command !== 'string' ||
-      !/(?:^|[;&|\n])\s*[a-z]+\s+-[a-z]+\b/i.test(command)) return;
+      !/(?:^|[;&|\n])\s*[a-z]+\s+-[a-z]+\b|>\s*["']?\/dev\/null|\|\s*(?:head|tail)\b/i.test(command)) return;
   return parseShell(command, checkParameters);
 }
 

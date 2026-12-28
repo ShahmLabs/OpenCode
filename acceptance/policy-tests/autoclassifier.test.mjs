@@ -1098,6 +1098,24 @@ test('Browse status runs directly even when a separate readiness probe cannot ru
   assert.deepEqual(calls, []);
 });
 
+test('PowerShell catches Unix redirects and output limits only in host syntax',
+  { skip: process.platform !== 'win32' }, async t => {
+    const { before, calls } = await setup(t, 'ASK execution');
+    for (const [command, hint] of [
+      ['Get-Date 2>/dev/null | head -20', /2>\$null.*Select-Object -First 20/],
+      ['Get-Date 2>/dev/null', /2>\$null/],
+      ['Get-Date | head -20', /Select-Object -First 20/],
+      ['Get-Date | tail -n 5', /Select-Object -Last 5/],
+    ]) {
+      const event = await before(command);
+      assert.equal(event.tool, 'classifier_skipped');
+      assert.match(event.input.id, hint);
+    }
+    assert.deepEqual(calls, []);
+    assert.equal((await before("Write-Output 'example 2>/dev/null | head -20'")).tool, 'shell');
+    assert.equal((await before('Get-Date 2>$null | Select-Object -First 20')).tool, 'shell');
+  });
+
 test('PowerShell 7 diagnoses invalid alias parameters before review without splitting chains',
   { skip: process.platform !== 'win32' }, async t => {
     const { before, calls } = await setup(t, 'ASK execution');
@@ -2481,7 +2499,7 @@ test('a confirmed shell call can match a parser-proven trailing comment only',
 test('a reviewed PowerShell pipeline requires all original resources in order',
   { skip: process.platform !== 'win32' }, async t => {
     const { hooks, before, calls } = await setup(t, 'ASK execution');
-    const parts = ['docker-compose ps 2>&1', 'head -30'];
+    const parts = ['docker-compose ps 2>&1', 'Select-Object -First 30'];
     const event = await before(parts.join(' | '));
     assert.equal(calls.at(-1), 'review');
     const effect = (resources, overrides = {}) => {
@@ -2495,7 +2513,7 @@ test('a reviewed PowerShell pipeline requires all original resources in order',
     assert.equal(effect(parts, { action: 'external_directory' }), 'ask');
     assert.equal(effect(parts, { source: { type: 'tool', id: 'other' } }), 'ask');
     for (const changed of [[parts[0]], [parts[1]], [...parts].reverse(), [...parts, 'extra'],
-      ['docker-compose ps', parts[1]], [parts[0], 'head -31']]) assert.equal(effect(changed), 'ask');
+      ['docker-compose ps', parts[1]], [parts[0], 'Select-Object -First 31']]) assert.equal(effect(changed), 'ask');
     assert.equal(effect([parts[0], 'Restart-Computer']), 'deny');
   });
 
