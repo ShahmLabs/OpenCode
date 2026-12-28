@@ -20,3 +20,8 @@ target/
 /acceptance/*.md
 /acceptance/verification/*.txt
 /acceptance/verification/verify-workflow-sft-seed.py
+/profile/acceptance/*.input
+/profile/acceptance/*-turns.json
+/profile/acceptance/*.md
+/profile/acceptance/verification/*.txt
+/profile/acceptance/verification/verify-workflow-sft-seed.py
