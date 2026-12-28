@@ -40,6 +40,13 @@ export function unchanged(state) {
   return state.files?.every(path => state.versions.has(path) && state.versions.get(path) === version(path));
 }
 
+const newTaskPattern = /^(?:new (?:task|topic|review)|unrelated(?=\s*[:.!?-]|\s+(?:task|topic|question)\b|$)|end (?:the |this )?review|forget the review|switch topics)\b/i;
+
+export function endsGoal(text) {
+  return newTaskPattern.test(text.trim()) ||
+    /^(?:(?:please|actually)[, ]+)?(?:(?:stop|pause|cancel|abandon)\b|(?:replace|forget) (?:the |this |my )?(?:current |original )?(?:goal|task)\b)/i.test(text.trim());
+}
+
 export function workflow(goal, previous, directory = process.cwd()) {
   const resume = /^(?:continue|resume|keep going|go on|try again|retry)[.! ]*$/i.test(goal.trim());
   const changed = previous && [...previous.versions].some(([path, stamp]) => version(path) !== stamp);
@@ -49,7 +56,7 @@ export function workflow(goal, previous, directory = process.cwd()) {
   const list = goal.match(/\b(?:use|read|check|consult)\s+([^!?\n]+?)\s+only\b/i)?.[1];
   const files = (research.test(goal) || previous?.report) && (list || /\b(?:files? only|only (?:these|those|the following) (?:\w+ )?files?)\b/i.test(goal))
     ? (list ?? goal).match(/[\w./\\:-]+\.(?:md|txt|[cm]?[jt]sx?|json|py|ya?ml)\b/gi) : null;
-  const newTask = /^(?:new (?:task|topic|review)|unrelated|end (?:the |this )?review|forget the review|switch topics)\b/i.test(goal.trim());
+  const newTask = newTaskPattern.test(goal.trim());
   if (previous && !newTask && !previous.report && !files && !sensitive.test(goal) &&
       /^(?:no\b|actually|also|and\b|instead|continue\b|correction\b|please also)/i.test(goal.trim())) {
     return { ...previous, goal: previous.goal + '\nUser correction: ' + goal, checked: false };
@@ -60,6 +67,7 @@ export function workflow(goal, previous, directory = process.cwd()) {
   const retry = /\b(?:retry|try\b.*\bagain|recheck|check again|reread|read\b.*\bagain)\b/i.test(goal);
   return {
     goal,
+    objective: endsGoal(goal) ? undefined : previous?.objective,
     directory,
     files: followup ? previous.files : files?.map(path => resolve(directory, path).toLowerCase()),
     report: Boolean(research.test(goal) || followup) && !/(?<!\.)\b(?:json|csv|only code|exact format)\b/i.test(goal),

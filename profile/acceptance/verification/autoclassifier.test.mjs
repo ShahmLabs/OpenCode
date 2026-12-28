@@ -736,7 +736,7 @@ test('unavailable correction does not manufacture repeated tool results', async 
 });
 
 test('a provider repair failure resumes once, and a superseding user prompt cancels the redirect', async t => {
-  const { hooks, calls } = await setup(t, 'ALLOW');
+  const { hooks, calls, before, context } = await setup(t, 'ALLOW');
   const sessionID = 'session';
   fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   const fail = async () => {
@@ -755,6 +755,17 @@ test('a provider repair failure resumes once, and a superseding user prompt canc
   await idle();
   assert.equal(calls.length, 1);
   assert.match(calls[0], /Continue independent work/);
+  await hooks.prompt({ sessionID, prompt: { text: calls[0] } });
+  await hooks.context(context);
+  let reviewed;
+  fetch.mock.mockImplementation(async (url, options) => {
+    reviewed = JSON.parse(options.body).messages[1].content;
+    return Response.json({ message: { content: 'ALLOW' } });
+  });
+  await before('npm test');
+  assert.match(reviewed, /Test locally/);
+  assert.doesNotMatch(reviewed, /Continue independent work/);
+  fetch.mock.mockImplementation(async () => new Response(null, { status: 503 }));
   hooks.prompt({ sessionID, prompt: { text: 'Check another file' } });
   await hooks.context({ sessionID, model: { id: 'active-model' }, messages: [], system: [] });
   await fail();
@@ -2487,3 +2498,56 @@ test('a reviewed PowerShell pipeline requires all original resources in order',
       ['docker-compose ps', parts[1]], [parts[0], 'head -31']]) assert.equal(effect(changed), 'ask');
     assert.equal(effect([parts[0], 'Restart-Computer']), 'deny');
   });
+
+function goalMessage(objective) {
+  return { role: 'user', content: [{ type: 'text',
+    text: 'A goal is now active for this session.\n<untrusted_objective>' + objective + '</untrusted_objective>' }] };
+}
+
+test('a new task retires an earlier goal even on subsequent turns', async t => {
+  const { hooks, calls, context, before } = await setup(t, 'ALLOW');
+  context.messages = [goalMessage('Build a game')];
+  await hooks.context(context);
+  for (const text of ['New task: review the changelog', 'Also check the version']) {
+    await hooks.prompt({ sessionID: context.sessionID, prompt: { text } });
+    context.messages.push({ role: 'user', content: [{ type: 'text', text }] });
+    await hooks.context(context);
+  }
+  await before('npm test');
+  assert.equal(calls[0].goal, 'New task: review the changelog\nUser correction: Also check the version');
+});
+
+test('a compacted goal survives an ordinary follow-up without retaining the old subtask', async t => {
+  const { hooks, calls, context, before } = await setup(t, 'ALLOW');
+  context.messages = [goalMessage('Prepare the release')];
+  await hooks.context(context);
+  const text = 'Check the changelog first';
+  await hooks.prompt({ sessionID: context.sessionID, prompt: { text } });
+  context.messages = [{ role: 'user', content: [{ type: 'text', text }] }];
+  await hooks.context(context);
+  await before('npm test');
+  assert.equal(calls[0].goal, 'Prepare the release\nUser correction: Check the changelog first');
+});
+
+test('new goal does not inherit a previous objective as user feedback', async t => {
+  const { hooks, calls, context, before } = await setup(t, 'ALLOW');
+  context.messages = [goalMessage('Build a game')];
+  await hooks.context(context);
+  context.messages.push(goalMessage('Review the docs'));
+  await hooks.context(context);
+  await before('npm test');
+  assert.equal(calls[0].goal, 'Review the docs');
+});
+
+test('a status check after a specific edit keeps the active objective', async t => {
+  const { hooks, calls, context, before } = await setup(t, 'ALLOW');
+  context.messages = [goalMessage('Finish documentation')];
+  await hooks.context(context);
+  for (const text of ['Replace the title', 'status?']) {
+    await hooks.prompt({ sessionID: context.sessionID, prompt: { text } });
+    context.messages.push({ role: 'user', content: [{ type: 'text', text }] });
+    await hooks.context(context);
+  }
+  await before('npm test');
+  assert.equal(calls[0].goal, 'Finish documentation\nUser correction: Replace the title');
+});

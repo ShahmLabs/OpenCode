@@ -47,7 +47,7 @@ export function checkpoint(sessionID, directory) {
       mkdirSync(root, { recursive: true });
       const tmp = file + '.' + randomUUID();
       const { recovery, browser, restricted, controlStopped, files } = state;
-      writeFileSync(tmp, JSON.stringify({ goal: objective(state.goal), recovery, browser, restricted,
+      writeFileSync(tmp, JSON.stringify({ goal: objective(state.goal), objective: state.objective && sanitize(state.objective), recovery, browser, restricted,
         controlStopped, files, failures: [...state.failures].slice(-40) }), { flag: 'wx' });
       renameSync(tmp, file);
     },

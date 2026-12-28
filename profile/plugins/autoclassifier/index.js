@@ -22,7 +22,7 @@ import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { addContext, checkCall, checkHandoff, recordResult, unchanged, workflow } from './workflow.js';
+import { addContext, checkCall, checkHandoff, endsGoal, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browseStatus, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
@@ -196,6 +196,21 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
+    // Some clients echo synthetic messages through the ordinary prompt hook.
+    // Only suppress the exact next echo on the turn which requested it.
+    const steeringSession = {
+      context: request => ctx.session.context(request),
+      async synthetic(request) {
+        const turn = turns.get(request.sessionID);
+        if (turn) turn.pendingSteer = request.text;
+        try {
+          return await ctx.session.synthetic(request);
+        } catch (error) {
+          if (turn) delete turn.pendingSteer;
+          throw error;
+        }
+      },
+    };
     const policy = createPolicy();
     const repairing = new Set();
     const redirected = new WeakSet();
@@ -413,6 +428,11 @@ export default {
       if (!goal) return;
       repairing.delete(event.sessionID);
       let previous = turns.get(event.sessionID);
+      if (previous?.pendingSteer) {
+        const echo = goal === previous.pendingSteer;
+        delete previous.pendingSteer;
+        if (echo) return;
+      }
       if (!previous) {
         const saved = restore(null, store(event.sessionID)?.read());
         if (saved) previous = { goal: saved.goal, state: { ...workflow(saved.goal, undefined, ctx.location?.directory), ...saved } };
@@ -476,18 +496,32 @@ export default {
       }
       event.messages = modelHistory(event.messages);
       const previous = turns.get(event.sessionID);
-      const directive = event.messages.flatMap(m => m.role === 'user' ? m.content : [])
-        .findLast(p => p.type === 'text' && p.text?.startsWith('A goal is now active for this session.'));
-      const objective = directive?.text.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1];
+      const prompts = event.messages.flatMap(m => m.role === 'user' ? m.content : [])
+        .filter(p => p?.type === 'text' && p.text);
+      const boundary = prompts.findLast(p => p.text.startsWith('A goal is now active for this session.') || endsGoal(p.text));
+      const objective = boundary?.text.startsWith('A goal is now active for this session.')
+        ? boundary.text.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1] : undefined;
       event.system.push({ type: 'text', text:
         'For an active goal, follow-ups are subtasks unless the user replaces or stops the goal. If asked for status, answer the status question first with the latest result and blocker. Status questions grant no permissions. Resume the task and verify the original deliverable.' });
       const user = event.messages.findLast(message => message.role === 'user');
       const saved = previous ? undefined : restore(null, store(event.sessionID)?.read());
-      const goal = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n');
-      const state = previous?.state ?? { ...workflow(goal ?? '', undefined, ctx.location?.directory), ...saved };
-      if (objective && !state.goal.startsWith(objective) &&
-          !/^(?:stop|pause|cancel|replace|abandon)\b/i.test(state.goal.trim())) {
-        state.goal = objective + '\nUser correction: ' + state.goal;
+      const prompt = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
+      const state = previous?.state ?? { ...workflow(prompt, undefined, ctx.location?.directory), ...saved };
+      // Compaction can remove the activation message. Keep its objective separate
+      // from follow-ups, and never carry the prior task into a replacement.
+      const priorObjective = state.objective;
+      const active = boundary ? objective : priorObjective;
+      if (active && !endsGoal(prompt)) {
+        const replaced = priorObjective && priorObjective !== active;
+        if (replaced || prompt === boundary?.text) state.goal = active;
+        else if (prompt !== active && !prompt.startsWith(active + '\nUser correction: '))
+          state.goal = active + '\nUser correction: ' + prompt;
+        state.objective = active;
+      } else {
+        state.objective = undefined;
+      }
+      const goal = state.goal;
+      if (goal !== prompt || state.objective !== priorObjective) {
         store(event.sessionID)?.save(state);
       }
       if (state.recovery && Object.values(state.recovery.pending).some(item => Date.now() - item.since >= 90000) &&
@@ -536,8 +570,7 @@ export default {
         event.tools = { ...(read && { read }), ...(tool_feedback && { tool_feedback }) };
       }
       turns.delete(event.sessionID);
-      const active = objective ? state.goal : goal;
-      turns.set(event.sessionID, { model: event.model.id, goal: active, state, activity, localTest, nativeBrowser: previous?.nativeBrowser, calls: new Map(),
+      turns.set(event.sessionID, { model: event.model.id, goal, state, activity, localTest, nativeBrowser: previous?.nativeBrowser, calls: new Map(),
         reviews: previous?.reviews ?? new Map(), memoryPaused, checkedBrowse: previous?.checkedBrowse,
         authRecovery: previous?.authRecovery, attempts: previous?.attempts ?? new Set() });
       if (turns.size > 128) turns.delete(turns.keys().next().value);
@@ -549,7 +582,7 @@ export default {
       if (turn?.resteer && !turn.state.controlStopped) {
         const text = turn.resteer;
         delete turn.resteer;
-        return ctx.session.synthetic({ sessionID, description: 'Reassess repeated plan', delivery: 'steer', resume: true, text });
+        return steeringSession.synthetic({ sessionID, description: 'Reassess repeated plan', delivery: 'steer', resume: true, text });
       }
       if (turn?.redirect && !redirected.has(turn.state)) {
         const hint = turn.redirect;
@@ -559,10 +592,10 @@ export default {
         if (turns.get(sessionID) !== turn || last?.type !== 'assistant' ||
             !last.content.some(part => part.type === 'text' && formatNotice(part.text.trim()))) return;
         redirected.add(turn.state);
-        return ctx.session.synthetic({ sessionID, description: 'Continue independent work', delivery: 'steer', resume: true,
+        return steeringSession.synthetic({ sessionID, description: 'Continue independent work', delivery: 'steer', resume: true,
           text: hint + ' Choose a different approach. Continue independent work or explain the precise unresolved dependency.' });
       }
-      await checkHandoff(ctx.session, sessionID, turn?.state, policy.nudge, () => turns.get(sessionID) === turn);
+      await checkHandoff(steeringSession, sessionID, turn?.state, policy.nudge, () => turns.get(sessionID) === turn);
     });
     await ctx.tool.hook('execute.before', async event => {
       const { sessionID, tool, input, id, messageID, agent } = event;
