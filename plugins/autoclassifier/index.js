@@ -551,13 +551,13 @@ export default {
       if (!localTest && event.tools) delete event.tools.local_browser;
       // Keep ordinary tasks on one system prefix so the runner can restore its pre-user checkpoint.
       const common = !state.restricted && !state.files;
-      if (common) event.system.push({ type: 'text', text: 'The local shell is PowerShell 7 on Windows. It already starts in the project directory. Use workdir for another directory. Use PowerShell syntax even around native programs. Use 2>$null for stderr suppression, Select-String for filtering and Select-Object -First 20 or -Last 20 for output limits. Never use /dev/null, grep, head or tail in the host shell. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
+      if (common) event.system.push({ type: 'text', text: 'The local shell is PowerShell 7 on Windows. It already starts in the project directory. Use workdir for another directory. Use PowerShell syntax even around native programs. Use 2>$null for stderr suppression, Select-String for filtering and Select-Object -First 20 or -Last 20 for output limits. Never use /dev/null, grep, head or tail in the host shell. Before querying unfamiliar PostgreSQL tables, inspect the relevant column names from the schema. A parser error means the command syntax failed and leaves the underlying hypothesis untested. Use the actual result and the user’s goal to decide what is useful. A repeated observation alone is not progress. Revisit a step only if new evidence, an expected state change or a user request warrants it. Keep permission decisions and user stops in force.' });
       if (common || state.browser) {
         const next = state.browser ? state.browser.order[0] : 'builtin';
         const instruction = {
           builtin: localTest
             ? 'Use the isolated local_browser for this project. Do not retry detached Desktop tabs. Use local_browser directly after starting the project. Read the UI source for exact labels. Each call starts fresh. Reproduce the exact sequence before editing. Check the HTTP statuses and visible result together. Distinguish a page reload from a server restart. Change only the demonstrated cause. Retest the full sequence with fresh unique input after changes. Never export cookies. Report only what the diff and checks prove.'
-            : 'For web pages, prefer the built-in browser over curl, fetch or raw HTTP requests. Respect a requested profile and use direct requests for API tasks. Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). When page state is unknown, return (await tools.browser.snapshot({tabID: tab.id})).content directly. Reuse a current snapshot until the page changes. To fill a non-secret field, pass its current textbox ref (including the leading @) and known text to await tools.browser.fill({tabID: tab.id, ref, text}). This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. Check the effect of a click before any further action. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
+            : 'For web pages, prefer the built-in browser over curl, fetch or raw HTTP requests. Respect a requested profile and use direct requests for API tasks. Code Mode has no timers or sleep. Verify readiness with snapshots. After a script error, inspect tabs and reuse the existing tab. Use const {tabs} = await tools.browser.tabs.list({}); find the matching tab in tabs and reuse its ID. For a different path on that site call await tools.browser.navigate({tabID: tab.id, url}); only for a new origin use const tab = await tools.browser.tabs.open({url}). When page state is unknown, return (await tools.browser.snapshot({tabID: tab.id})).content directly. Scroll with await tools.browser.scroll({tabID: tab.id, deltaY: 300}) using signed integer CSS pixels. After a click or fill changes the form, read a new snapshot before choosing the next ref. Never replay a partly successful script. To fill a non-secret field, pass its current textbox ref (including the leading @) and known text to await tools.browser.fill({tabID: tab.id, ref, text}). This is plain text. For a line like @e12 [link] "Next", call await tools.browser.click({tabID: tab.id, ref: "@e12"}) using the actual ref from your previous result. Never pass the visible label or find.ref. There is no elements array. Check the effect of a click before any further action. Never guess refs or parse just the first line. RootWebArea is the title, not a heading. Verify the result before closing a task-owned tab in a separate call. Never repeat a completed click to recover a read. Use search({namespace:"browser"}) for exact signatures. Never export cookies. Report recovered errors accurately.',
           opera: 'Use Browse extension tools with Opera GX. Check status and list tabs first. Preserve the requested profile and tab.',
           desktop: 'Use Windows MCP. Verify the existing target window before acting.',
         }[next];
@@ -610,7 +610,8 @@ export default {
         return steeringSession.synthetic({ sessionID, description: 'Continue independent work', delivery: 'steer', resume: true,
           text: hint + ' Choose a different approach. Continue independent work or explain the precise unresolved dependency.' });
       }
-      await checkHandoff(steeringSession, sessionID, turn?.state, policy.nudge, () => turns.get(sessionID) === turn);
+      if (!turn?.memoryPaused && !turn?.clarify && !turn?.calls?.size)
+        await checkHandoff(steeringSession, sessionID, turn?.state, policy.nudge, () => turns.get(sessionID) === turn);
     });
     await ctx.tool.hook('execute.before', async event => {
       const { sessionID, tool, input, id, messageID, agent } = event;
@@ -786,7 +787,9 @@ export default {
         const { output, content } = event.result;
         const failure = [typeof output === 'string' ? output : output?.stderr,
           ...(content ?? []).map(part => part.text)].join('\n').replace(/\x1b\[[0-9;]*m/g, '');
-        if (/^\s*ParserError:|CategoryInfo\s*:\s*ParserError\b/im.test(failure)) {
+        if (/\bpsql(?:\.exe)?\b/i.test(event.input.command) && /ERROR:\s+column .+ does not exist/i.test(failure)) {
+          turn.warning = 'PostgreSQL rejected a column name. Inspect the relevant table schema with a read-only column listing before correcting the query. Check for earlier effects before retrying.';
+        } else if (/^\s*ParserError:|CategoryInfo\s*:\s*ParserError\b/im.test(failure)) {
           turn.warning = 'PowerShell rejected the syntax. The command did not run. The intended check is unverified. Do not repeat the same command.';
           turn.reviews.set(operation(event), turn.warning);
         } else if (/CommandNotFoundException|is not recognized as (?:(?:the|a) )?name of a cmdlet/i.test(failure)) {
@@ -800,6 +803,10 @@ export default {
       if (mode) {
         const message = controlError(event);
         const output = event.result?.content?.map(part => part.text).join('\n') ?? '';
+        if (mode === 'builtin' && /\[browser\.stale_ref\]/.test(message))
+          turn.warning = 'A target detached. Use the fresh snapshot or read the same tab again. Check earlier effects, then perform only the missing step with its current ref. Refresh after each UI change.';
+        if (mode === 'builtin' && /Invalid arguments for tool ["']browser[_.]scroll/i.test(message + '\n' + output))
+          turn.warning = 'Use await tools.browser.scroll({tabID, deltaY: 300}) with signed integer CSS pixels, then inspect the snapshot.';
         if (mode === 'builtin' && !inventoryProbe(event.tool, event.input) && /unknown tool ['"]browser\./i.test(message)) {
           turn.warning = 'Check search({namespace:"browser"}) for valid tools. To read an existing tab use return (await tools.browser.snapshot({tabID: tab.id})).content; use its actual ID. Do not replay previous actions.';
         }

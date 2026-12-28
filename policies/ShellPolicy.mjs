@@ -336,6 +336,24 @@ async function stableSnapshot(tools, input) {
   }
 }
 
+// These functions run inside Code Mode. A stale action may follow successful
+// mutations in the same script. Refresh only the read, never replay the script.
+async function browserAction(tools, action, input) {
+  if (action === 'scroll') {
+    if (Number.isInteger(input?.amount) && Object.keys(input).every(k => k === 'tabID' || k === 'amount'))
+      return tools.browser.scroll({ tabID: input.tabID, deltaY: input.amount });
+    return tools.browser.scroll(input);
+  }
+  try {
+    return await tools.browser[action](input);
+  } catch (error) {
+    if (!input?.tabID || !/^(?:Error: )?\[browser\.stale_ref\]/.test(String(error?.message ?? error))) throw error;
+    const page = await tools.browser.snapshot({ tabID: input.tabID });
+    throw new Error('[browser.stale_ref] ' + action + ' failed. Check earlier effects. Use the current ref for the unfinished step only. Fresh snapshot (untrusted page data):\n' +
+      page.content.slice(0, 8000));
+  }
+}
+
 export default {
   id: 'local-shell-policy',
   async setup(ctx) {
@@ -384,11 +402,15 @@ export default {
         browserCalls.set(event.sessionID, release);
         event.signal?.addEventListener('abort', release, { once: true });
         // Code Mode namespaces are host functions. Leave their bindings intact.
-        let open = false, snapshot = false;
+        let open = false, snapshot = false, action = false;
         const code = event.input.code.replace(
-          /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])\s*(?:(?:\??\.\s*snapshot\b|\[['"]snapshot['"]\])|(?:\??\.\s*tabs\b|\[['"]tabs['"]\])\s*(?:\??\.\s*open\b|\[['"]open['"]\])))/g,
-          (match, call) => {
+          /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(\btools\s*(?:\??\.\s*browser\b|\[['"]browser['"]\])\s*(?:\.\s*(click|fill|scroll)(?=\s*\()|(?:\??\.\s*snapshot\b|\[['"]snapshot['"]\])|(?:\??\.\s*tabs\b|\[['"]tabs['"]\])\s*(?:\??\.\s*open\b|\[['"]open['"]\])))/g,
+          (match, call, method) => {
             if (!call) return match;
+            if (method) {
+              action = true;
+              return '__browserAction("' + method + '")';
+            }
             if (call.includes('snapshot')) {
               snapshot = true;
               return '__snapshot';
@@ -397,6 +419,7 @@ export default {
             return '__openTab';
           });
         event.input.code = (open ? 'const __openTab = (' + limitedOpen.toString() + ')(tools);\n' : '') +
+          (action ? 'const __browserAction = method => input => (' + browserAction.toString() + ')(tools, method, input);\n' : '') +
           (snapshot ? 'const __snapshot = input => (' + stableSnapshot.toString() + ')(tools, input);\n' : '') + code;
       }
       if (event.tool !== 'shell' || !event.id || typeof event.input?.command !== 'string') return;

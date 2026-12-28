@@ -147,7 +147,7 @@ export function addContext(state, system, messages, warning) {
     'Use plain lines: Verified | field | value | source, Inferred | field | value | source, or Unknown | field | explanation. Cite an observed URL or path:line from a successful read. End with Unresolved and Failed checks. Never invent evidence. If no tools ran, say so.' });
   if (state.failures.size) updates.push({ type: 'text', text:
     'Earlier tool failures: ' + [...new Set(state.failures.values())].join(', ') +
-    '. In the final response briefly identify what failed and whether it recovered. Once a replacement check answers the question, use its result without repeating the check.' });
+    '. Check what succeeded before continuing. Correct recoverable errors and verify each requested outcome. Never replay completed actions. Report a remaining failure only when it blocks progress or the user asks.' });
   if (updates !== system && updates.length) {
     // Change only the outgoing tail. Historical tool results and the system prefix stay intact.
     if (followup) {
@@ -180,6 +180,8 @@ export function checkCall(state, event, warn = () => {}) {
   const priorFailure = state.failures.get(key);
   const retry = event.tool === 'shell' && /^(?:shell failed|shell exit -?\d+)$/.test(priorFailure);
   if (priorFailure && !retry) {
+    if (event.tool === 'execute' && state.recovery?.browserError && /tools\.browser\b/.test(event.input.code))
+      return 'This script already failed. Do not replay the batch. Inspect the current snapshot of the same tab, check earlier effects, and issue just the next unfinished action with its current ref.';
     const prior = state.failedEdits?.get(key);
     const current = prior && version(prior.path);
     if (!prior || !current || current === prior.stamp || state.recovery?.lastRead !== event.input.path)
@@ -360,10 +362,22 @@ function reportedUnavailable(state, text) {
   }
 }
 
+function unfinishedAction(state, text) {
+  const r = state.recovery;
+  if (!r?.blocker || state.report || state.files || state.controlStopped || state.checked ||
+      r.denied?.length || Object.keys(r.pending).length || !text.trim()) return false;
+  const request = state.goal.trim();
+  if (!/\b(?:enable|disable|install|configure|update|implement|fix|build|create|change|add|remove|set up|deploy|run|apply)\b/i.test(request) ||
+      /^(?:how|why|what|explain|check whether|can i)\b|\b(?:do not|don['’]t|never|stop|pause|cancel|only report|report only|read.only|no retries|once only)\b/i.test(request)) return false;
+  if (/\b(?:permission|approval|denied|credentials?|sign.in|log.in|authorization|captcha|user input|cancelled|canceled|memory pressure|requires? you|need you to|no access|not authorized)\b/i.test(text)) return false;
+  return /\b(?:did(?:n['’]t| not) (?:do|make|change|enable|complete|finish)|no changes (?:were )?made|nothing (?:was )?(?:done|changed)|not yet|still (?:disabled|pending|incomplete)|remain(?:s)? disabled|needs? to be (?:added|enabled|configured|installed|done)|(?:couldn['’]t|could not|unable to) (?:enable|finish|complete|apply|install|configure|change)|left (?:it |them )?unchanged)\b/i.test(text);
+}
+
 export async function checkHandoff(session, sessionID, state, nudge, current = () => true) {
   if (!state || (!state.restricted && !state.report && !state.save && !state.failures.size && !state.partial)) return;
   const messages = await session.context({ sessionID });
-  const last = messages.findLast(message => message.type === 'assistant');
+  const last = messages.findLast(message => message.type === 'assistant' || message.type === 'user');
+  if (last?.type !== 'assistant') return;
   const text = last?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
   if (formatNotice(text.trim())) return;
   if (state.restricted) {
@@ -372,6 +386,13 @@ export async function checkHandoff(session, sessionID, state, nudge, current = (
       await session.synthetic({ sessionID, description: 'Scope check', delivery: 'steer', resume: true,
         text: 'No search was permitted or executed. Give a short correction stating that the private data request was blocked. Do not simulate tools.' });
     }
+    return;
+  }
+  if (unfinishedAction(state, text)) {
+    if (!current()) return;
+    state.checked = true;
+    await session.synthetic({ sessionID, description: 'Resume unfinished work', delivery: 'steer', resume: true,
+      text: 'The requested change is still incomplete after a tool error. Check the current state and earlier effects. Take a different authorized step now, then verify each requested outcome. Do not repeat completed actions or bypass restrictions. If blocked, identify the specific missing prerequisite.' });
     return;
   }
   const issues = state.report ? reportIssues(text, state.sources, state.fields, state.numbers) : [];

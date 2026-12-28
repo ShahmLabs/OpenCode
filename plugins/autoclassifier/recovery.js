@@ -163,13 +163,15 @@ export function start(state, event) {
   r.pending[key] = { tool: event.tool, since: Date.now(), strategy: strategy(event), status: 'pending', call: event.id };
 }
 
-// A rejected wait has no live job. Its nested ID is absent from session history.
-function clearRejectedWait(pending, result) {
-  if (!/^(?:Error: )?Invalid arguments for tool ["']browser_wait["']/i.test(result?.content?.[0]?.text)) return;
+// Schema rejection leaves no live job or nested ID in session history.
+function clearRejectedInput(pending, result) {
+  const name = result?.content?.[0]?.text?.match(/^(?:Error: )?Invalid arguments for tool ["']browser[_.](wait|scroll|click|fill)["']/i)?.[1];
+  if (!name) return;
   for (const call of result?.metadata?.toolCalls ?? []) {
-    if (call.tool !== 'browser.wait' || call.status !== 'error' || !call.input) continue;
-    const key = operation({ tool: 'browser_wait', input: call.input });
-    if (pending[key]?.tool === 'browser_wait' && !pending[key].job) delete pending[key];
+    if (call.tool !== 'browser.' + name || call.status !== 'error' || !call.input) continue;
+    const tool = 'browser_' + name;
+    const key = operation({ tool, input: call.input });
+    if (pending[key]?.tool === tool && !pending[key].job) delete pending[key];
   }
 }
 
@@ -212,7 +214,7 @@ export async function reconcile(state, readMessages, now = Date.now(), newTurn =
       continue;
     }
     if (!['completed', 'failed', 'denied', 'cancelled'].includes(status)) continue;
-    if (item.tool === 'execute' && status === 'failed') clearRejectedWait(r.pending, result);
+    if (item.tool === 'execute' && status === 'failed') clearRejectedInput(r.pending, result);
     delete r.pending[key];
     r.last = { tool: item.tool, status };
     if (status === 'completed') state.failures.delete(key);
@@ -436,7 +438,7 @@ export function observe(state, event) {
     for (const [id, item] of Object.entries(r.pending))
       if (item.call === event.id && item.tool === event.tool && !item.job) delete r.pending[id];
   }
-  if (event.tool === 'execute' && status === 'failed') clearRejectedWait(r.pending, event.result);
+  if (event.tool === 'execute' && status === 'failed') clearRejectedInput(r.pending, event.result);
   delete r.pending[key];
   if (status === 'cancelled') state.controlStopped = true;
   if (status !== 'completed') {

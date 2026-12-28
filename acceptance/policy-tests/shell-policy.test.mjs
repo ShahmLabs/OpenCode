@@ -132,6 +132,29 @@ test('a document change retries only the snapshot and never replays navigation',
   hooks['execute.after'](event);
 });
 
+test('stale actions refresh the same tab without replaying earlier writes or continuing the batch', async () => {
+  const hooks = {};
+  const hook = async (name, fn) => { hooks[name] = fn; };
+  await policy.setup({ tool: { hook }, permission: { hook } });
+  const event = { sessionID: 'test', id: 'batch', tool: 'execute', input: { code:
+    'await tools.browser.scroll({tabID:"one",amount:-300}); await tools.browser.click({tabID:"one",ref:"@e1"});' +
+    'await tools.browser.fill({tabID:"one",ref:"@e2",text:"value"}); await tools.browser.click({tabID:"one",ref:"@e3"})' } };
+  hooks['execute.before'](event);
+  const run = new (async () => {}).constructor('tools', event.input.code);
+  const seen = [];
+  const browser = {
+    scroll: input => seen.push(input), click: input => seen.push(input.ref),
+    fill: input => { seen.push(input.ref); throw new Error('[browser.stale_ref] detached'); },
+    snapshot: input => { seen.push(input.tabID); return { content: '@e4 [textbox]' }; },
+  };
+  await assert.rejects(run({ browser }), /stale_ref.*\n@e4/);
+  assert.deepEqual(seen, [{ tabID: 'one', deltaY: -300 }, '@e1', '@e2', 'one']);
+  browser.click = () => { throw new Error('permission denied'); };
+  await assert.rejects(run({ browser }), /permission denied/);
+  assert.equal(seen.length, 5);
+  hooks['execute.after'](event);
+});
+
 test('missing browser, abort and unrelated scripts do not poison later calls', async () => {
   const hooks = {};
   const hook = async (name, fn) => { hooks[name] = fn; };

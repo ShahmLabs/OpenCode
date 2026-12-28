@@ -20,7 +20,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { checkCall, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
+import { checkCall, checkHandoff, recordResult, workflow } from '../../plugins/autoclassifier/workflow.js';
 import { pageContext, outcome, start, recoveryContext, restore, reconcile, checkpoint } from '../../plugins/autoclassifier/recovery.js';
 
 test('resuming a web task removes legacy desktop fallback and preserves explicit choices', () => {
@@ -205,6 +205,35 @@ test('a Code Mode reference error is terminal even when it mentions setTimeout',
   assert.deepEqual(state.recovery.pending, {});
   for (const message of ['TimeoutError: navigation', 'Operation timed out', 'ETIMEDOUT'])
     assert.equal(outcome({ ...failed, error: { message } }), 'timed out');
+});
+
+test('a rejected scroll does not strand a job or end unfinished work after a successful read', async () => {
+  const state = workflow('Enable the three MCP servers');
+  const input = { tabID: 'one', amount: 300 };
+  const script = { tool: 'execute', id: 'scroll', input: { code: 'await tools.browser.scroll({tabID,amount:300})' } };
+  start(state, script);
+  start(state, { tool: 'browser_scroll', id: 'nested', input });
+  recordResult(state, { ...script, status: 'completed', result: {
+    metadata: { error: true, toolCalls: [{ tool: 'browser.scroll', input, status: 'error' }] },
+    content: [{ type: 'text', text: 'Error: Invalid arguments for tool "browser_scroll"' }],
+  } });
+  assert.deepEqual(state.recovery.pending, {});
+  recordResult(state, { tool: 'browser_snapshot', input: { tabID: 'one' }, status: 'completed', result: {} });
+  const replies = [];
+  const idle = (s, text) => checkHandoff({
+    context: async () => [{ type: 'assistant', content: [{ type: 'text', text }] }],
+    synthetic: async event => replies.push(event),
+  }, 'session', s, async () => undefined);
+  const incomplete = 'The call failed. The servers still need to be added.';
+  await idle({ ...state, controlStopped: true }, incomplete);
+  await idle({ ...state, goal: 'Why did enable fail?' }, incomplete);
+  await idle({ ...state }, 'Failed earlier, recovered. All three are enabled.');
+  await idle({ ...state }, 'No changes made. Permission denied.');
+  assert.equal(replies.length, 0);
+  await idle(state, incomplete);
+  await idle(state, incomplete);
+  assert.equal(replies.length, 1);
+  assert.equal(replies[0].resume, true);
 });
 
 test('invalid wait arguments are terminal even when the schema lists timeout', async () => {

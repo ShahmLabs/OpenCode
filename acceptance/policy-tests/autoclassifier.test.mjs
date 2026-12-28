@@ -794,6 +794,16 @@ test('expired reviews close only their own request and return control without pe
   assert.equal((await before('pwd')).tool, 'shell');
 });
 
+test('a missing PostgreSQL column prompts schema inspection before another query', async t => {
+  const { hooks, before, context } = await setup(t, 'ALLOW');
+  const query = await before('psql -c "SELECT missing FROM sample"');
+  await hooks['execute.after']({ ...query, status: 'completed',
+    result: { metadata: { exit: 1 }, content: [{ type: 'text', text: 'ERROR: column "missing" does not exist' }] } });
+  const next = { ...context, system: [] };
+  await hooks.context(next);
+  assert.match(JSON.stringify([next.system, next.messages]), /read-only column listing/);
+});
+
 test('an unchanged PowerShell parser failure is stopped before another review', async t => {
   const { hooks, before, calls } = await setup(t, 'ALLOW');
   const command = 'echo <<END';
@@ -1339,6 +1349,30 @@ test('explicit JSON nulls can report inaccessible sources without a second reply
       synthetic: async event => replies.push(event),
     }, 'session', state, nudge);
     assert.equal(replies.length, expected);
+  }
+});
+
+test('idle resumes an abandoned browser change once and respects completed work and denials', async t => {
+  const { hooks, calls, context } = await setup(t, 'ALLOW');
+  const sessionID = context.sessionID;
+  const idle = () => hooks['experimental.idle']({ sessionID, background: [] });
+  for (const [reply, error, expected] of [
+    ['I did not do anything. The three switches are still disabled.', '[browser.stale_ref] detached', 1],
+    ['The first click failed. All three switches are now enabled.', '[browser.stale_ref] detached', 0],
+    ['The switches are still disabled.', 'Permission denied', 0],
+  ]) {
+    const goal = 'Enable three switches in the built-in browser';
+    await hooks.prompt({ sessionID, prompt: { text: goal } });
+    await hooks.context({ ...context, system: [], messages: [{ role: 'user', content: [{ type: 'text', text: goal }] }] });
+    const event = { sessionID, id: 'click', tool: 'execute', input: { code: 'await tools.browser.click({tabID:"one",ref:"@e1"})' } };
+    await hooks['execute.before'](event);
+    assert.equal(event.tool, 'execute');
+    await hooks['execute.after']({ ...event, status: 'error', error: { message: error } });
+    hooks.history = [{ type: 'assistant', content: [{ type: 'text', text: reply }] }];
+    calls.length = 0;
+    await idle();
+    await idle();
+    assert.equal(calls.filter(c => typeof c === 'string' && c.includes('still incomplete')).length, expected);
   }
 });
 
