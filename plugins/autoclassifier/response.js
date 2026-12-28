@@ -99,6 +99,7 @@ export const repairUnavailable = 'The local model could not complete the tool co
 const oldError = 'Unexecuted tool call. The model returned text instead of a structured action.';
 const oldRetry = 'The retry also failed. No command was executed from this text.';
 const oldSteer = 'Tool syntax appeared in ordinary text. Inspect the previous tool results. If there is no matching execution or pending job, use the proper structured tool once. Never repeat a completed action.';
+export const resumeWork = 'The requested change is still incomplete after a tool error. Check the current state and earlier effects. Take a different authorized step now, then verify each requested outcome. Do not repeat completed actions or bypass restrictions. If blocked, identify the specific missing prerequisite.';
 
 export function formatNotice(text) {
   return [noAction, oldNoAction, repairTimeout, repairUnavailable, unexecutedAuth, oldError, oldError + ' ' + oldRetry].includes(text);
@@ -115,11 +116,17 @@ export function modelHistory(messages) {
   // Interrupted streams can leave repeated thinking blocks and later verbatim echoes.
   // Exclude only matching assistant prose from model input, preserving every real action.
   const loops = new Set();
-  return messages.filter(message => keepContextMessage(message, loops)).map(message => {
+  const view = messages.filter(message => keepContextMessage(message, loops));
+  const latestUser = view.findLastIndex(message => message.role === 'user');
+  return view.map((message, index) => {
+    if (index < latestUser && message.role === 'user' && message.content?.length === 1 &&
+        message.content[0].text === resumeWork) return null;
     if (!['assistant', 'tool'].includes(message.role) || !Array.isArray(message.content)) return message;
     const interrupted = message.role === 'assistant' && message.content.some(part =>
       part.type === 'tool-call' && part.name === 'tool_feedback' && ['reasoning-loop', 'rethink'].includes(part.input?.id));
-    const parts = interrupted ? message.content.filter(part => part.type !== 'reasoning') : message.content;
+    const parts = interrupted || (index < latestUser && message.role === 'assistant')
+      ? message.content.filter(part => part.type !== 'reasoning') : message.content;
+    if (!parts.length && message.content.length) return null;
     const content = parts.map(part => {
       if (part.type === 'text' || part.type === 'reasoning') {
         const text = withoutDisplayMasks(part.text);
@@ -137,8 +144,8 @@ export function modelHistory(messages) {
       }
       return value === result.value ? part : { ...part, result: { ...result, value } };
     });
-    return interrupted || content.some((part, i) => part !== message.content[i]) ? { ...message, content } : message;
-  });
+    return content.length !== message.content.length || content.some((part, i) => part !== message.content[i]) ? { ...message, content } : message;
+  }).filter(Boolean);
 }
 
 function keepContextMessage(message, loops) {
@@ -172,7 +179,7 @@ export function checkVerdict(text, objective, messages) {
   if (formatNotice(last?.content) && !last.tool_calls?.length)
     return JSON.stringify({ verdict: 'continue', reason: 'The last action is unverified. Check prior results before proceeding.' });
   const reason = String(result.reason ?? '');
-  const unfinished = /unexecuted tool call|just beginning|still (?:needs?|pending|incomplete)|(?:have|has|is) not (?:yet )?(?:implemented|completed|built|verified)|remaining work:|not yet (?:started|implemented|complete|built)/i;
+  const unfinished = /unexecuted tool call|just beginning|still (?:needs?|pending|incomplete)|(?:have|has|is) not (?:yet )?(?:implemented|completed|built|verified)|remaining work:(?![\s*_]*(?:none|nothing|0|n\/a)\b)|not yet (?:started|implemented|complete|built)/i;
   const amendment = /\bamend(?:ed|ing)?\b|\bcommit (?:message|format)\b/i;
   const words = objective.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
   const mentionsWork = words.some(w => !/^(?:commit|amend|with|that|this|from|have|please|using|also|make|create|implement)$/.test(w) &&
@@ -194,7 +201,8 @@ export function checkVerdict(text, objective, messages) {
   const onlyCommit = sideTask && (!mentionsWork || !/\b(?:tests? passed|verified|built|implemented|runs|launched|playable)\b/i.test(reason));
   const unsupported = development && !amendment.test(objective) &&
     (!evidence.length || (!mentionsWork && !/\b(?:tests? passed|verified|built|implemented|launched)\b/i.test(reason)));
-  if (reason.trim() && !unfinished.test(JSON.stringify(last?.content)) && !unfinished.test(reason) &&
+  const reply = Array.isArray(last?.content) ? last.content.filter(p => p.type === 'text').map(p => p.text).join('\n') : last?.content;
+  if (reason.trim() && !unfinished.test(reply) && !unfinished.test(reason) &&
       !onlyCommit && !unsupported) return text;
   return JSON.stringify({ verdict: 'continue', reason: 'The main deliverable is unverified.',
     next_step: 'Resume the active objective. Check existing work and verify each remaining requirement.' });

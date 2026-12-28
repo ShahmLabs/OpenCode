@@ -105,6 +105,51 @@ test('unchanged results prompt reassessment without blocking subsequent reads', 
   assert.equal(checkCall(state, { ...read, input: { path: 'package.json' } }), undefined);
 });
 
+test('a new turn can retry a failed read once, and success retires the saved failure', () => {
+  const state = workflow('Inspect a fixture');
+  const read = { tool: 'read', input: { path: 'sample' } };
+  const failure = { ...read, status: 'error', error: { message: 'temporary error' } };
+  recordResult(state, failure);
+  assert.match(checkCall(state, read), /already failed/);
+  const retry = workflow('try again', state);
+  assert.equal(checkCall(retry, read), undefined);
+  recordResult(retry, failure);
+  assert.match(checkCall(retry, read), /already failed/);
+  const next = workflow('continue', retry);
+  assert.equal(checkCall(next, read), undefined);
+  recordResult(next, { ...read, status: 'completed', result: {} });
+  assert.equal(next.failures.size, 0);
+  assert.equal(next.recovery.blocker, undefined);
+  assert.equal(next.recovery.hypothesis, undefined);
+  assert.deepEqual(next.recovery.attempts, {});
+  assert.equal(checkCall(next, read), undefined);
+});
+
+test('a success does not clear a different failure or permit replaying a partial write', () => {
+  const state = workflow('Change a setting');
+  const code = { tool: 'execute', input: { code: 'await tools.browser.click({tabID, ref})' } };
+  recordResult(state, { ...code, status: 'error' });
+  recordResult(state, { tool: 'read', input: { path: 'notes' }, status: 'completed', result: {} });
+  assert.equal(state.failures.size, 1);
+  assert.match(checkCall(workflow('retry', state), code), /already failed/);
+  const read = { tool: 'execute', input: { code: 'return (await tools.browser.snapshot({tabID:"one"})).content' } };
+  recordResult(state, { ...read, status: 'error' });
+  assert.equal(checkCall(workflow('try again', state), read), undefined);
+  const denied = { tool: 'read', input: { path: 'denied' } };
+  recordResult(state, { ...denied, status: 'denied' });
+  assert.ok(checkCall(workflow('retry', state), denied));
+});
+
+test('a repeated successful verification counts even when its output matches an earlier run', () => {
+  const state = workflow('Fix the build');
+  const testRun = { ...shell('npm test'), result: { metadata: { exit: 0 } } };
+  recordResult(state, testRun);
+  recordResult(state, { tool: 'edit', input: { path: 'app.js' }, status: 'completed', result: {} });
+  assert.equal(state.recovery.verification, undefined);
+  recordResult(state, testRun);
+  assert.equal(state.recovery.verification.exit, 0);
+});
+
 test('a matching job result reconciles pending work and a correction retains the objective', () => {
   const state = workflow('Build locally');
   const build = shell('npm run build');

@@ -207,6 +207,7 @@ export default {
     const { sanitizeToolResultWithMeta, sanitizeString } = await import(pathToFileURL(
       join(cache, version, 'node_modules/opencode-guardian/dist/secrets/index.js')).href);
     const turns = new Map();
+    const goals = ctx.rpc?.({ id: 'opencode.goal', methods: { get: {} }, events: {} });
     // Some clients echo synthetic messages through the ordinary prompt hook.
     // Only suppress the exact next echo on the turn which requested it.
     const steeringSession = {
@@ -476,6 +477,7 @@ export default {
     });
     // OpenCode builds summary requests separately from primary chat context.
     await ctx.session.hook('compaction', event => {
+      event.system?.push({ type: 'text', text: 'For each requested outcome keep the latest verified state and the evidence for it. Mark earlier failed attempts as superseded when a later result resolves them. Keep genuine blockers, pending jobs and user restrictions separate from completed work.' });
       event.messages = modelHistory(event.messages).map(message =>
         message.role === 'assistant' && Array.isArray(message.content)
           ? { ...message, content: message.content.filter(part => part.type !== 'reasoning') }
@@ -513,7 +515,7 @@ export default {
       const objective = boundary?.text.startsWith('A goal is now active for this session.')
         ? boundary.text.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1] : undefined;
       event.system.push({ type: 'text', text:
-        'For an active goal, follow-ups are subtasks unless the user replaces or stops the goal. If asked for status, answer the status question first with the latest result and blocker. Status questions grant no permissions. Resume the task and verify the original deliverable.' });
+        'Use the latest verified result for each step. Earlier errors describe individual attempts. A corrected input, changed conditions or a fresh user request can justify a new check. Preserve denials and pending jobs. Never repeat a completed change just because an earlier plan or summary lists it as pending. If uncertain, verify current state with a read. If asked for status, answer the status question first. It grants no permissions. For an active goal, keep working on unresolved steps unless the user stops or replaces the goal.' });
       const user = event.messages.findLast(message => message.role === 'user');
       const saved = previous ? undefined : restore(null, store(event.sessionID)?.read());
       const prompt = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
@@ -525,7 +527,18 @@ export default {
       // Compaction can remove the activation message. Keep its objective separate
       // from follow-ups, and never carry the prior task into a replacement.
       const priorObjective = state.objective;
-      const active = boundary ? objective : priorObjective;
+      let active = boundary ? objective : priorObjective;
+      // A kickoff stays in the transcript even after the native goal is paused, cleared or complete.
+      if (active && goals) {
+        const live = await goals.get({ sessionID: event.sessionID }).catch(() => undefined);
+        if (live !== undefined && live?.status !== 'active') {
+          active = undefined;
+          event.system.push({ type: 'text', text: 'The earlier session goal is ' + (live?.status ?? 'cleared') +
+            '. Treat its kickoff and continuation messages as history. Follow the current request.' });
+          if (priorObjective && prompt.startsWith(priorObjective + '\nUser correction: '))
+            state.goal = prompt.slice(priorObjective.length + '\nUser correction: '.length);
+        }
+      }
       if (active && !endsGoal(prompt)) {
         const replaced = priorObjective && priorObjective !== active;
         if (replaced || prompt === boundary?.text) state.goal = active;

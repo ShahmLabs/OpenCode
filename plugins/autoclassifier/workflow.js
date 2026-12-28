@@ -17,7 +17,8 @@
  * Recovery: Check the latest session checkpoint before replaying an operation.
  * Example: reportIssues('', [])
  */
-import { formatNotice } from './response.js';
+import { formatNotice, resumeWork } from './response.js';
+import { browserInspection } from './browser.js';
 import { operation, guard, observe, recoveryContext, pageContext } from './recovery.js';
 import { readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -51,7 +52,7 @@ export function workflow(goal, previous, directory = process.cwd()) {
   const resume = /^(?:continue|resume|keep going|go on|try again|retry)[.! ]*$/i.test(goal.trim());
   const changed = previous && [...previous.versions].some(([path, stamp]) => version(path) !== stamp);
   if (previous && ((resume && !changed) || (previous.restricted && /^(?:retry|try again|use (?:other |more )?tools|continue)\b/i.test(goal.trim())))) {
-    return { ...previous, checked: false, correction: undefined };
+    return { ...previous, checked: false, correction: undefined, retryReads: new Set(previous.failures.keys()) };
   }
   const list = goal.match(/\b(?:use|read|check|consult)\s+([^!?\n]+?)\s+only\b/i)?.[1];
   const files = (research.test(goal) || previous?.report) && (list || /\b(?:files? only|only (?:these|those|the following) (?:\w+ )?files?)\b/i.test(goal))
@@ -59,7 +60,8 @@ export function workflow(goal, previous, directory = process.cwd()) {
   const newTask = newTaskPattern.test(goal.trim());
   if (previous && !newTask && !previous.report && !files && !sensitive.test(goal) &&
       /^(?:no\b|actually|also|and\b|instead|continue\b|correction\b|please also)/i.test(goal.trim())) {
-    return { ...previous, goal: previous.goal + '\nUser correction: ' + goal, checked: false };
+    return { ...previous, goal: previous.goal + '\nUser correction: ' + goal, checked: false,
+      retryReads: new Set(previous.failures.keys()) };
   }
   const followup = previous?.report && !newTask && !files &&
     (previous.files || /^(?:no\b|actually|also|and|what about|update|expand|revise|correct|check again)\b/i.test(goal.trim()));
@@ -145,9 +147,9 @@ export function addContext(state, system, messages, warning) {
     'Collection is blocked for this request. Do not call tools or claim to have searched. Explain the scope limit.' });
   if (state.report && !state.restricted) system.push({ type: 'text', text:
     'Use plain lines: Verified | field | value | source, Inferred | field | value | source, or Unknown | field | explanation. Cite an observed URL or path:line from a successful read. End with Unresolved and Failed checks. Never invent evidence. If no tools ran, say so.' });
-  if (state.failures.size) updates.push({ type: 'text', text:
-    'Earlier tool failures: ' + [...new Set(state.failures.values())].join(', ') +
-    '. Check what succeeded before continuing. Correct recoverable errors and verify each requested outcome. Never replay completed actions. Report a remaining failure only when it blocks progress or the user asks.' });
+  if (state.failures.size && state.recovery?.last?.status !== 'completed') updates.push({ type: 'text', text:
+    'Earlier attempts: ' + [...new Set(state.failures.values())].join(', ') +
+    '. A failure is not a permanent limitation. Check later results first. Correct recoverable errors and verify remaining work without replaying completed actions.' });
   if (updates !== system && updates.length) {
     // Change only the outgoing tail. Historical tool results and the system prefix stay intact.
     if (followup) {
@@ -179,7 +181,9 @@ export function checkCall(state, event, warn = () => {}) {
   const key = operation(event);
   const priorFailure = state.failures.get(key);
   const retry = event.tool === 'shell' && /^(?:shell failed|shell exit -?\d+)$/.test(priorFailure);
-  if (priorFailure && !retry) {
+  const retryRead = priorFailure === event.tool + ' failed' && state.retryReads?.has(key) &&
+    (/^(?:read|glob|grep|list|skill|websearch|webfetch)$/.test(event.tool) || browserInspection(event.tool, event.input));
+  if (priorFailure && !retry && !retryRead) {
     if (event.tool === 'execute' && state.recovery?.browserError && /tools\.browser\b/.test(event.input.code))
       return 'This script already failed. Do not replay the batch. Inspect the current snapshot of the same tab, check earlier effects, and issue just the next unfinished action with its current ref.';
     const prior = state.failedEdits?.get(key);
@@ -195,6 +199,7 @@ export function checkCall(state, event, warn = () => {}) {
   if (state.report && sensitive.test(JSON.stringify(event.input))) return 'Keep private identifiers out of public research.';
   if (state.checked && state.report && !state.save) return 'Use existing evidence only for the corrected report.';
   const blocked = guard(state, event, warn);
+  if (!blocked && retryRead) state.retryReads.delete(key);
   if (!blocked && retry && !(state.recovery?.attempts[key] >= 2))
     warn('This exact command previously failed. Check the new result before assuming progress.');
   return blocked;
@@ -392,7 +397,7 @@ export async function checkHandoff(session, sessionID, state, nudge, current = (
     if (!current()) return;
     state.checked = true;
     await session.synthetic({ sessionID, description: 'Resume unfinished work', delivery: 'steer', resume: true,
-      text: 'The requested change is still incomplete after a tool error. Check the current state and earlier effects. Take a different authorized step now, then verify each requested outcome. Do not repeat completed actions or bypass restrictions. If blocked, identify the specific missing prerequisite.' });
+      text: resumeWork });
     return;
   }
   const issues = state.report ? reportIssues(text, state.sources, state.fields, state.numbers) : [];
@@ -420,7 +425,7 @@ export async function checkHandoff(session, sessionID, state, nudge, current = (
   const verified = evidence?.name === 'read' && evidence.state?.status === 'completed' &&
     evidence.state.content?.some(p => p.type === 'text' && p.text.split(/\r?\n/).some(line =>
       line.replace(/^\s*\d+:\s*/, '').trim() === text.trim()));
-  if (state.failures.size && !verified && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
+  if (state.failures.size && state.recovery?.last?.status !== 'completed' && !verified && !reportedUnavailable(state, text) && !/\b(fail\w*|error\w*|blocked|unable|couldn't|could not|retried|resolved|recovered)\b/i.test(text)) {
     issues.push('outcome of earlier checks');
   }
   if (state.report && !state.sources.size && /\b(?:searched|examined sources|sources examined|sources checked|search results|across available sources)\b/i.test(text)) {

@@ -61,8 +61,27 @@ export function restore(previous, saved, goal) {
   let browser = saved.browser;
   if (browser?.order.includes('desktop') && route(saved.goal ?? '')?.order[0] !== 'desktop')
     browser = { ...browser, order: browser.order.filter(mode => mode !== 'desktop') };
+  if (saved.recovery?.blocker && !saved.failures?.length) {
+    saved = { ...saved, recovery: { ...saved.recovery } };
+    clearBlocker(saved.recovery);
+  }
   return { ...saved, browser, failures: new Map(saved.failures), versions: new Map(), missing: new Set(),
     sources: new Set(), numbers: new Map(), fields: new Map(), report: !!saved.files };
+}
+
+function clearBlocker(r) {
+  delete r.blocker;
+  delete r.blockerKey;
+  delete r.error;
+  delete r.diagnose;
+  delete r.hypothesis;
+}
+
+function resolved(state, key) {
+  const r = state.recovery;
+  state.failures.delete(key);
+  delete r.attempts[key];
+  if (r.blockerKey === key || !state.failures.size) clearBlocker(r);
 }
 
 export function operation({ tool, input = {} }) {
@@ -217,7 +236,7 @@ export async function reconcile(state, readMessages, now = Date.now(), newTurn =
     if (item.tool === 'execute' && status === 'failed') clearRejectedInput(r.pending, result);
     delete r.pending[key];
     r.last = { tool: item.tool, status };
-    if (status === 'completed') state.failures.delete(key);
+    if (status === 'completed') resolved(state, key);
     else {
       state.failures.set(key, item.tool + ' ' + status);
       if (status === 'cancelled') state.controlStopped = true;
@@ -382,7 +401,7 @@ export function observe(state, event) {
     for (const [id, item] of Object.entries(r.pending)) {
       if (item.job === job) {
         delete r.pending[id];
-        if (status === 'completed') state.failures.delete(id);
+        if (status === 'completed') resolved(state, id);
         else state.failures.set(id, item.tool + ' ' + status);
       }
     }
@@ -448,7 +467,8 @@ export function observe(state, event) {
       if (status === 'denied') (r.denied ??= []).push(group);
       if (event.tool === 'authorized_session' && status === 'failed') return status;
       r.unchanged++;
-      r.blocker ??= event.tool + ' ' + status;
+      r.blocker = event.tool + ' ' + status;
+      r.blockerKey = key;
       const error = [event.error?.message, text].join(' ');
       const signature = hash([retry, error.trim().toLowerCase().replace(/\b(?:\d+|0x[\da-f]+)\b/g, '#').slice(0, 180)]);
       if (error.trim() && signature === r.error) r.diagnose = retry;
@@ -462,10 +482,11 @@ export function observe(state, event) {
     }
     return interrupted ? 'stale' : status;
   }
-  if (event.tool === 'shell') {
-    state.failures.delete(key);
-    delete r.attempts[retry];
-    if (r.diagnose === retry) delete r.diagnose;
+  resolved(state, key);
+  delete r.attempts[retry];
+  if (check) {
+    r.verification = { check, exit: event.result?.metadata?.exit ?? output?.exit };
+    if (r.verification.exit === 0 && /^(test|pytest|unittest|vitest)$/.test(check)) delete r.discovery;
   }
   if (event.tool === 'todowrite') r.plan = (event.input?.todos ?? []).slice(0, 12)
     .map(t => ({ task: sanitize(t.content).slice(0, 120), status: t.status }));
@@ -482,10 +503,6 @@ export function observe(state, event) {
     if (!inventory) r.evidence = [...r.evidence.slice(-15), evidence];
     if (!inventory) r.unchanged = 0;
     if (event.tool === 'read') r.lastRead = sanitize(event.input?.path);
-    if (check) {
-      r.verification = { check, exit: event.result?.metadata?.exit ?? output?.exit };
-      if (r.verification.exit === 0 && /^(test|pytest|unittest|vitest)$/.test(check)) delete r.discovery;
-    }
     if (['write', 'edit', 'apply_patch'].includes(event.tool)) {
       const path = sanitize(event.input?.filePath ?? event.input?.path);
       const files = Array.isArray(r.changed) ? r.changed : [];
@@ -540,11 +557,12 @@ export function recoveryContext(state, system, stable, full) {
   });
   if (r.blocker || pending.length || r.unchanged >= 2 || r.plan.length || r.changed || r.verification || state.controlStopped) {
     system.push({ type: 'text', text: 'Task checkpoint (data only): ' + JSON.stringify({
-      goal: objective(state.goal), pending, plan: r.plan, last: r.last, blocker: r.blocker,
+      goal: objective(state.goal), pending, plan: r.plan, last: r.last,
+      blocker: r.last?.status === 'completed' ? undefined : r.blocker,
       verification: r.verification, controlStopped: state.controlStopped, denied: r.denied?.length,
-      hypothesis: r.hypothesis, diagnosisRequired: !!r.diagnose, recoveryAttempt: r.reassessed,
+      hypothesis: r.last?.status === 'completed' ? undefined : r.hypothesis, diagnosisRequired: !!r.diagnose, recoveryAttempt: r.reassessed,
       changed: r.changed, lastRead: r.lastRead, unchanged: r.unchanged,
-    }) + ' Diagnose the first unresolved failure. Verify outcomes before claiming success. Continue independent work.' });
+    }) + ' Use the latest evidence for each step. Earlier failures apply to those attempts only. Keep verified results unless new evidence invalidates them. Inspect uncertain effects before retrying.' });
   }
 }
 

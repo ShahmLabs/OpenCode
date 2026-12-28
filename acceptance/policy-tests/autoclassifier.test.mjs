@@ -21,7 +21,7 @@ import classifier from '../../plugins/autoclassifier/index.js';
 import { createPolicy } from '../../plugins/autoclassifier/policy.js';
 import shellPolicy from '../../policies/ShellPolicy.mjs';
 import { createServer } from 'node:http';
-import { reviewObjective, checkVerdict, filterStream, modelHistory, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
+import { reviewObjective, checkVerdict, filterStream, modelHistory, prepareCalls, noAction, repairTimeout, repairUnavailable, resumeWork } from '../../plugins/autoclassifier/response.js';
 import { outcome } from '../../plugins/autoclassifier/recovery.js';
 import { addContext, checkCall, checkHandoff, recordResult, reportIssues, workflow } from '../../plugins/autoclassifier/workflow.js';
 
@@ -62,7 +62,7 @@ test('live 4B separates formatted output from code execution and destructive red
     assert.match(unknown.reason, /execution/);
   });
 
-async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
+async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M', rpc) {
   const hooks = { history: [] };
   const tools = { skill: { input: {} }, question: { options: {} }, subagent: { options: {} } };
   const hook = async (name, fn) => { hooks[name] = fn; };
@@ -87,6 +87,7 @@ async function setup(t, answer, reviewer = 'qwen3.5:4b-q4_K_M') {
     return Response.json({ message: { content: answer } });
   });
   t.after(await classifier.setup({
+    rpc,
     tool: { hook, transform: async transform => transform({
       get: name => tools[name],
       update: (name, update) => update(tools[name]),
@@ -500,6 +501,20 @@ test('model history removes interrupted cycles and exact echoes but keeps eviden
   const saved = structuredClone(history);
   assert.deepEqual(modelHistory(history), [user, action, result, answer, code]);
   assert.deepEqual(history, saved);
+});
+
+test('past reasoning and expired recovery prompts do not compete with later verified work', () => {
+  const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
+  const thinking = { type: 'reasoning', text: 'Probably impossible' };
+  const action = { type: 'tool-call', name: 'read', id: 'a' };
+  const result = { role: 'tool', content: [{ type: 'tool-result', id: 'a', result: { type: 'text', value: 'verified' } }] };
+  const answer = { role: 'assistant', content: [{ type: 'text', text: 'Complete.' }] };
+  const history = [user('Fix issue'), { role: 'assistant', content: [thinking] }, user(resumeWork),
+    { role: 'assistant', content: [thinking, action] }, result, answer, user('What changed?')];
+  const original = structuredClone(history);
+  assert.deepEqual(modelHistory(history), [history[0], { role: 'assistant', content: [action] }, result, answer, history.at(-1)]);
+  assert.deepEqual(modelHistory(history.slice(0, 3)).at(-1), user(resumeWork));
+  assert.deepEqual(history, original);
 });
 
 test('repeated shell sequences steer without cancelling, changing tools or replaying command text', async t => {
@@ -1004,6 +1019,15 @@ test('goal context survives steering without duplicating its text', async t => {
   await hooks.context(context);
   await before('npm test');
   assert.equal(calls[0].goal, objective + '\nUser correction: Amend my commit');
+});
+
+test('a verified goal with no remaining work stays complete', () => {
+  const done = JSON.stringify({ verdict: 'done', reason: 'Build verified. Remaining work: none.' });
+  const messages = [{ role: 'tool', content: 'Build passed' },
+    { role: 'assistant', content: '**Remaining work:**\nNone.' }];
+  assert.equal(checkVerdict(done, 'Fix the build', messages), done);
+  messages[1].content = 'Remaining work: fix the last test.';
+  assert.equal(JSON.parse(checkVerdict(done, 'Fix the build', messages)).verdict, 'continue');
 });
 
 test('a side task cannot finish an active development objective', () => {
@@ -2582,6 +2606,24 @@ function goalMessage(objective) {
   return { role: 'user', content: [{ type: 'text',
     text: 'A goal is now active for this session.\n<untrusted_objective>' + objective + '</untrusted_objective>' }] };
 }
+
+test('a completed native goal cannot turn the next request into unfinished work', async t => {
+  let status = 'active';
+  const { hooks, context, calls, before } = await setup(t, 'ALLOW', undefined, definition => {
+    assert.equal(definition.id, 'opencode.goal');
+    return { get: async () => ({ status }) };
+  });
+  context.messages = [goalMessage('Build a game')];
+  await hooks.context(context);
+  status = 'complete';
+  const text = 'Review the changelog';
+  await hooks.prompt({ sessionID: context.sessionID, prompt: { text } });
+  context.messages.push({ role: 'user', content: [{ type: 'text', text }] });
+  await hooks.context(context);
+  await before('npm test');
+  assert.equal(calls[0].goal, text);
+  assert.match(JSON.stringify(context.system), /earlier session goal is complete/);
+});
 
 test('a new task retires an earlier goal even on subsequent turns', async t => {
   const { hooks, calls, context, before } = await setup(t, 'ALLOW');
