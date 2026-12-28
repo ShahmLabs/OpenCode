@@ -130,7 +130,7 @@
   "mcp": {
     "servers": {
       "labmcp": {"type": "local", "command": ["D:/Projects/LabMCP/.venv/Scripts/pythonw.exe", "-I", "-B", "D:/Projects/LabMCP/server.py"], "timeout": 1900000},
-      "flipper": {"type":"local","command":["C:/Users/LabUser/AppData/Local/Microsoft/WinGet/Packages/astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe/uv.exe","run","--script","D:/AI/OpenCode/Workspace/FlipperMcp/server.py"],"timeout":90000},
+      "flipper": {"type":"local","command":["uv","run","--script","D:/AI/OpenCode/Workspace/FlipperMcp/server.py"],"timeout":90000},
       "docs-mcp-server": {
         "type": "remote",
         "url": "http://127.0.0.1:6280/mcp",

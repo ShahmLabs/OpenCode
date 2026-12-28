@@ -20,7 +20,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os, { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import policy, { shellDecision, reviewedResource } from '../../ShellPolicy.mjs';
+import policy, { shellDecision, reviewedResource } from '../../policies/ShellPolicy.mjs';
 
 test.beforeEach(t => t.mock.method(os, 'freemem', () => 4 * 1024 ** 3));
 

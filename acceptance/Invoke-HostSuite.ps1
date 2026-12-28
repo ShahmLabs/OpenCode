@@ -86,12 +86,12 @@ $scopedEdits = @{ 'inventory-feed' = $inventoryFeedEditableFiles; broadcast = $b
 
 function Invoke-HeldOutVerification([string] $Case, [string] $Workspace, [string] $Output, [switch] $SingleModule) {
     if ($Case -in @('inventory-feed','broadcast')) {
-        $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.py").Path
+        $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/benchmarks/held-out-$Case.py").Path
         $image = 'python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89'
         docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --mount "type=bind,source=$Workspace,target=/lab,readonly" --mount "type=bind,source=$verifier,target=/check.py,readonly" --workdir /lab $image timeout -k 5 25 python -B /check.py 1> "$Output.txt" 2> "$Output.stderr.txt"
         return $LASTEXITCODE
     }
-    $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/held-out-$Case.test.mjs").Path
+    $verifier = (Resolve-Path -LiteralPath "$PSScriptRoot/benchmarks/held-out-$Case.test.mjs").Path
     $target = if ($SingleModule) { "/lab/$Case.mjs" } else { '/lab' }
     docker run --rm --pull never --network none --read-only --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 512m --env ACCEPTANCE_ROLLUP_MODULE=/lab/rollup.mjs --mount "type=bind,source=$Workspace,target=$target,readonly" --mount "type=bind,source=$verifier,target=/check.mjs,readonly" --workdir /lab $nodeImage timeout -k 5 25 node --test /check.mjs 1> "$Output.txt" 2> "$Output.stderr.txt"
     $LASTEXITCODE

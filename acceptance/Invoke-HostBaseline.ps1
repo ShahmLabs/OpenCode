@@ -216,7 +216,7 @@ try {
     New-Item -ItemType Directory -Path "$config/plugins" | Out-Null
     Copy-Item -Path "$base/config/opencode/plugins/*" -Exclude 'shell-policy.js','desktop-denial-policy.js' -Destination "$config/plugins" -Recurse
     if ($GuardianDesktopDenial) {
-        Copy-Item -LiteralPath "$PSScriptRoot/../DesktopDenialPolicy.mjs" -Destination "$config/plugins/desktop-denial-policy.js"
+        Copy-Item -LiteralPath "$PSScriptRoot/../policies/DesktopDenialPolicy.mjs" -Destination "$config/plugins/desktop-denial-policy.js"
     }
     if ($ReadOnlyFirstTurn) {
         Copy-Item -LiteralPath "$PSScriptRoot/verification/read-only-first-turn.mjs" -Destination "$config/plugins/read-only-first-turn.js"

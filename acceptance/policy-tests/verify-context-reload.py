@@ -220,7 +220,7 @@ if __name__ == "__main__":
     parser.add_argument("executable", type=Path)
     parser.add_argument("profile", type=Path)
     parser.add_argument("workspace", type=Path)
-    parser.add_argument("--watchdog", type=Path, default=Path(__file__).resolve().parents[2] / "Watch-OpenCode.ps1")
+    parser.add_argument("--watchdog", type=Path, default=Path(__file__).resolve().parents[2] / "watchdog" / "Watch-OpenCode.ps1")
     args = parser.parse_args()
     raise SystemExit(verify(args.executable.resolve(strict=True), args.profile.resolve(strict=True),
                             args.workspace.resolve(strict=True), args.watchdog.resolve(strict=True)))

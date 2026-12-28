@@ -27,7 +27,7 @@ import { route, integration, failure, controlError, readyOpera, browseStatus, in
 import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
-import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../ShellPolicy.mjs';
+import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../policies/ShellPolicy.mjs';
 import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';

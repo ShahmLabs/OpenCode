@@ -225,7 +225,7 @@ try {
     if ($EvaluateAdapter -or $CompareQueryValue -or $ComparePromptCache) {
         $runner = 'C:/Program Files/HomeLab/AWAC/Controller/state/native-residency/runtime/llama-server.exe'
         $benchmark = if ($ComparePromptCache -or $ShortMtpComparison -or $EvaluateWorkflowCoding) {
-            Get-Item -LiteralPath "$PSScriptRoot/verification/compare-packed-adapter.py"
+            Get-Item -LiteralPath "$PSScriptRoot/model-evaluation/compare-packed-adapter.py"
         } else {
             Get-Item -LiteralPath "$root/pilot/verification/ComparePackedAdapter.py"
         }

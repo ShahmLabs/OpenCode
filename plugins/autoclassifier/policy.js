@@ -1,5 +1,5 @@
 import { classify, generateNudge, reviewContent, timeout } from './review.js';
-import { shellDecision, shellRequest } from '../../ShellPolicy.mjs';
+import { shellDecision, shellRequest } from '../../policies/ShellPolicy.mjs';
 import { browserInspection } from './browser.js';
 
 // Only fixed scalar state fields. Filtering a complete dump may still expose secrets.

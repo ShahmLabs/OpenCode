@@ -1,7 +1,11 @@
 # Local OpenCode profile
 
-This profile connects OpenCode to the local AWAC service. Start with [configuration](profile/opencode.json), [plugins](profile/plugins) and the [Windows launcher](profile/OpenCode.cmd).
+This profile connects OpenCode to the local AWAC service. Start with [configuration](opencode.json), [plugins](plugins) and the [Windows launcher](OpenCode.cmd).
 
-Use [the profile directory](profile) as the working directory for setup and verification commands. Review [the operating notes](profile/README.md) before installing. They describe runtime paths, model selection and the local acceptance environment.
+Use the repository root as the working directory for setup and verification commands. Review [the operating notes](docs/README.md) before installing. They describe runtime paths, model selection and the local acceptance environment.
 
-[Acceptance checks](profile/acceptance) include tests that require a configured local service. Private workspace records, local skills and evaluation data are excluded from this public tree.
+[Acceptance checks](acceptance) include tests that require a configured local service. Private workspace records, local skills and evaluation data are excluded from this public tree.
+
+## Local setup
+
+Use the ignored .env file for the phone relay and paired device name. Copy [.env.example](.env.example) and replace the example addresses. The launcher expects uv on PATH or UV_EXE in its process environment. AGENTS.md and .opencode/skills are optional, local-only inputs. The watchdog, policies, build tools and MCP helpers have separate directories. Acceptance checks are grouped by policy, AWAC, benchmarks and model evaluation.

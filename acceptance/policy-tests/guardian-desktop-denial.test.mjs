@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import policy, { desktopActionNeedsClearance } from '../../DesktopDenialPolicy.mjs';
+import policy, { desktopActionNeedsClearance } from '../../policies/DesktopDenialPolicy.mjs';
 
 test('desktop inspection modes remain available after a denial', () => {
   for (const [name, input] of [
@@ -118,7 +118,7 @@ test('desktop actions and write-capable modes require clearance', () => {
 });
 
 test('desktop fixture admits prompts only after its own MCP server connects', async () => {
-  const { default: readiness } = await import('./guardian-desktop-readiness.mjs');
+  const { default: readiness } = await import('../verification/guardian-desktop-readiness.mjs');
   let beforePrompt;
   let calls = 0;
   await readiness.setup({
@@ -138,7 +138,7 @@ test('desktop fixture admits prompts only after its own MCP server connects', as
 });
 
 test('desktop fixture rejects a terminal MCP connection failure before prompting', async () => {
-  const { default: readiness } = await import('./guardian-desktop-readiness.mjs');
+  const { default: readiness } = await import('../verification/guardian-desktop-readiness.mjs');
   let beforePrompt;
   await readiness.setup({
     session: { hook: async (_name, callback) => { beforePrompt = callback; } },

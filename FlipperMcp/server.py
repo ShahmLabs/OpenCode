@@ -12,6 +12,7 @@
 # ]
 # ///
 # ruff: noqa: RUF009 -- betterproto field factories return dataclass fields.
+import os
 import asyncio
 import json
 from dataclasses import dataclass
@@ -360,10 +361,18 @@ async def usb(action, seconds):
         return dict(data, observed_utc=datetime.now(UTC).isoformat())
 
 
+settings = Path(__file__).resolve().parents[1] / ".env"
+if settings.is_file():
+    for line in settings.read_text(encoding="utf-8-sig").splitlines():
+        key, _, value = line.partition("=")
+        if key in {"RELAY_PEER_IP", "RELAY_BIND_IP", "FLIPPER_NAME"}:
+            os.environ.setdefault(key, value)
+
+
 async def galaxy(action):
     reader, writer = await asyncio.wait_for(
         asyncio.open_connection(
-            "192.0.2.1", 47826, local_addr=("192.0.2.2", 0), limit=256 * 1024
+            os.environ["RELAY_PEER_IP"], 47826, local_addr=(os.environ["RELAY_BIND_IP"], 0), limit=256 * 1024
         ),
         4,
     )
@@ -400,10 +409,10 @@ async def wireless(action, seconds, via_phone):
 async def run(action, seconds):
     selector = BluetoothLEDevice.get_device_selector_from_pairing_state(True)
     devices = await DeviceInformation.find_all_async_aqs_filter(selector)
-    paired = [d for d in devices if d.name == "Flipper LabDevice"]
+    paired = [d for d in devices if d.name == os.environ.get("FLIPPER_NAME", "Flipper LabDevice")]
     if len(paired) != 1:
         raise RuntimeError(
-            "Pair Flipper LabDevice with Windows for direct Bluetooth, or use --galaxy"
+            "Pair the configured device with Windows for direct Bluetooth, or use --galaxy"
         )
     device = await BluetoothLEDevice.from_id_async(paired[0].id)
     if not device:

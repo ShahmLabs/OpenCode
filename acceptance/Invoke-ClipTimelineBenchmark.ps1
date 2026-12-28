@@ -65,7 +65,7 @@ if (!$runner -or !$runner.residency_epoch) { throw 'The pinned 128K CUDA model m
 $fixture = Get-Content -LiteralPath "$PSScriptRoot/held-out/$Case.$extension" -Raw
 $task = Get-Content -LiteralPath "$PSScriptRoot/held-out/$Case-prompt.md" -Raw
 $checkName = if ($isPython) { "held-out-$Case.py" } else { "held-out-$Case.test.mjs" }
-$check = (Resolve-Path -LiteralPath "$PSScriptRoot/verification/$checkName").Path
+$check = (Resolve-Path -LiteralPath "$PSScriptRoot/benchmarks/$checkName").Path
 $prefix = if ($Case -eq 'clip-timeline') { 'clip-contract' } else { $Case }
 $report = (New-Item -ItemType Directory -Path (Join-Path $OutputRoot ($prefix + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss')))).FullName
 $variants = if ($Reverse) { 'boundary-review', 'control' } else { 'control', 'boundary-review' }

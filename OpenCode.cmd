@@ -32,21 +32,23 @@ set "OPENCODE_EXE=D:\AI\OpenCode\Runtime\node_modules\@opencode\cli-windows-x64-
 set "OPENCODE_PROFILE=%XDG_CONFIG_HOME%\opencode"
 if not exist "%OPENCODE_PROFILE%" mkdir "%OPENCODE_PROFILE%"
 if not exist "D:\AI\OpenCode\Runtime\ShellBudget\powershell.exe" (
-  call "%~dp0BuildShellBudget.cmd" || exit /b 1
+  call "%~dp0tools\BuildShellBudget.cmd" || exit /b 1
 )
 if not exist "%OPENCODE_PROFILE%\plugins" (
   mkdir "%OPENCODE_PROFILE%\plugins" || exit /b 1
 )
-fc /b "%~dp0SkillCatalog.mjs" "%OPENCODE_PROFILE%\plugins\skill-catalog.js" >nul 2>&1
-if errorlevel 1 copy /y "%~dp0SkillCatalog.mjs" "%OPENCODE_PROFILE%\plugins\skill-catalog.js" >nul || exit /b 1
-fc /b "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul 2>&1
-if errorlevel 1 copy /y "%~dp0ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul || exit /b 1
-fc /b "%~dp0DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul 2>&1
-if errorlevel 1 copy /y "%~dp0DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul || exit /b 1
-node "%~dp0SyncAWACContext.mjs" "%~dp0opencode.json" "%OPENCODE_PROFILE%\opencode.json" || exit /b 1
+fc /b "%~dp0policies\SkillCatalog.mjs" "%OPENCODE_PROFILE%\plugins\skill-catalog.js" >nul 2>&1
+if errorlevel 1 copy /y "%~dp0policies\SkillCatalog.mjs" "%OPENCODE_PROFILE%\plugins\skill-catalog.js" >nul || exit /b 1
+fc /b "%~dp0policies\ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul 2>&1
+if errorlevel 1 copy /y "%~dp0policies\ShellPolicy.mjs" "%OPENCODE_PROFILE%\plugins\shell-policy.js" >nul || exit /b 1
+fc /b "%~dp0policies\DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul 2>&1
+if errorlevel 1 copy /y "%~dp0policies\DesktopDenialPolicy.mjs" "%OPENCODE_PROFILE%\plugins\desktop-denial-policy.js" >nul || exit /b 1
+node "%~dp0watchdog\SyncAWACContext.mjs" "%~dp0opencode.json" "%OPENCODE_PROFILE%\opencode.json" || exit /b 1
+if exist "%~dp0AGENTS.md" (
 fc /b "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul 2>&1
 if errorlevel 1 copy /y "%~dp0AGENTS.md" "%OPENCODE_PROFILE%\AGENTS.md" >nul || exit /b 1
-if not exist "%OPENCODE_PROFILE%\skills\" mklink /J "%OPENCODE_PROFILE%\skills" "%~dp0.opencode\skills" >nul || exit /b 1
+)
+if exist "%~dp0.opencode\skills\" if not exist "%OPENCODE_PROFILE%\skills\" mklink /J "%OPENCODE_PROFILE%\skills" "%~dp0.opencode\skills" >nul || exit /b 1
 if /i "%~1"=="desktop" goto desktop
 if /i "%~1"=="service" if exist "%LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-cli.exe" set "OPENCODE_EXE=%LOCALAPPDATA%\Programs\ai.opencode.desktop\opencode-cli.exe"
 "%OPENCODE_EXE%" %*

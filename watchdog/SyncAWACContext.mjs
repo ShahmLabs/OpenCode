@@ -22,6 +22,8 @@ import { randomUUID } from 'node:crypto';
 
 const [source, destination, mode] = process.argv.slice(2);
 const config = JSON.parse(await readFile(source, 'utf8'));
+const flipper = config.mcp?.servers?.flipper;
+if (flipper && process.env.UV_EXE) flipper.command[0] = process.env.UV_EXE;
 const modelId = config.model.slice('ollama/'.length).split('#', 1)[0];
 const ollama = config.providers.ollama;
 const statusUrl = new URL('../api/ps', `${ollama.settings.baseURL}/`);
@@ -66,11 +68,11 @@ if (context === undefined) {
 context = Math.min(context, capacity);
 config.compaction.buffer = context === 131072 ? '15%' : '5%';
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
-const deferredTitle = new URL('./plugins/deferred-title/', import.meta.url).href;
-const classifier = new URL('./plugins/autoclassifier/', import.meta.url).href;
+const deferredTitle = new URL('../plugins/deferred-title/', import.meta.url).href;
+const classifier = new URL('../plugins/autoclassifier/', import.meta.url).href;
 config.plugins = [...new Set([...(config.plugins ?? []), deferredTitle, classifier])];
 if (context === 65536) {
-  const compaction = new URL('./plugins/compaction-64k/', import.meta.url).href;
+  const compaction = new URL('../plugins/compaction-64k/', import.meta.url).href;
   config.plugins = [...new Set([...(config.plugins ?? []), compaction])];
 }
 const next = `${JSON.stringify(config, null, 2)}\n`;

@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import classifier from '../../plugins/autoclassifier/index.js';
 import { createPolicy } from '../../plugins/autoclassifier/policy.js';
-import shellPolicy from '../../ShellPolicy.mjs';
+import shellPolicy from '../../policies/ShellPolicy.mjs';
 import { createServer } from 'node:http';
 import { reviewObjective, checkVerdict, filterStream, modelHistory, prepareCalls, noAction, repairTimeout, repairUnavailable } from '../../plugins/autoclassifier/response.js';
 import { outcome } from '../../plugins/autoclassifier/recovery.js';

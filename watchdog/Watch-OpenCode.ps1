@@ -21,9 +21,10 @@ ExitCodes: Check host or child process status on failure
 SideEffects: Watchdog log and service recovery
 Recovery: Stop both tasks before manual maintenance.
 #>
-$launcher = Join-Path $PSScriptRoot 'OpenCode.cmd'
+$workspaceRoot = Split-Path -Parent $PSScriptRoot
+$launcher = Join-Path $workspaceRoot 'OpenCode.cmd'
 $profileRoot = 'D:\AI\OpenCode\Runtime'
-$sourceProfile = Join-Path $PSScriptRoot 'opencode.json'
+$sourceProfile = Join-Path $workspaceRoot 'opencode.json'
 $activeProfile = Join-Path $profileRoot 'config/opencode/opencode.json'
 $contextSync = Join-Path $PSScriptRoot 'SyncAWACContext.mjs'
 $log = Join-Path $profileRoot 'watchdog.log'
