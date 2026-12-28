@@ -6,7 +6,7 @@ Session `ses_dab069763ffes9OB3ZrUZW71vp` ran for 241.19 seconds and reported 6,9
 
 ## Short 64K rerun
 
-The candidate loaded `unslop` and rewrote only `docs/noisy-readme.md`. It retained Node.js 22+, the random loopback port, both commands, the inventory operations, and the synthetic, in-memory data lifecycle. It also added an unnecessary `npm install` step to the dependency-free fixture. The run completed in 56.25 seconds with zero provider errors. `EXECUTION-TRACES/test19-20261208-163910`. [Resource measurements](../BENCHMARK-COMPARISON.md#commit-headroom-during-a-64k-run)
+The candidate loaded `unslop` and rewrote only `docs/noisy-readme.md`. It retained Node.js 22+, the random loopback port, both commands, the inventory operations, and the synthetic, in-memory data lifecycle. It also added an unnecessary `npm install` step to the dependency-free fixture. The run completed in 56.25 seconds with zero provider errors. `EXECUTION-TRACES/test19-20261208-163910`. Resource measurements are in the benchmark report omitted from this repository.
 
 The 128K export-verification run loaded `unslop` and timed out after 94.42 seconds without changing the fixture. It made repeated session administration calls. The regular runner still captured a sanitized export with 21 messages for the same session ID. The earlier scoped PASS remains based on the completed rewrite. Evidence is in `EXECUTION-TRACES/test19-20261208-193751`.
 
