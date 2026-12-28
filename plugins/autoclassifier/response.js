@@ -118,13 +118,19 @@ export function modelHistory(messages) {
   const loops = new Set();
   const view = messages.filter(message => keepContextMessage(message, loops));
   const latestUser = view.findLastIndex(message => message.role === 'user');
+  let recovering = false;
   return view.map((message, index) => {
-    if (index < latestUser && message.role === 'user' && message.content?.length === 1 &&
-        message.content[0].text === resumeWork) return null;
+    if (message.role === 'user') {
+      recovering = message.content?.length === 1 && message.content[0].text === resumeWork;
+      if (index < latestUser && recovering) return null;
+    }
     if (!['assistant', 'tool'].includes(message.role) || !Array.isArray(message.content)) return message;
     const interrupted = message.role === 'assistant' && message.content.some(part =>
       part.type === 'tool-call' && part.name === 'tool_feedback' && ['reasoning-loop', 'rethink'].includes(part.input?.id));
-    const parts = interrupted || (index < latestUser && message.role === 'assistant')
+    // Rewriting earlier tool calls on a steer invalidates the runner's cached prompt prefix.
+    const stale = index < latestUser && message.role === 'assistant' &&
+      (recovering || !message.content.some(part => part.type === 'tool-call'));
+    const parts = interrupted || stale
       ? message.content.filter(part => part.type !== 'reasoning') : message.content;
     if (!parts.length && message.content.length) return null;
     const content = parts.map(part => {

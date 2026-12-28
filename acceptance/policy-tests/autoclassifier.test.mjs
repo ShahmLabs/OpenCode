@@ -503,6 +503,19 @@ test('model history removes interrupted cycles and exact echoes but keeps eviden
   assert.deepEqual(history, saved);
 });
 
+test('steering preserves the cached tool history across successive user messages', () => {
+  const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
+  const history = [user('Inspect the project')];
+  for (const id of ['a', 'b']) {
+    history.push({ role: 'assistant', content: [
+      { type: 'reasoning', text: 'Check ' + id }, { type: 'tool-call', name: 'read', id },
+    ] }, { role: 'tool', content: [{ type: 'tool-result', id, result: { type: 'text', value: id } }] });
+    const before = modelHistory(history);
+    history.push(user('Check another file'));
+    assert.deepEqual(modelHistory(history).slice(0, -1), before);
+  }
+});
+
 test('past reasoning and expired recovery prompts do not compete with later verified work', () => {
   const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
   const thinking = { type: 'reasoning', text: 'Probably impossible' };
