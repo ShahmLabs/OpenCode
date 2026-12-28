@@ -123,6 +123,17 @@ function respond(event, delta, reason, usage) {
   event.response = new Response('data: ' + JSON.stringify(chunk) + '\n\ndata: [DONE]\n\n',
     { headers: { 'Content-Type': 'text/event-stream' } });
 }
+
+// Desktop grants the browser skill per attachment. Let OpenCode evaluate it again after reconnect.
+const browserSkillUnavailable = 'The built-in browser skill requires a Desktop connection to this session. Check tools.browser.tabs.list({}) once. If disconnected, report the connection blocker. Do not substitute shell, API calls or another browser.';
+const browserSkill = operation({ tool: 'skill', input: { id: 'browser' } });
+
+function browserAttached(state) {
+  if (state.recovery?.denied?.includes(browserSkill))
+    state.recovery.denied = state.recovery.denied.filter(key => key !== browserSkill);
+  if (state.failures.get(browserSkill) === 'skill denied') state.failures.delete(browserSkill);
+}
+
 function skip(event, reason) {
   event.tool = skippedTool;
   event.input = { id: reason };
@@ -507,6 +518,10 @@ export default {
       const saved = previous ? undefined : restore(null, store(event.sessionID)?.read());
       const prompt = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
       const state = previous?.state ?? { ...workflow(prompt, undefined, ctx.location?.directory), ...saved };
+      if (state.recovery?.denied?.includes(browserSkill) && event.system.some(part =>
+        part.type === 'text' && part.text.includes('<available_skills>') &&
+        (part.text.includes('<id>browser</id>') || part.text.includes('\nbrowser '))))
+        browserAttached(state);
       // Compaction can remove the activation message. Keep its objective separate
       // from follow-ups, and never carry the prior task into a replacement.
       const priorObjective = state.objective;
@@ -659,6 +674,8 @@ export default {
       const blocked = checkCall(turn.state, event, warning => { turn.warning = warning; });
       if (blocked) {
         if (turn.state.files) throw new Error(blocked);
+        if (reviewKey === browserSkill && turn.state.recovery?.denied?.includes(browserSkill))
+          return stopCall(browserSkillUnavailable);
         return skip(event, blocked);
       }
       const stale = () => turns.get(sessionID) !== turn || event.signal?.aborted ||
@@ -800,6 +817,7 @@ export default {
         const browser = turn.state.browser;
         const connected = inventoryConnection(event);
         if (browser?.order[0] === 'builtin' && connected === true) {
+          browserAttached(turn.state);
           turn.nativeBrowser = true;
           delete browser.detached;
           delete browser.probed;
@@ -822,6 +840,9 @@ export default {
         turn.warning = 'The named container does not exist. Check the current project’s running containers before retrying. Never guess a replacement.';
       }
       recordResult(turn.state, event);
+      if (event.tool === 'skill' && event.input?.id === 'browser' && event.error?.message === 'Permission denied: skill') {
+        turn.warning = browserSkillUnavailable;
+      }
       const recovery = turn.state.recovery;
       if (recovery?.last?.status === 'completed' && !recovery.unchanged && !recovery.repeatedSnapshot && !inventoryProbe(event.tool, event.input)) {
         repairing.delete(event.sessionID);

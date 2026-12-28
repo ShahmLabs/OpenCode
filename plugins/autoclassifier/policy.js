@@ -1,6 +1,6 @@
 import { classify, generateNudge, reviewContent, timeout } from './review.js';
 import { shellDecision, shellRequest } from '../../policies/ShellPolicy.mjs';
-import { browserInspection } from './browser.js';
+import { browserInspection, inventoryTools } from './browser.js';
 
 // Only fixed scalar state fields. Filtering a complete dump may still expose secrets.
 const scalarInspection = /^docker(?:\.exe)? inspect (?:--help|--format(?:=| )(["'])\{\{\.State\.(?:Status|Running|ExitCode|Paused|Restarting|OOMKilled)\}\}\1 [a-zA-Z0-9][a-zA-Z0-9_.-]*)$/;
@@ -92,6 +92,9 @@ function assess(event, turn, finding) {
       (tool === 'local_browser' && Array.isArray(input.steps) && input.steps.length === 0) ||
       /^(read|glob|grep|skill|todowrite|question|windows-mcp_(ListWindows|InspectWindow|ViewWindow|ControlStatus))$/.test(tool))
     return { kind: 'native', inspection: true };
+  // Browser actions use native resource permissions. Mixed scripts still go through review.
+  if (/^(?:browser[._]|browse_)/.test(tool) && !inventoryTools.has(tool))
+    return { kind: 'native', inspection: false };
   return { kind: 'classify', inspection: false };
 }
 

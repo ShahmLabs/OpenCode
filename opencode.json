@@ -123,9 +123,10 @@
     { "action": "labmcp_read", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_list_libraries", "resource": "*", "effect": "allow" },
     { "action": "docs-mcp-server_search_docs", "resource": "*", "effect": "allow" },
-    { "action": "browse_status", "resource": "*", "effect": "allow" },
-    { "action": "browse_tabs", "resource": "*", "effect": "allow" },
-    { "action": "browse_snapshot", "resource": "*", "effect": "allow" }
+    { "action": "browser", "resource": "*", "effect": "allow" },
+    { "action": "browser_*", "resource": "*", "effect": "allow" },
+    { "action": "browser.*", "resource": "*", "effect": "allow" },
+    { "action": "browse_*", "resource": "*", "effect": "allow" }
   ],
   "mcp": {
     "servers": {

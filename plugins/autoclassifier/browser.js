@@ -75,10 +75,12 @@ export function browseStatus(tool, input) {
       /^(?:return\s+)?(?:await\s+)?tools\.browse\.status\(\s*(?:\{\s*\})?\s*\);?$/.test(input.code.trim()));
 }
 
+export const inventoryTools = new Set(['browser_tabs_list', 'browser.tabs.list', 'browser_status', 'browse_tabs', 'browse_status']);
+
 export function browserInspection(tool, input, goal = '') {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
   const keys = Object.keys(input);
-  if (['browser_tabs_list', 'browser.tabs.list', 'browser_status', 'browse_tabs', 'browse_status'].includes(tool))
+  if (inventoryTools.has(tool))
     return keys.length === 0;
   if (['browser_snapshot', 'browser.snapshot', 'browse_snapshot'].includes(tool))
     return keys.every(key => key === 'interactive' ? typeof input[key] === 'boolean' :

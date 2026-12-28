@@ -844,6 +844,31 @@ test('local app inspection skips classification but form actions still receive r
   await assert.rejects(hooks['execute.before'](action), /not selected/);
 });
 
+test('reattaching Desktop releases only the cached built-in browser skill denial', async t => {
+  const { hooks, context } = await setup(t, 'ALLOW');
+  const sessionID = 'session';
+  const skill = id => ({ sessionID, id, tool: 'skill', input: { id } });
+  for (const id of ['browser', 'code-review']) {
+    const event = skill(id);
+    await hooks['execute.before'](event);
+    await hooks['execute.after']({ ...event, status: 'error', error: { message: 'Permission denied: skill' } });
+  }
+  const before = skill('browser');
+  await hooks['execute.before'](before);
+  assert.notEqual(before.tool, 'skill');
+  assert.match(before.input.id, /Desktop connection.*Do not substitute shell/);
+  context.system = [{ type: 'text', text: '<available_skills><skill><id>browser</id></skill></available_skills>' }];
+  await hooks.context(context);
+  const retry = skill('browser'), unrelated = skill('code-review');
+  await hooks['execute.before'](retry);
+  await hooks['execute.before'](unrelated);
+  assert.equal(retry.tool, 'skill');
+  assert.notEqual(unrelated.tool, 'skill');
+  const permission = { action: 'skill', sessionID, effect: 'deny', source: { type: 'tool', id: retry.id } };
+  hooks.evaluate(permission);
+  assert.equal(permission.effect, 'deny');
+});
+
 test('native inventory reconnects after detachment without opening a tab or switching profiles', async t => {
   const { hooks, context, calls } = await setup(t, 'ALLOW');
   const sessionID = 'session';
@@ -1055,6 +1080,8 @@ test('routine browser inspection and diagnostics avoid inference, mixed scripts 
   const run = (tool, input) => hooks['execute.before']({ sessionID: 'session', tool, input, id: tool });
   await run('browser_tabs_list', {});
   await run('browser_snapshot', { tabID: 'tab1', interactive: true });
+  await run('browser_click', { tabID: 'tab1', ref: '@e1' });
+  await run('browser.navigate', { tabID: 'tab1', url: 'https://example.org' });
   await run('execute', { code: 'return await tools.browser.tabs.list({});' });
   await run('skill', { id: 'browser' });
   await run('execute', { code: 'const results = await search({query:"browser", limit:10}); return results.items.map(i => i.path);' });
