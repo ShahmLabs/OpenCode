@@ -18,12 +18,24 @@
  * Example: Inspect SyncAWACContext.mjs before invoking through Launcher or watchdog
  */
 import { readFile, rename, writeFile, rm } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 
 const [source, destination, mode] = process.argv.slice(2);
 const config = JSON.parse(await readFile(source, 'utf8'));
-const flipper = config.mcp?.servers?.flipper;
-if (flipper && process.env.UV_EXE) flipper.command[0] = process.env.UV_EXE;
+const servers = config.mcp?.servers;
+const lab = servers?.labmcp;
+if (lab && process.env.LABMCP_SOURCE) {
+  const root = process.env.LABMCP_SOURCE.replaceAll('\\', '/').replace(/\/$/, '');
+  lab.command = [root + '/.venv/Scripts/pythonw.exe', '-I', '-B', root + '/server.py'];
+}
+const flipper = servers?.flipper;
+if (flipper) {
+  flipper.command[0] = process.env.UV_EXE || 'uv';
+  flipper.command[3] = fileURLToPath(new URL('../FlipperMcp/server.py', import.meta.url));
+}
+const windows = servers?.['windows-mcp'];
+if (windows && process.env.UV_EXE) windows.command[0] = process.env.UV_EXE;
 const modelId = config.model.slice('ollama/'.length).split('#', 1)[0];
 const ollama = config.providers.ollama;
 const statusUrl = new URL('../api/ps', `${ollama.settings.baseURL}/`);

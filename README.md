@@ -8,4 +8,4 @@ Use the repository root as the working directory for setup and verification comm
 
 ## Local setup
 
-Use the ignored .env file for the phone relay and paired device name. Copy [.env.example](.env.example) and replace the example addresses. The launcher expects uv on PATH or UV_EXE in its process environment. AGENTS.md and .opencode/skills are optional, local-only inputs. The watchdog, policies, build tools and MCP helpers have separate directories. Acceptance checks are grouped by policy, AWAC, benchmarks and model evaluation.
+Use the ignored .env file for the phone relay and paired device name. Copy [.env.example](.env.example) and replace the example addresses. The launcher resolves the companion script relative to the checkout. Set LABMCP_SOURCE to your LabMCP checkout and UV_EXE to the uv executable if it is outside PATH. AGENTS.md and .opencode/skills are optional, local-only inputs. The watchdog, policies, build tools and MCP helpers have separate directories. Acceptance checks are grouped by policy, AWAC, benchmarks and model evaluation.
