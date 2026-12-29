@@ -1403,6 +1403,52 @@ test('explicit JSON nulls can report inaccessible sources without a second reply
   }
 });
 
+test('a normal stop after promising the next check resumes only after fresh tool progress', async t => {
+  const { hooks, calls, context } = await setup(t, 'ALLOW');
+  const { sessionID } = context;
+  const idle = (background = []) => hooks['experimental.idle']({ sessionID, background });
+  const stop = (text, finish = 'stop') => {
+    hooks.history = [{ type: 'assistant', finish, content: [{ type: 'text', text }] }];
+  };
+  const read = async path => {
+    const event = { sessionID, id: path, tool: 'read', input: { path } };
+    await hooks['execute.before'](event);
+    await hooks['execute.after']({ ...event, status: 'completed', result: { content: [{ type: 'text', text: path }] } });
+    await hooks.context({ ...context, system: [] });
+  };
+  await read('config.js');
+  calls.length = 0;
+  const plan = 'Both files loaded. Let me check if there is a timeout setting in the configuration:';
+  stop(plan, 'length');
+  await idle();
+  stop('I verified the settings. No errors found.');
+  await idle();
+  stop('I need your approval. Let me check the logs:');
+  await idle();
+  stop(plan);
+  await idle(['job']);
+  assert.deepEqual(calls, []);
+  await idle();
+  await idle();
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /structured tool/i);
+  await hooks.prompt({ sessionID, prompt: { text: calls[0] } });
+  await hooks.context({ ...context, system: [] });
+  stop('Let me check the logs:');
+  await idle();
+  assert.equal(calls.length, 1);
+  await read('settings.js');
+  stop('The file loaded.\n\nNow I need to verify that all services are working by checking the logs for any errors:');
+  await idle();
+  assert.equal(calls.length, 2);
+  for (const path of ['test.js', 'app.js']) {
+    await read(path);
+    stop("I'll check the contents of config.js.");
+    await idle();
+  }
+  assert.equal(calls.length, 3);
+});
+
 test('idle resumes an abandoned browser change once and respects completed work and denials', async t => {
   const { hooks, calls, context } = await setup(t, 'ALLOW');
   const sessionID = context.sessionID;

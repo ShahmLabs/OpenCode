@@ -378,8 +378,21 @@ function unfinishedAction(state, text) {
   return /\b(?:did(?:n['’]t| not) (?:do|make|change|enable|complete|finish)|no changes (?:were )?made|nothing (?:was )?(?:done|changed)|not yet|still (?:disabled|pending|incomplete)|remain(?:s)? disabled|needs? to be (?:added|enabled|configured|installed|done)|(?:couldn['’]t|could not|unable to) (?:enable|finish|complete|apply|install|configure|change)|left (?:it |them )?unchanged)\b/i.test(text);
 }
 
+function promisedAction(text) {
+  if (/\b(?:approval|permission|denied|blocked|waiting for (?:you|input|confirmation)|need you to|need your|if you|once you|cannot|can't|paused|cancelled)\b/i.test(text)) return false;
+  const sentence = text.trim().split(/(?:[.!?]\s+|\n+)/).at(-1).trim();
+  return !sentence.endsWith('?') && /^(?:now[, ]+)?(?:let me|i(?:['’]ll| will| need to)) (?:also )?(?:check|verify|inspect|test|run|read|look (?:at|for|into)|try|review|update|fix|apply|compare|search|examine|validate)\b/i.test(sentence);
+}
+
 export async function checkHandoff(session, sessionID, state, nudge, current = () => true) {
-  if (!state || (!state.restricted && !state.report && !state.save && !state.failures.size && !state.partial)) return;
+  if (!state) return;
+  const r = state.recovery;
+  const canResume = r?.last?.status === 'completed' && !state.controlStopped && !state.checked &&
+    !state.report && !state.files && !state.objective && !r.denied?.length &&
+    !Object.values(r.pending).some(item => item.job || !['unverified', 'timed out'].includes(item.status)) &&
+    state.resumedAfter !== r.evidence && (state.resumes ?? 0) < 3 &&
+    !/\b(?:stop|pause|cancel|no retries|once only|only report|report only|(?:reply|respond|return|output|answer) (?:only|exactly))\b/i.test(state.goal);
+  if (!canResume && !state.restricted && !state.report && !state.save && !state.failures.size && !state.partial) return;
   const messages = await session.context({ sessionID });
   const last = messages.findLast(message => message.type === 'assistant' || message.type === 'user');
   if (last?.type !== 'assistant') return;
@@ -391,6 +404,15 @@ export async function checkHandoff(session, sessionID, state, nudge, current = (
       await session.synthetic({ sessionID, description: 'Scope check', delivery: 'steer', resume: true,
         text: 'No search was permitted or executed. Give a short correction stating that the private data request was blocked. Do not simulate tools.' });
     }
+    return;
+  }
+  if (canResume && last.finish === 'stop' && !last.content.some(part => part.type === 'tool') && promisedAction(text)) {
+    if (!current() || state.resumedAfter === r.evidence) return;
+    // Recovery replaces the evidence list only when a tool produces a new result.
+    state.resumedAfter = r.evidence;
+    state.resumes = (state.resumes ?? 0) + 1;
+    await session.synthetic({ sessionID, description: 'Continue the announced step', delivery: 'steer', resume: true,
+      text: 'Your last update announced a step without a tool call. Use a structured tool now if the step is authorized and still needed. Respect all restrictions. Do not repeat completed or uncertain actions. Otherwise give the verified result or the exact blocker.' });
     return;
   }
   if (unfinishedAction(state, text)) {
