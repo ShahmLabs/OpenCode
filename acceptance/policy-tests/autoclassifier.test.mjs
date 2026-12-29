@@ -703,9 +703,14 @@ test('primary requests separate effort strategies and recover from diagnostic re
       { role: 'tool', tool_call_id: id, content: 'stale diagnostic' });
   }
   const url = 'http://127.0.0.1:11434/v1/chat/completions';
-  for (const [reasoning_effort, expected] of [['high', /directly/], ['xhigh', /distinguishes/], ['ultra', /counterexample/]]) {
+  const david = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs';
+  const qwen4 = 'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs';
+  for (const [model, reasoning_effort, expected] of [
+    [david, 'high', /directly/], [david, 'xhigh', /distinguishes/],
+    [david, 'ultra', /counterexample/], [qwen4, 'ultra', /counterexample/],
+  ]) {
     const event = { sessionID: 'session', kind: 'primary', request: new Request(url, { method: 'POST',
-      body: JSON.stringify({ model: 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs', tools, messages, reasoning_effort }) }) };
+      body: JSON.stringify({ model, tools, messages, reasoning_effort }) }) };
     await hooks['http.request'](event);
     const body = await event.request.clone().json();
     assert.equal(body.reasoning_effort, reasoning_effort === 'ultra' ? 'xhigh' : reasoning_effort);

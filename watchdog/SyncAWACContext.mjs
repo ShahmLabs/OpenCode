@@ -94,7 +94,7 @@ if (!available) {
 }
 if (available) {
   const size = qwenContext ?? 131072;
-  ollama.models[qwen4] = { body: { reasoning_effort: 'medium' }, limit: { context: size, input: size } };
+  ollama.models[qwen4] = { body: model.body, variants: model.variants, limit: { context: size, input: size } };
 }
 
 context = Math.min(context, capacity);

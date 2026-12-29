@@ -285,7 +285,8 @@ export default {
       const strategy = strategies.get(body.reasoning_effort);
       // AWAC Ultra runs a hidden full draft before every tool selection and answer.
       // Keep OpenCode's Ultra review strategy with the same single-pass token limits.
-      if (body.reasoning_effort === 'ultra' && body.model === 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs') {
+      if (body.reasoning_effort === 'ultra' && (body.model === 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs' ||
+          body.model === 'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs')) {
         body.reasoning_effort = 'xhigh';
       }
       // Keep diagnostics registered in OpenCode, but never offer them as model actions.
