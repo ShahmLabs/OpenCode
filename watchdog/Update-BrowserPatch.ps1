@@ -1,4 +1,4 @@
-# Scheduled every three hours as the interactive user.
+# Scheduled at the top of every hour as the interactive user.
 #Requires -Version 7.3
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -59,7 +59,7 @@ function Save-PatchReceipt {
 try {
     if (Test-Path -LiteralPath $ready) {
         if (Test-DesktopBusy) { return }
-    } elseif (!(Test-BuildResources 8 10 16)) {
+    } elseif (!(Test-BuildResources 4 10 16)) {
         Write-PatchStatus 'Waiting for RAM, commit capacity or disk space'
         return
     }
@@ -100,7 +100,7 @@ try {
         $env:OPENCODE_RUNE_WINDOW_TITLE = 'OpenCode'
         $env:OPENCODE_RUNE_PACKAGED = '1'
         $env:CARGO_TARGET_DIR = "$source/packages/desktop/target"
-        if (!(Test-BuildResources 8 10 16)) { return }
+        if (!(Test-BuildResources 4 10 16)) { return }
         Write-PatchStatus 'Building stable desktop library with one job'
         $build = Start-Process -FilePath "$env:USERPROFILE/.cargo/bin/cargo.exe" -WorkingDirectory "$source/packages/desktop" -ArgumentList 'build --locked --profile release-quick -p opencode-desktop-library -j 1' -WindowStyle Hidden -RedirectStandardOutput "$release/build.out" -RedirectStandardError "$release/build.log" -PassThru
         Write-PatchStatus "Cargo PID $($build.Id)"
