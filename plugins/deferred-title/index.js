@@ -17,7 +17,10 @@
  * Recovery: Use the session rename command to correct an unwanted title.
  * Example: Call plugin.setup(ctx) when OpenCode registers the title hooks.
  */
-const model = 'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs';
+const codingModels = new Set([
+  'DavidAU/Qwen3.8-27B-Turbo-Fable-Cold-Fusion:iq4_xs',
+  'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs',
+]);
 const helper = 'qwen3.5:4b-q4_K_M';
 const secret = /password|passphrase|api[-_ ]?key|secret|bearer|token\s*[:=]|[a-z0-9_-]{32,}/i;
 const vague = /^(?:fix (?:it|this)|continue|help|emergency fix|new conversation|go on|retry|hello|hi)[.!? ]*$/i;
@@ -60,7 +63,7 @@ export async function titleFor(messages, previous, request = fetch) {
     const resident = state.models?.find(m => m.name === helper);
     const epoch = state.awac_resident_epoch === true ? resident?.residency_epoch : undefined;
     const automatic = !previous || previous === 'New conversation';
-    if (resident && (!automatic || state.models.some(m => m.name === model)) &&
+    if (resident && (!automatic || state.models.some(m => codingModels.has(m.name))) &&
         (state.awac_resident_epoch !== true || Number.isSafeInteger(epoch))) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const response = await request('http://127.0.0.1:11434/api/chat', {
@@ -104,7 +107,7 @@ export default {
         await ctx.session.update({ sessionID, title });
     });
     await ctx.session.hook('title', async event => {
-      if (event.model.id !== model) return;
+      if (!codingModels.has(event.model.id)) return;
       // The native regeneration hook exposes the old title until it commits the new one.
       const session = await ctx.session.get({ sessionID: event.sessionID });
       event.result = await titleFor(event.messages, session.title);

@@ -77,6 +77,21 @@ if (context === undefined) {
   context = valid(lastContext) ? lastContext : 65536;
 }
 
+// Older AWAC releases do not have a Qwen4 runner.
+const qwen4 = 'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs';
+try {
+  const response = await fetch(new URL('tags', statusUrl), { redirect: 'error', signal: AbortSignal.timeout(1500) });
+  if (response.ok) {
+    const { models } = await response.json();
+    if (models.some(({ name, digest }) => name === qwen4 &&
+        digest === '40c7bdd2fd62becb73f69e1a2b921892047deff976376091ceba6419f8064e01')) {
+      ollama.models[qwen4] = { body: { reasoning_effort: 'medium' }, limit: { context: 131072, input: 131072 } };
+    }
+  }
+} catch {
+  // Keep the existing model list when the catalog is unavailable.
+}
+
 context = Math.min(context, capacity);
 config.compaction.buffer = context === 131072 ? '15%' : '5%';
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
