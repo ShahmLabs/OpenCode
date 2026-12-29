@@ -24,7 +24,7 @@ import { freemem } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { addContext, checkCall, checkHandoff, endsGoal, recordResult, unchanged, workflow } from './workflow.js';
 import { route, integration, failure, controlError, readyOpera, browseStatus, inventoryProbe, inventoryConnection, projectBrowser, signIn } from './browser.js';
-import { checkpoint, restore, start, environment, reconcile, compactCycles, operation } from './recovery.js';
+import { checkpoint, restore, start, reconcile, compactCycles, operation } from './recovery.js';
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
 import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../policies/ShellPolicy.mjs';
@@ -554,10 +554,6 @@ export default {
       }
       if (state.recovery && Object.values(state.recovery.pending).some(item => Date.now() - item.since >= 90000) &&
           await reconcile(state, () => ctx.session.context({ sessionID: event.sessionID }))) store(event.sessionID)?.save(state);
-      if (state.recovery?.blocker?.includes('missing dependency')) {
-        state.environment ??= environment(state.directory);
-        event.system.push({ type: 'text', text: state.environment + '. Check relevant dependencies before trying another runtime.' });
-      }
       state.browser ??= route(goal ?? '');
       const localTest = !!event.tools?.local_browser && ((!native && !previous?.nativeBrowser) || state.browser?.detached === true) &&
         projectBrowser(state.goal, state.browser?.order[0]);

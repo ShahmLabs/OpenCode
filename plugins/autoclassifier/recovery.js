@@ -524,6 +524,10 @@ export function recoveryContext(state, system, stable, full) {
       system.push({ type: 'text', text: 'Changes are unverified. Inspect the diff and repeat the reported action on the updated build.' });
   }
   if (!r) return;
+  if (r.blocker?.includes('missing dependency') && r.last?.status !== 'completed') {
+    state.environment ??= environment(state.directory);
+    system.push({ type: 'text', text: state.environment + '. Check relevant dependencies before trying another runtime.' });
+  }
   if (r.tabClosed && (r.browserError || r.snapshotRetried)) system.push({ type: 'text', text:
     'Browser history for this task:' + (r.browserError ? ' An earlier script failed.' : '') +
     (r.snapshotRetried ? ' Recovered error: browser.snapshot failed, then the snapshot retry succeeded on the same tab.' : '') +

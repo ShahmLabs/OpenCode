@@ -940,6 +940,20 @@ test('native inventory reconnects after detachment without opening a tab or swit
   assert.deepEqual(calls, []);
 });
 
+test('a missing command adds advice to the tool result without invalidating the system prefix', async t => {
+  const { hooks, before, context } = await setup(t, 'ALLOW');
+  const event = await before('Get-Date');
+  await hooks['execute.after']({ ...event, status: 'completed',
+    result: { metadata: { exit: 1 }, content: [{ type: 'text', text: 'command not found' }] } });
+  const result = { type: 'text', value: 'command not found' };
+  const next = { ...context, system: [], messages: [...context.messages,
+    { role: 'tool', content: [{ type: 'tool-result', result }] }] };
+  await hooks.context(next);
+  assert.deepEqual(next.system, context.system);
+  assert.match(next.messages.at(-1).content[0].result.value, /Check relevant dependencies/);
+  assert.equal(result.value, 'command not found');
+});
+
 test('edited-file checkpoints preserve the model prefix and the original tool result', () => {
   const state = workflow('Fix a regression');
   const first = [], second = [];
