@@ -58,11 +58,14 @@ function Sync-OpenCodeResidentContext($SourceProfile, $ActiveProfile, $SyncHelpe
     if ($gateway.Scheme -cne 'http' -or $gateway.Host -cne '127.0.0.1') { return }
     $status = Invoke-RestMethod -UseBasicParsing -Uri ([uri]::new($gateway, '../api/ps')) -TimeoutSec 2 -MaximumRedirection 0 -ErrorAction Stop
     $resident = $status.models | Where-Object {
-        $_.name -ceq $model -and $_.device -ceq 'CUDA0' -and
-        $_.digest -ceq 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b'
+        $_.device -ceq 'CUDA0' -and (($_.name -ceq $model -and
+        $_.digest -ceq 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b') -or
+        ($_.name -ceq 'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs' -and
+         $_.digest -ceq '40c7bdd2fd62becb73f69e1a2b921892047deff976376091ceba6419f8064e01'))
     } | Select-Object -First 1
     $context = $resident.context_length
     if ($context -le 0) { return }
+    $model = $resident.name
     $limits = $source.providers.ollama.models.$model.limit
     foreach ($cap in @($limits.context, $limits.input)) {
         if ($cap -gt 0 -and $cap -lt $context) { $context = $cap }

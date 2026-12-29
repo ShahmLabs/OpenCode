@@ -50,11 +50,16 @@ try {
 const model = ollama.models[modelId] ?? {};
 const capacity = Math.min(model.limit?.context ?? Infinity, model.limit?.input ?? Infinity);
 const valid = value => Number.isSafeInteger(value) && value > 0;
+const qwen4 = 'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs';
+const qwenDigest = '40c7bdd2fd62becb73f69e1a2b921892047deff976376091ceba6419f8064e01';
+let qwenContext;
 let context;
 try {
   const response = await fetch(statusUrl, { redirect: 'error', signal: AbortSignal.timeout(1500) });
   if (response.ok) {
     const { models } = await response.json();
+    const moe = models.find(m => m.name === qwen4 && m.device === 'CUDA0' && m.digest === qwenDigest);
+    if ([65536, 131072].includes(moe?.context_length)) qwenContext = moe.context_length;
     const resident = models.find(({ name, device, digest }) =>
       name === modelId && device === 'CUDA0' && digest === 'b0ea21f0484288689102d58e3ac3f45528dd5b42441627b4cab1df027d6aa10b');
     if (valid(resident?.context_length)) context = resident.context_length;
@@ -64,7 +69,7 @@ try {
 }
 
 if (context === undefined) {
-  if (mode === '--resident-only') process.exit(0);
+  if (!qwenContext && mode === '--resident-only') process.exit(0);
   let lastConfig;
   if (previous) {
     try {
@@ -77,28 +82,29 @@ if (context === undefined) {
   context = valid(lastContext) ? lastContext : 65536;
 }
 
-// Older AWAC releases do not have a Qwen4 runner.
-const qwen4 = 'OS-Software/Qwen4-35B-A3B-Heretic-v3:ud-iq4_xs';
-try {
-  const response = await fetch(new URL('tags', statusUrl), { redirect: 'error', signal: AbortSignal.timeout(1500) });
-  if (response.ok) {
-    const { models } = await response.json();
-    if (models.some(({ name, digest }) => name === qwen4 &&
-        digest === '40c7bdd2fd62becb73f69e1a2b921892047deff976376091ceba6419f8064e01')) {
-      ollama.models[qwen4] = { body: { reasoning_effort: 'medium' }, limit: { context: 131072, input: 131072 } };
-    }
+// Offer idle Qwen4 only when this AWAC installation advertises it.
+let available = !!qwenContext;
+if (!available) {
+  try {
+    const response = await fetch(new URL('tags', statusUrl), { redirect: 'error', signal: AbortSignal.timeout(1500) });
+    if (response.ok) available = (await response.json()).models.some(m => m.name === qwen4 && m.digest === qwenDigest);
+  } catch {
+    // The catalog may be unavailable while AWAC starts.
   }
-} catch {
-  // Keep the existing model list when the catalog is unavailable.
+}
+if (available) {
+  const size = qwenContext ?? 131072;
+  ollama.models[qwen4] = { body: { reasoning_effort: 'medium' }, limit: { context: size, input: size } };
 }
 
 context = Math.min(context, capacity);
-config.compaction.buffer = context === 131072 ? '15%' : '5%';
+const activeContext = qwenContext ?? context;
+config.compaction.buffer = activeContext === 131072 ? '15%' : '5%';
 ollama.models[modelId] = { ...model, limit: { ...model.limit, context, input: context } };
 const deferredTitle = new URL('../plugins/deferred-title/', import.meta.url).href;
 const classifier = new URL('../plugins/autoclassifier/', import.meta.url).href;
 config.plugins = [...new Set([...(config.plugins ?? []), deferredTitle, classifier])];
-if (context === 65536) {
+if (activeContext === 65536) {
   const compaction = new URL('../plugins/compaction-64k/', import.meta.url).href;
   config.plugins = [...new Set([...(config.plugins ?? []), compaction])];
 }
@@ -108,7 +114,7 @@ if (next !== previous) {
   try {
     await writeFile(temporary, next);
     await rename(temporary, destination);
-    if (mode === '--resident-only') console.log(context);
+    if (mode === '--resident-only') console.log(activeContext);
   } finally {
     await rm(temporary, { force: true });
   }
