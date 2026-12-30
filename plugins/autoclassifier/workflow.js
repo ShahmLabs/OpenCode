@@ -17,7 +17,7 @@
  * Recovery: Check the latest session checkpoint before replaying an operation.
  * Example: reportIssues('', [])
  */
-import { formatNotice, resumeWork } from './response.js';
+import { formatNotice, needsUser, resumeWork } from './response.js';
 import { browserInspection } from './browser.js';
 import { operation, guard, observe, recoveryContext, pageContext } from './recovery.js';
 import { readFileSync, statSync } from 'node:fs';
@@ -397,7 +397,7 @@ export async function checkHandoff(session, sessionID, state, nudge, current = (
   const last = messages.findLast(message => message.type === 'assistant' || message.type === 'user');
   if (last?.type !== 'assistant') return;
   const text = last?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
-  if (formatNotice(text.trim())) return;
+  if (formatNotice(text.trim()) || needsUser(text)) return;
   if (state.restricted) {
     if (!state.checked && !/\b(cannot|can't|unable|blocked|out of scope|won't)\b/i.test(text)) {
       state.checked = true;

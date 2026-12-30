@@ -142,11 +142,44 @@ test('live Compose listing with explicit workdir reaches 4B and both permission 
     }
   });
 
-test('question and subagent schemas use Code Mode search while skill remains direct', async t => {
-  const { tools } = await setup(t, 'ALLOW');
-  assert.equal(tools.question.options.codemode, true);
+test('questions are direct and block other actions in the same response', async t => {
+  const { tools, hooks } = await setup(t, 'ALLOW');
+  assert.equal(tools.question.options.codemode, false);
   assert.equal(tools.subagent.options.codemode, true);
   assert.equal(tools.skill.options, undefined);
+  const request = new Request('http://localhost', { method: 'POST', body: '{}' });
+  const tool_calls = ['read', 'question', 'shell'].map((name, index) => ({
+    index, id: String(index), type: 'function', function: { name, arguments: '{}' },
+  }));
+  const respond = async (content, calls) => {
+    const event = { sessionID: 'session', request, response: Response.json({ choices: [{ message: { content, tool_calls: calls } }] }) };
+    await hooks['http.response'](event);
+    return (await event.response.json()).choices[0];
+  };
+  const native = await respond('Which one should I use?', tool_calls);
+  assert.deepEqual(native.message.tool_calls, [{ ...tool_calls[1], index: 0 }]);
+  const ask = 'Can you complete the sign-in?';
+  const paused = await respond(ask, [tool_calls[0]]);
+  assert.equal(paused.finish_reason, 'stop');
+  assert.equal(paused.message.tool_calls, undefined);
+  assert.ok(paused.message.content.startsWith(ask));
+  assert.equal((await respond('The user approved UAC.', [tool_calls[0]])).finish_reason, 'tool_calls');
+});
+
+test('a streamed UAC request stops the tool batch and blocks goal continuation', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const frame = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
+  const call = { index: 0, id: 'next', type: 'function', function: { name: 'read', arguments: '{}' } };
+  const text = '**A UAC prompt should appear now — please approve it.** Checking the logs in parallel.';
+  const event = { sessionID: 'session', request: new Request('http://localhost', { method: 'POST', body: '{}' }),
+    response: new Response(frame({ content: text.slice(0, 43) }) + frame({ content: text.slice(43) }) +
+      frame({ tool_calls: [call] }, 'tool_calls') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }) };
+  await hooks['http.response'](event);
+  const output = await event.response.text();
+  assert.doesNotMatch(output, /tool_calls/);
+  assert.match(output, /Paused for your reply.*"finish_reason":"stop"/s);
+  const messages = [{ role: 'assistant', content: text }];
+  assert.equal(JSON.parse(checkVerdict('{"verdict":"continue"}', 'Update', messages)).verdict, 'blocked');
 });
 
 test('ordinary prompts share a prefix across debugging, browser and login tasks', async t => {
@@ -807,24 +840,24 @@ test('a provider repair failure resumes once, and a superseding user prompt canc
   assert.equal(calls.length, 1);
 });
 
-test('expired reviews close only their own request and return control without permission', async t => {
+test('human review stays pending past one minute until the user responds', async t => {
   const { hooks, before } = await setup(t, 'ASK disclosure');
-  const replies = [];
-  hooks.permission.assert = () => new Promise(() => {});
-  hooks.permission.list = async () => [
-    { action: 'review', id: 'unrelated', source: { id: 'other' } },
-    { action: 'review', id: 'pending', source: { id: 'call' } },
-  ];
-  hooks.permission.reply = async reply => replies.push(reply);
+  const gate = Promise.withResolvers();
+  hooks.permission.assert = () => gate.promise;
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const pending = before('npm test');
+  let finished = false;
+  const pending = before('npm test').finally(() => { finished = true; });
   await new Promise(resolve => setImmediate(resolve));
-  t.mock.timers.tick(60000);
-  const event = await pending;
-  assert.equal(event.tool, 'classifier_skipped');
-  assert.match(event.input.id, /timed out.*continue independent/i);
-  assert.deepEqual(replies, [{ sessionID: 'session', requestID: 'pending', decision: 'reject' }]);
-  assert.equal((await before('pwd')).tool, 'shell');
+  let readFinished = false;
+  const read = hooks['execute.before']({ sessionID: 'session', tool: 'read', id: 'parallel', input: { path: 'README.md' } })
+    .finally(() => { readFinished = true; });
+  t.mock.timers.tick(300000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, false);
+  assert.equal(readFinished, false);
+  gate.resolve();
+  assert.equal((await pending).tool, 'shell');
+  await read;
 });
 
 test('a missing PostgreSQL column prompts schema inspection before another query', async t => {
@@ -1429,6 +1462,8 @@ test('a normal stop after promising the next check resumes only after fresh tool
   stop('I verified the settings. No errors found.');
   await idle();
   stop('I need your approval. Let me check the logs:');
+  await idle();
+  stop('Please approve it. Let me check the logs:');
   await idle();
   stop(plan);
   await idle(['job']);

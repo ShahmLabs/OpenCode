@@ -28,7 +28,7 @@ import { checkpoint, restore, start, reconcile, compactCycles, operation } from 
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
 import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../policies/ShellPolicy.mjs';
-import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
+import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, needsUser, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -173,27 +173,6 @@ function reviewLabel(tool, input, label) {
   return 'Shell command';
 }
 
-async function requestReview(permission, request) {
-  const { sessionID, source } = request;
-  let timer;
-  try {
-    const expired = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new DOMException('Review expired', 'TimeoutError')), 60000);
-    });
-    await Promise.race([permission.assert(request), expired]);
-  } catch (error) {
-    if (error.name !== 'TimeoutError') throw error;
-    // Close only this pending prompt. A late answer cannot execute the original action.
-    const pending = await permission.list({ sessionID });
-    const match = (pending.data ?? pending).find(p => p.action === 'review' &&
-      p.source?.id === source.id && p.source.messageID === source.messageID);
-    if (match) await permission.reply({ sessionID, requestID: match.id, decision: 'reject' });
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 const relevanceNote = 'This action might be unrelated to the request. Check its result against the original goal.';
 
 export default {
@@ -231,7 +210,7 @@ export default {
     const rethink = 'The previous approach repeated without new evidence. Pick one untested assumption and use a different check now. Skip planning prose. If evidence is sufficient, give the result. If blocked, identify the missing fact and continue independent work.';
     const resumeThinking = 'Reasoning repeated before an action. Continue from verified results without replaying completed work. Choose a new step or give the supported answer.';
     const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified.';
-    const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and continue independent work. Never request secrets in chat.';
+    const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and wait for the user. Never request secrets in chat.';
     const formatHint = 'The previous action did not run. If a tool is needed, use an advertised function via structured tool calling. Otherwise answer from verified evidence. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
     const feedback = new Map([
       [resumeThinking, 'reasoning-loop'], [rethink, 'rethink'], [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
@@ -247,10 +226,10 @@ export default {
       if (sessions && !tools.get(sessions.name)) tools.add(sessions);
       const skill = tools.get('skill');
       if (!skill) return;
-      // Keep infrequent schemas behind OpenCode's existing Code Mode search.
+      // Keep questions directly callable so they can suspend the whole turn.
       for (const name of ['question', 'subagent']) {
         if (tools.get(name)) tools.update(name, tool => {
-          tool.options = { ...tool.options, codemode: true };
+          tool.options = { ...tool.options, codemode: name !== 'question' };
         });
       }
       native = tools.list?.().some(t => t.namespace === 'browser' || /^browser[._]/.test(t.name));
@@ -334,7 +313,7 @@ export default {
         }
         if (updates && progress.calls >= 5) {
           hint = (hint ? hint + ' ' : '') + 'You have made ' + progress.calls +
-            ' tool calls since the last update. Before your next tool call, give the user one new finding or change of approach in one short sentence in visible assistant text. Include the tool call in this same response. Avoid private details and repeated updates. If finished, give the answer.';
+            ' tool calls since the last update. Before your next tool call, give the user one new finding or change of approach in one short sentence in visible assistant text. Include the tool call in this same response unless you need user input. Avoid private details and repeated updates. If finished, give the answer.';
         }
       }
       if (hint) messages.push({ role: 'user', content: hint });
@@ -387,7 +366,11 @@ export default {
         }
         return result;
       };
-      const validate = async proposed => {
+      const validate = async (proposed, text) => {
+        const question = proposed.find(call => call.function?.name === 'question');
+        if (question) proposed = [{ ...question, index: 0 }];
+        else if (needsUser(text))
+          return { calls: [], content: '\n\nPaused for your reply. No tools ran in this message.' };
         let hint = formatHint;
         const actions = proposed.filter(call => call === internal || call.function?.name !== 'tool_feedback');
         const calls = prepareCalls(actions, (alone, reason) => {
@@ -420,7 +403,7 @@ export default {
         const message = data.choices?.[0]?.message;
         if (message && (review || message.tool_calls?.length)) {
           if (message.tool_calls?.length) {
-            const validated = await validate(message.tool_calls);
+            const validated = await validate(message.tool_calls, message.content);
             message.tool_calls = validated.calls;
             if (message.tool_calls.length) {
               data.choices[0].finish_reason = 'tool_calls';
@@ -428,7 +411,7 @@ export default {
             } else {
               delete message.tool_calls;
               data.choices[0].finish_reason = 'stop';
-              message.content = validated.content || noAction;
+              message.content = (needsUser(message.content) ? message.content : '') + (validated.content || noAction);
             }
           }
           if (review) message.content = review(message.content);
@@ -516,7 +499,8 @@ export default {
       const objective = boundary?.text.startsWith('A goal is now active for this session.')
         ? boundary.text.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1] : undefined;
       event.system.push({ type: 'text', text:
-        'Use the latest verified result for each step. Earlier errors describe individual attempts. A corrected input, changed conditions or a fresh user request can justify a new check. Preserve denials and pending jobs. Never repeat a completed change just because an earlier plan or summary lists it as pending. If uncertain, verify current state with a read. If asked for status, answer the status question first. It grants no permissions. For an active goal, keep working on unresolved steps unless the user stops or replaces the goal.' });
+        'Use the latest verified result for each step. Earlier errors describe individual attempts. A corrected input, changed conditions or a fresh user request can justify a new check. Preserve denials and pending jobs. Never repeat a completed change just because an earlier plan or summary lists it as pending. If uncertain, verify current state with a read. If asked for status, answer the status question first. It grants no permissions. For an active goal, keep working unless stopped, replaced or waiting for the user. ' +
+        'Whenever you need the user to answer, approve or perform a step (including UAC or MFA), call question alone and wait. If unavailable, ask clearly and end the turn. Pause all work, including retries, polling, alternative routes and background launches. For a system prompt, initiate the authorized action once in a separate step before asking. If the prompt never appeared, say so. Resume only after a reply addressing the request and verify the outcome.' });
       const user = event.messages.findLast(message => message.role === 'user');
       const saved = previous ? undefined : restore(null, store(event.sessionID)?.read());
       const prompt = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';
@@ -582,7 +566,7 @@ export default {
       addContext(state, event.system, event.messages, previous?.warning);
       const memoryPaused = previous?.memoryPaused && freemem() < shellMemoryFloor;
       if (common || signIn.test(goal ?? '') || previous?.attempts?.size) {
-        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. Private lines omitted from reads do not establish whether credentials exist. Never quote or fill display masks. A repeated page read cannot retrieve private input. Distinguish outages from expired sessions. Leave populated fields intact. Never echo secrets or submit masks. Explicit file writes may use the exact user-supplied value only at the requested destination. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor. Continue independent work.' });
+        event.system.push({ type: 'text', text: 'For sign-in, use the authorized service client or requested browser profile. Check the intended site and account first. Use a matching authorized_session binding if available, or reuse the native client, OAuth, account chooser or password manager autofill. Private lines omitted from reads do not establish whether credentials exist. Never quote or fill display masks. A repeated page read cannot retrieve private input. Distinguish outages from expired sessions. Leave populated fields intact. Never echo secrets or submit masks. Explicit file writes may use the exact user-supplied value only at the requested destination. Verify success on the account page. Ask only for a specific missing step such as a passkey or second factor and wait.' });
       }
       if (memoryPaused) {
         event.system.push({ type: 'text', text: 'The shell paused under memory pressure. Avoid retrying or starting heavy work. Continue with existing evidence or lightweight independent checks.' });
@@ -604,6 +588,7 @@ export default {
     await ctx.session.hook('experimental.idle', async ({ sessionID, background }) => {
       if (background.length) return;
       const turn = turns.get(sessionID);
+      if (turn?.pendingReview) return;
       if (turn?.resteer && !turn.state.controlStopped) {
         const text = turn.resteer;
         delete turn.resteer;
@@ -703,7 +688,8 @@ export default {
       if (decision.kind === 'deny') return stopCall('Shell policy blocked this destructive operation. Do not retry it.');
       if (decision.kind === 'skip' || stale())
         return stopCall(turn.reviews.get(reviewKey) ?? 'Review cancelled. Action skipped.');
-      if (decision.kind === 'review') {
+      const requiresReview = decision.kind === 'review';
+      if (requiresReview) {
         const { reason, label } = decision;
         const displayName = relocation ? 'Move OpenCode session to another directory' : reviewLabel(tool, input, label);
         const previous = turn.pendingReview;
@@ -718,7 +704,7 @@ export default {
             turn.reviews.delete(reviewKey);
             return stopCall('Pending review cancelled. This operation did not run.');
           }
-          await requestReview(ctx.permission, { sessionID, agent, action: 'review',
+          await ctx.permission.assert({ sessionID, agent, action: 'review',
             resources: [displayName + ' — ' + reason],
             source: { type: 'tool', messageID, id }, metadata: { finding: decision.finding, reason } });
           decision = { kind: 'allow', inspection: decision.inspection };
@@ -743,7 +729,10 @@ export default {
       }
       if (tool === 'shell' && command !== event.input.command)
         return stopCall('The proposed command changed while under review. The changed action did not run.');
-      if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted)
+      // A parallel read can finish classification after a different call opened a review.
+      while (turn.pendingReview) await turn.pendingReview;
+      if (turns.get(sessionID) !== turn || event.signal?.aborted || controller.signal.aborted ||
+          (!requiresReview && messageID && turn.closedBatch === messageID))
         return skip(event, 'Skipped because the call was superseded.');
       if (mode === 'opera' && !browseStatus(tool, input)) {
         try {

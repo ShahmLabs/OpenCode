@@ -177,8 +177,20 @@ export function reviewObjective(messages) {
   return instruction?.content.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1];
 }
 
+export function needsUser(text) {
+  if (typeof text !== 'string') return false;
+  const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`|^\s*>.*$/gm, '').replace(/\*\*/g, '');
+  return /\b(?:please\s+(?:approve|accept|confirm|allow|choose|select|provide|enter|sign in|log in|click|open|complete|reply|tell me|let me know)|(?:i|we) need (?:you to|your (?:help|input|approval|decision|confirmation))|waiting for (?:you|your (?:input|approval|reply|confirmation))|paused for your reply)\b/i.test(prose) ||
+    /\b(?:approve|accept|confirm|allow) (?:the |this )?(?:UAC|elevation|consent)\b/i.test(prose) ||
+    /\b(?:(?:can|could|would|will) you|(?:should|may|shall) I|do you (?:want|prefer|see)|which .{0,60} should I)\b[^?\n]*\?/i.test(prose) ||
+    /\?\s*$/.test(prose);
+}
+
 export function checkVerdict(text, objective, messages) {
   const last = messages.findLast(m => m.role === 'assistant');
+  const reply = Array.isArray(last?.content) ? last.content.filter(p => p.type === 'text').map(p => p.text).join('\n') : last?.content;
+  if (!last?.tool_calls?.length && needsUser(reply))
+    return JSON.stringify({ verdict: 'blocked', reason: 'Waiting for the user to respond.' });
   let result;
   try { result = JSON.parse(text); } catch { return text; }
   if (result?.verdict !== 'done') return text;
@@ -207,7 +219,6 @@ export function checkVerdict(text, objective, messages) {
   const onlyCommit = sideTask && (!mentionsWork || !/\b(?:tests? passed|verified|built|implemented|runs|launched|playable)\b/i.test(reason));
   const unsupported = development && !amendment.test(objective) &&
     (!evidence.length || (!mentionsWork && !/\b(?:tests? passed|verified|built|implemented|launched)\b/i.test(reason)));
-  const reply = Array.isArray(last?.content) ? last.content.filter(p => p.type === 'text').map(p => p.text).join('\n') : last?.content;
   if (reason.trim() && !unfinished.test(reply) && !unfinished.test(reason) &&
       !onlyCommit && !unsupported) return text;
   return JSON.stringify({ verdict: 'continue', reason: 'The main deliverable is unverified.',
@@ -384,10 +395,10 @@ export function filterStream(response, onMalformed, review, validate = calls => 
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
-  let frame;
+  let frame, visible = '';
   async function flushTools(controller) {
     if (!tools.size) return;
-    const { calls: tool_calls, content } = await validate([...tools.values()]);
+    const { calls: tool_calls, content } = await validate([...tools.values()], visible);
     tools.clear();
     if (!tool_calls.length) return content || noAction;
     controller.enqueue('data: ' + JSON.stringify({ ...frame, choices: [
@@ -438,11 +449,12 @@ export function filterStream(response, onMalformed, review, validate = calls => 
       }
       delete delta.tool_calls;
     }
+    if (typeof delta.content === 'string') visible += delta.content;
     let notice;
     if (choice.finish_reason && tools.size) {
       notice = await flushTools(controller);
       choice.finish_reason = notice ? 'stop' : 'tool_calls';
-      if (notice) delta.content = notice;
+      if (notice) delta.content = (delta.content ?? '') + notice;
     }
     if (typeof delta.content === 'string' || choice.finish_reason) {
       pending += delta.content ?? '';
