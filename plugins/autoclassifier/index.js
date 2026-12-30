@@ -28,7 +28,7 @@ import { checkpoint, restore, start, reconcile, compactCycles, operation } from 
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
 import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../policies/ShellPolicy.mjs';
-import { filterStream, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, needsUser, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
+import { filterStream, progressText, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, needsUser, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -37,6 +37,8 @@ const strategies = new Map([
   ['xhigh', 'For uncertain decisions, compare plausible explanations. Choose a check that distinguishes them. If the result contradicts your prediction, revise the explanation before acting again.'],
   ['ultra', 'Before answering, check the result against the original constraints using an independent method. For calculations, substitute the actual values into each decision condition and reconcile totals. For diagnoses, look for a counterexample and distinguish evidence from assumptions. Resolve contradictions before reporting. Keep the requested scope and format.'],
 ]);
+
+const progressInterval = 5;
 
 // Use the original turn before history compaction can fold repeated tool results.
 function toolActivity(messages) {
@@ -69,7 +71,7 @@ function toolActivity(messages) {
         if (keys.length >= 3 * maxWidth + batch) { scanning = false; break; }
       }
     }
-    if (!scanning && (text || calls >= 5)) break;
+    if (!scanning && (text || calls >= progressInterval)) break;
   }
   const progress = { calls, text };
   // Check cycles ending anywhere in the newest parallel batch.
@@ -300,20 +302,20 @@ export default {
         if (first?.role === 'system' && typeof first.content === 'string') first.content += '\n' + strategy;
         else messages.unshift({ role: 'system', content: strategy });
       }
-      turn.lastProgress = '';
-      if (!hint && body.tools?.length && !body.response_format && !reviewObjective(messages)) {
+      turn.progress = undefined;
+      if (body.tools?.length && !body.response_format && !reviewObjective(messages)) {
         const progress = turn.activity?.calls ? turn.activity : toolActivity(messages);
         const { width, count } = progress;
         const updates = !/\b(?:no (?:updates|commentary|progress|preamble)|only (?:reply|return|output|respond|answer)|(?:reply|return|output|respond|answer) (?:with )?(?:only|exactly)|(?:json|csv|xml|yaml|code|diff) only|machine-readable)\b/i.test(turn.goal);
-        if (updates) turn.lastProgress = progress.text;
-        if (width) {
+        turn.progress = { due: updates && !hint && progress.calls >= progressInterval, previous: progress.text };
+        if (!hint && width) {
           hint = (width === 1 ? 'The same tool input' : 'The same ' + width + '-call sequence') +
             ' already ran at least ' + count + ' times. Compare the results. Count these attempts toward any requested repeats. ' +
             'Use the evidence already obtained and advance to the next unfinished step now. Change approach unless more retries are still required or conditions changed. Do not repeat the previous update.';
         }
-        if (updates && progress.calls >= 5) {
+        if (turn.progress.due) {
           hint = (hint ? hint + ' ' : '') + 'You have made ' + progress.calls +
-            ' tool calls since the last update. Before your next tool call, give the user one new finding or change of approach in one short sentence in visible assistant text. Include the tool call in this same response unless you need user input. Avoid private details and repeated updates. If finished, give the answer.';
+            ' tool calls since the last update. Share one new finding or change of approach in visible assistant text, one line of at most 30 words. Skip the update if nothing changed. Include the next tool call in this response unless you need user input. Avoid private details. If finished, give the answer.';
         }
       }
       if (hint) messages.push({ role: 'user', content: hint });
@@ -328,6 +330,7 @@ export default {
       const objective = reviewObjective(body.messages ?? []);
       const review = objective ? text => checkVerdict(text, objective, body.messages) : undefined;
       const turn = turns.get(event.sessionID);
+      const progress = event.kind === 'primary' && !review ? turn?.progress : undefined;
       const nativeFeedback = turn?.nativeFeedback || body.tools?.some(t => t.function?.name === 'tool_feedback');
       let internal;
       const diagnostic = message => {
@@ -397,7 +400,7 @@ export default {
           turn.resteer = hint;
           return 'steer';
         } : undefined;
-        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate, recover, turn?.lastProgress);
+        event.response = filterStream(event.response, calls => !calls && retry(formatHint), review, validate, recover, progress);
       } else if (type.includes('application/json')) {
         const data = await event.response.clone().json();
         const message = data.choices?.[0]?.message;
@@ -407,7 +410,7 @@ export default {
             message.tool_calls = validated.calls;
             if (message.tool_calls.length) {
               data.choices[0].finish_reason = 'tool_calls';
-              if (turn?.lastProgress && typeof message.content === 'string' && message.content.trim() === turn.lastProgress) message.content = null;
+              if (progress) message.content = progressText(message.content, message.tool_calls, progress);
             } else {
               delete message.tool_calls;
               data.choices[0].finish_reason = 'stop';

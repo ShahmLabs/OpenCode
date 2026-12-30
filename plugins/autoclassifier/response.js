@@ -386,28 +386,53 @@ function planMonitor() {
   };
 }
 
-// Stream text while assembling complete arguments before any tool reaches the UI.
-export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop, lastProgress = '') {
+export function progressText(content, calls, progress) {
+  if (typeof content !== 'string' || calls[0]?.function?.name === 'question') return content;
+  if (!progress.due) return null;
+  const line = content.trim().split(/[\r\n]/, 1)[0].trim();
+  const words = line.split(/\s+/);
+  let text = line;
+  if (words.length > 30) {
+    const prefix = words.slice(0, 30).join(' ');
+    text = prefix.match(/^.*[.!?](?=\s|$)/)?.[0] ?? prefix + '…';
+  }
+  return text && text !== progress.previous ? text : null;
+}
+
+export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop, progress) {
   let monitor = onLoop && !review && reasoningMonitor(), ended = false;
   let plans = monitor && planMonitor();
-  // Hold only a matching prefix. Final answers and divergent text must still stream through.
-  let matching = Boolean(lastProgress), prefix = '';
+  // Text can precede the first tool delta. Only filter it once a tool is confirmed.
+  let held = '';
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
   const tools = new Map();
   let frame, visible = '';
+  function emit(controller, delta) {
+    controller.enqueue('data: ' + JSON.stringify({ ...frame, choices: [
+      { index: 0, delta, finish_reason: null },
+    ] }) + '\n\n');
+  }
   async function flushTools(controller) {
     if (!tools.size) return;
     const { calls: tool_calls, content } = await validate([...tools.values()], visible);
     tools.clear();
     if (!tool_calls.length) return content || noAction;
-    controller.enqueue('data: ' + JSON.stringify({ ...frame, choices: [
-      { index: 0, delta: { tool_calls }, finish_reason: null },
-    ] }) + '\n\n');
+    if (held) {
+      const update = progressText(held, tool_calls, progress);
+      if (update) emit(controller, { content: update });
+      held = '';
+    }
+    emit(controller, { tool_calls });
   }
   const line = async (raw, controller) => {
-    if (raw.startsWith('data:') && raw.slice(5).trim() === '[DONE]') await flushTools(controller);
-    if (!raw.startsWith('data:') || raw.slice(5).trim() === '[DONE]') return controller.enqueue(raw);
+    if (!raw.startsWith('data:')) return controller.enqueue(raw);
+    if (raw.slice(5).trim() === '[DONE]') {
+      const notice = await flushTools(controller);
+      if (held || notice) emit(controller, { content: held + (notice ?? '') });
+      held = '';
+      return controller.enqueue(raw);
+    }
     let data;
     try { data = JSON.parse(raw.slice(5)); } catch { return controller.enqueue(raw); }
     const choice = data.choices?.[0], delta = choice?.delta;
@@ -450,12 +475,6 @@ export function filterStream(response, onMalformed, review, validate = calls => 
       delete delta.tool_calls;
     }
     if (typeof delta.content === 'string') visible += delta.content;
-    let notice;
-    if (choice.finish_reason && tools.size) {
-      notice = await flushTools(controller);
-      choice.finish_reason = notice ? 'stop' : 'tool_calls';
-      if (notice) delta.content = (delta.content ?? '') + notice;
-    }
     if (typeof delta.content === 'string' || choice.finish_reason) {
       pending += delta.content ?? '';
       let output = '';
@@ -481,6 +500,16 @@ export function filterStream(response, onMalformed, review, validate = calls => 
           }
         }
       } else pending = '';
+      if (progress && output) {
+        frame = data;
+        held += output;
+        output = '';
+      }
+      if (choice.finish_reason && tools.size) {
+        const notice = await flushTools(controller);
+        choice.finish_reason = notice ? 'stop' : 'tool_calls';
+        if (notice) output += notice;
+      }
       if (hidden && choice.finish_reason) {
         const repair = await onMalformed(calls);
         if (repair?.call) {
@@ -491,13 +520,10 @@ export function filterStream(response, onMalformed, review, validate = calls => 
           if (notice) output += notice;
         } else if (repair?.content) output += repair.content;
         else if (!calls) output += noAction;
-        else output += notice ?? '';
       }
-      if (matching) {
-        prefix += output;
-        const text = prefix.trim();
-        matching = !choice.finish_reason && lastProgress.startsWith(text);
-        output = matching || (choice.finish_reason === 'tool_calls' && text === lastProgress) ? '' : prefix;
+      if (choice.finish_reason && held) {
+        emit(controller, { content: held });
+        held = '';
       }
       delta.content = output;
     }
@@ -514,7 +540,10 @@ export function filterStream(response, onMalformed, review, validate = calls => 
         buffer = buffer.slice(end + 1);
       }
     },
-    flush(controller) { if (buffer) return line(buffer, controller); },
+    async flush(controller) {
+      if (buffer) await line(buffer, controller);
+      if (held && !tools.size) emit(controller, { content: held });
+    },
   })).pipeThrough(new TextEncoderStream());
   const headers = new Headers(response.headers);
   headers.delete('content-length');

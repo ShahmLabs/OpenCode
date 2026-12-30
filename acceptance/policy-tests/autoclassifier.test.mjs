@@ -646,7 +646,7 @@ test('tool loops steer across mixed tools, continued retries and output constrai
   assert.match(stream, /"name":"read".*"finish_reason":"tool_calls"/s);
   for (const text of ['Checking totals.', 'Checking totals. New finding.']) {
     const answer = await filterStream(new Response(frame({ content: text }) + frame({}, 'stop')),
-      undefined, undefined, undefined, undefined, 'Checking totals.').text();
+      undefined, undefined, undefined, undefined, { due: false, previous: 'Checking totals.' }).text();
     assert.ok(answer.includes(text));
   }
   event.response = Response.json({ choices: [{ message: { content: 'Checking totals.', tool_calls: [call] } }] });
@@ -725,6 +725,51 @@ test('progress is requested after five calls, resets on visible text and respect
   await hooks.prompt({ sessionID: 'session', prompt: { text: 'Return JSON only' } });
   batch(5);
   assert.equal(await due(), false);
+});
+
+test('only tool updates are spaced five calls apart and capped at one line of 30 words', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const messages = [{ role: 'user', content: 'Compare totals' }];
+  const read = { index: 0, id: 'next', type: 'function', function: { name: 'read', arguments: '{}' } };
+  const frame = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
+  async function check(text, expected, call = read) {
+    const event = { sessionID: 'session', kind: 'primary',
+      request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
+        method: 'POST', body: JSON.stringify({ messages, tools: [read] }) }) };
+    await hooks['http.request'](event);
+    const tool_calls = call ? [call] : undefined;
+    event.response = Response.json({ choices: [{ message: { content: text, tool_calls } }] });
+    await hooks['http.response'](event);
+    const message = (await event.response.json()).choices[0].message;
+    assert.equal(message.content, expected);
+    assert.deepEqual(message.tool_calls, tool_calls);
+    event.response = new Response(frame({ content: text.slice(0, 4) }) + frame({ content: text.slice(4) }) +
+      frame({ tool_calls }, call ? 'tool_calls' : 'stop') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+    await hooks['http.response'](event);
+    const deltas = (await event.response.text()).split('\n').filter(line => line.startsWith('data: {'))
+      .map(line => JSON.parse(line.slice(6)).choices[0].delta);
+    assert.equal(deltas.map(delta => delta.content).join(''), expected ?? '');
+    assert.deepEqual(deltas.flatMap(delta => delta.tool_calls ?? []), tool_calls ?? []);
+  }
+  const full = 'One '.repeat(29) + 'more';
+  for (let i = 0; i < 5; i++) {
+    await check('Checking file ' + i, null);
+    messages.push({ role: 'assistant', tool_calls: [{ ...read, id: String(i) }] });
+  }
+  await check(full, full);
+  await check(full + ' extra words.', full + '…');
+  await check('Five totals match. ' + full, 'Five totals match.');
+  await check('Five totals match.\n\nMore detail.', 'Five totals match.');
+  messages.push({ role: 'assistant', content: 'Five totals match.', tool_calls: [read] });
+  await check('Checking another file.', null);
+  await check('Which report?', 'Which report?', { ...read, function: { name: 'question', arguments: '{}' } });
+  const answer = full + ' more words.\n\nAll the details.';
+  await check(answer, answer, null);
+  messages.push({ role: 'assistant', tool_calls: Array(4).fill(read) });
+  await check('Five totals match.', null);
+  await check('Nine totals match.', 'Nine totals match.');
+  await hooks.prompt({ sessionID: 'session', prompt: { text: 'No updates' } });
+  await check('Nine totals match.', null);
 });
 
 test('primary requests separate effort strategies and recover from diagnostic replay with a real action', async t => {
