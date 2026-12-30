@@ -21,6 +21,11 @@ ExitCodes: Check host or child process status on failure
 SideEffects: Watchdog log and service recovery
 Recovery: Stop both tasks before manual maintenance.
 #>
+param(
+    [switch]$SinglePass,
+    [ValidateRange(0,2)][int]$PriorFailures = 0,
+    [switch]$SessionReady
+)
 $workspaceRoot = Split-Path -Parent $PSScriptRoot
 $launcher = Join-Path $workspaceRoot 'OpenCode.cmd'
 $profileRoot = 'D:\AI\OpenCode\Runtime'
@@ -29,9 +34,9 @@ $activeProfile = Join-Path $profileRoot 'config/opencode/opencode.json'
 $contextSync = Join-Path $PSScriptRoot 'SyncAWACContext.mjs'
 $log = Join-Path $profileRoot 'watchdog.log'
 $port = 28894
-$failures = 0
+$failures = $PriorFailures
 $interactiveSession = [Diagnostics.Process]::GetCurrentProcess().SessionId
-$checkInteractiveListener = $interactiveSession -gt 0
+$checkInteractiveListener = $interactiveSession -gt 0 -and !$SessionReady
 
 function Test-OpenCodeIdle($ProfileRoot, $Port) {
     $service = Get-Content -Raw -LiteralPath "$ProfileRoot/config/opencode/service.json" -ErrorAction Stop |
@@ -151,7 +156,13 @@ while ($true) {
             if ($updated) { Add-Content -LiteralPath $log -Value "$(Get-Date -Format o) profile context updated to $updated" }
         } catch {
             # Context checks never contribute to OpenCode service health failures.
+            if ($SinglePass) { exit 11 }
         }
+    }
+    if ($SinglePass) {
+        # Let HLV poll in-process after handoff. Retry while a busy boot session still owns the listener.
+        if ($checkInteractiveListener -or $failures) { exit 10 }
+        exit 0
     }
     Start-Sleep -Seconds 10
 }
