@@ -182,6 +182,52 @@ test('a streamed UAC request stops the tool batch and blocks goal continuation',
   assert.equal(JSON.parse(checkVerdict('{"verdict":"continue"}', 'Update', messages)).verdict, 'blocked');
 });
 
+test('a UAC launch announcement cannot survive a blocked shell call or loop on retry', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const tools = ['shell', 'tool_feedback'].map(name => ({ type: 'function', function: { name } }));
+  const event = { sessionID: 'session', kind: 'primary',
+    request: new Request('http://127.0.0.1:11434/v1/chat/completions', {
+      method: 'POST', body: JSON.stringify({ messages: [], tools }) }) };
+  await hooks['http.request'](event);
+  const call = { index: 0, id: 'probe', type: 'function', function: { name: 'shell', arguments: '{"command":"probe"}' } };
+  const frame = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';
+  event.response = new Response(frame({ content: 'Running an elevated probe (UAC prompt will appear, ' }) +
+    frame({ content: 'please approve it):' }) + frame({ tool_calls: [call] }, 'tool_calls') + 'data: [DONE]\n\n',
+    { headers: { 'content-type': 'text/event-stream' } });
+  await hooks['http.response'](event);
+  const output = await event.response.text();
+  assert.doesNotMatch(output, /will appear|please approve|Paused for|"name":"shell"/);
+  const feedback = output.split('\n').filter(line => line.startsWith('data: {'))
+    .map(line => JSON.parse(line.slice(6)).choices[0].delta.tool_calls).find(Boolean);
+  assert.equal(feedback[0].function.name, 'tool_feedback');
+  const result = await hooks.feedback.execute(JSON.parse(feedback[0].function.arguments));
+  assert.match(result.content[0].text, /did not run.*alone/i);
+
+  const respond = async content => {
+    event.response = Response.json({ choices: [{ message: { content, tool_calls: [call] } }] });
+    await hooks['http.response'](event);
+    return (await event.response.json()).choices[0];
+  };
+  const repeat = await respond('Launching it now; approve the UAC prompt when it appears:');
+  assert.equal(repeat.finish_reason, 'stop');
+  assert.equal(repeat.message.tool_calls, undefined);
+  assert.match(repeat.message.content, /did not run/);
+  assert.doesNotMatch(repeat.message.content, /Launching|approve the UAC|Paused for/);
+  const permission = await respond('May I launch the UAC probe?');
+  assert.match(permission.message.content, /May I launch.*Paused for/s);
+  assert.equal(permission.message.tool_calls, undefined);
+  assert.deepEqual((await respond(null)).message.tool_calls, [call]);
+
+  // A prediction alone must not cancel the tool or leak before the first tool delta.
+  const plain = { sessionID: 'session', request: event.request,
+    response: new Response(frame({ content: 'A UAC prompt will appear.' }) +
+      frame({ tool_calls: [call] }, 'tool_calls') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }) };
+  await hooks['http.response'](plain);
+  const launch = await plain.response.text();
+  assert.doesNotMatch(launch, /will appear/);
+  assert.match(launch, /"name":"shell"/);
+});
+
 test('ordinary prompts share a prefix across debugging, browser and login tasks', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   async function prefix(text, sessionID) {

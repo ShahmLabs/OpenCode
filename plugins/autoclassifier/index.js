@@ -28,7 +28,7 @@ import { checkpoint, restore, start, reconcile, compactCycles, operation } from 
 import { helperModel } from './review.js';
 import { createPolicy, risks } from './policy.js';
 import { applyPermission, shellParameterIssue, reviewedElements, reviewedResource, shellMemoryFloor } from '../../policies/ShellPolicy.mjs';
-import { filterStream, progressText, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, needsUser, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
+import { filterStream, progressText, modelHistory, retryStructured, prepareCalls, reviewObjective, checkVerdict, needsUser, announcesUac, continueAuth, timerHint, browserRefHint, cssHint, noAction, formatNotice, repairTimeout, repairUnavailable } from './response.js';
 import { available, localBrowser } from './local-browser.js';
 import { attemptKey, masked, placeholder, sessionTool } from './session-auth.js';
 
@@ -214,7 +214,9 @@ export default {
     const changeRoute = 'The last proposal also did not run. Switch to a different independent step using existing evidence. If a required interaction remains, name the exact step and what you verified.';
     const changeAuth = 'The sign-in step is still unverified. Do not submit masks or credentials copied from logs. Another snapshot cannot supply missing input. Consider only an untried authorized provider or autofill option. If user interaction is necessary, identify the precise step in the open tab and wait for the user. Never request secrets in chat.';
     const formatHint = 'The previous action did not run. If a tool is needed, use an advertised function via structured tool calling. Otherwise answer from verified evidence. Never write XML tool tags in text. Check existing results first and do not repeat completed actions.';
+    const uacHint = 'The proposed launch did not run. Check prior results for a pending or completed action. If authorized and still needed, submit the launch tool alone without announcing a prompt. Otherwise ask for missing permission or report the blocker. Never assume a UAC prompt appeared.';
     const feedback = new Map([
+      [uacHint, 'uac-launch'],
       [resumeThinking, 'reasoning-loop'], [rethink, 'rethink'], [formatHint, 'format'], [timerHint, 'timer'], [browserRefHint, 'reference'],
       [cssHint, 'selector'], [continueAuth, 'authentication'],
       [changeRoute, 'change-route'], [changeAuth, 'change-auth'],
@@ -371,9 +373,17 @@ export default {
       };
       const validate = async (proposed, text) => {
         const question = proposed.find(call => call.function?.name === 'question');
+        const launch = !question && proposed.some(call => ['shell', 'execute'].includes(call.function?.name)) && announcesUac(text);
         if (question) proposed = [{ ...question, index: 0 }];
-        else if (needsUser(text))
-          return { calls: [], content: '\n\nPaused for your reply. No tools ran in this message.' };
+        else if (needsUser(text)) {
+          if (!launch) return { calls: [], content: '\n\nPaused for your reply. No tools ran in this message.' };
+          // Never replay a launch or ask the user to approve a discarded call.
+          if (nativeFeedback && turn?.model && !diagnostics.has(turn.state)) {
+            const result = await retry(uacHint);
+            if (result?.call) return { calls: [result.call], discardText: true };
+          }
+          return { calls: [], discardText: true, content: 'The proposed launch did not run. This message triggered no UAC prompt.' };
+        }
         let hint = formatHint;
         const actions = proposed.filter(call => call === internal || call.function?.name !== 'tool_feedback');
         const calls = prepareCalls(actions, (alone, reason) => {
@@ -387,9 +397,9 @@ export default {
             return recoverAuth(turn, body.tools, alone);
           }
         });
-        if (calls.length) return { calls };
+        if (calls.length) return { calls, discardText: launch };
         const result = await retry(hint, !actions.length);
-        return { calls: result?.call ? [result.call] : [], content: result?.content };
+        return { calls: result?.call ? [result.call] : [], content: result?.content, discardText: launch };
       };
       if (type.includes('text/event-stream')) {
         const recover = event.kind === 'primary' && turn?.state && !turn.clarify ? () => {
@@ -407,6 +417,7 @@ export default {
         if (message && (review || message.tool_calls?.length)) {
           if (message.tool_calls?.length) {
             const validated = await validate(message.tool_calls, message.content);
+            if (validated.discardText) message.content = null;
             message.tool_calls = validated.calls;
             if (message.tool_calls.length) {
               data.choices[0].finish_reason = 'tool_calls';
@@ -503,7 +514,7 @@ export default {
         ? boundary.text.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1] : undefined;
       event.system.push({ type: 'text', text:
         'Use the latest verified result for each step. Earlier errors describe individual attempts. A corrected input, changed conditions or a fresh user request can justify a new check. Preserve denials and pending jobs. Never repeat a completed change just because an earlier plan or summary lists it as pending. If uncertain, verify current state with a read. If asked for status, answer the status question first. It grants no permissions. For an active goal, keep working unless stopped, replaced or waiting for the user. ' +
-        'Use question only for missing information that materially changes the result, a required approval, or a step only the user can perform. Resolve routine choices from context. Group all independent questions into one question call with a questions array, one entry per decision, and wait for the answers. Ask separately only when a later decision depends on an earlier answer. Call question alone, including for UAC or MFA. If unavailable, ask clearly and end the turn. Pause all work, including retries, polling, alternative routes and background launches. For a system prompt, initiate the authorized action once in a separate step before asking. If the prompt never appeared, say so. Resume only after a reply addressing the request and verify the outcome.' });
+        'Use question only for missing information that materially changes the result, a required approval, or a step only the user can perform. Resolve routine choices from context. Group all independent questions into one question call with a questions array, one entry per decision, and wait for the answers. Ask separately only when a later decision depends on an earlier answer. Call question alone, including for UAC or MFA. If unavailable, ask clearly and end the turn. Pause all work, including retries, polling, alternative routes and background launches. Submit an authorized system prompt launch once as a tool call alone, without commentary. Asking for approval in the same message cancels the launch. Only report a UAC prompt as visible if verified. Resume only after a reply addressing the request and verify the outcome.' });
       const user = event.messages.findLast(message => message.role === 'user');
       const saved = previous ? undefined : restore(null, store(event.sessionID)?.read());
       const prompt = previous?.goal ?? saved?.goal ?? user?.content.filter(part => part.type === 'text').map(part => part.text).join('\n') ?? '';

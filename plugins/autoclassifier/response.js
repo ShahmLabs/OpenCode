@@ -177,9 +177,19 @@ export function reviewObjective(messages) {
   return instruction?.content.match(/<untrusted_objective>\s*([\s\S]+?)\s*<\/untrusted_objective>/)?.[1];
 }
 
+function assistantProse(text) {
+  return typeof text === 'string' ? text.replace(/```[\s\S]*?```|`[^`\n]*`|^\s*>.*$/gm, '').replace(/\*\*/g, '') : '';
+}
+
+export function announcesUac(text) {
+  const prose = assistantProse(text);
+  return /\bUAC\b/i.test(prose) &&
+    (/\b(?:launching|starting|running)\b[^.?!\n]{0,80}\b(?:now|elevated)\b/i.test(prose) ||
+     /\bUAC (?:prompt|dialog) (?:will|should) (?:appear|pop up)\b/i.test(prose));
+}
+
 export function needsUser(text) {
-  if (typeof text !== 'string') return false;
-  const prose = text.replace(/```[\s\S]*?```|`[^`\n]*`|^\s*>.*$/gm, '').replace(/\*\*/g, '');
+  const prose = assistantProse(text);
   return /\b(?:please\s+(?:approve|accept|confirm|allow|choose|select|provide|enter|sign in|log in|click|open|complete|reply|tell me|let me know)|(?:i|we) need (?:you to|your (?:help|input|approval|decision|confirmation))|waiting for (?:you|your (?:input|approval|reply|confirmation))|paused for your reply)\b/i.test(prose) ||
     /\b(?:approve|accept|confirm|allow) (?:the |this )?(?:UAC|elevation|consent)\b/i.test(prose) ||
     /\b(?:(?:can|could|would|will) you|(?:should|may|shall) I|do you (?:want|prefer|see)|which .{0,60} should I)\b[^?\n]*\?/i.test(prose) ||
@@ -399,10 +409,12 @@ export function progressText(content, calls, progress) {
   return text && text !== progress.previous ? text : null;
 }
 
-export function filterStream(response, onMalformed, review, validate = calls => ({ calls: prepareCalls(calls) }), onLoop, progress) {
+export function filterStream(response, onMalformed, review, validate, onLoop, progress) {
   let monitor = onLoop && !review && reasoningMonitor(), ended = false;
   let plans = monitor && planMonitor();
-  // Text can precede the first tool delta. Only filter it once a tool is confirmed.
+  // Text can precede the first tool delta. Keep it until the validator accepts the batch.
+  const holdText = !review && (progress || validate);
+  validate ??= calls => ({ calls: prepareCalls(calls) });
   let held = '';
   let pending = '', tail = '', hidden = false, fenced = false, calls = false;
   const marker = '<tool_call>';
@@ -415,11 +427,12 @@ export function filterStream(response, onMalformed, review, validate = calls => 
   }
   async function flushTools(controller) {
     if (!tools.size) return;
-    const { calls: tool_calls, content } = await validate([...tools.values()], visible);
+    const { calls: tool_calls, content, discardText } = await validate([...tools.values()], visible);
+    if (discardText) held = '';
     tools.clear();
     if (!tool_calls.length) return content || noAction;
     if (held) {
-      const update = progressText(held, tool_calls, progress);
+      const update = progress ? progressText(held, tool_calls, progress) : held;
       if (update) emit(controller, { content: update });
       held = '';
     }
@@ -500,7 +513,7 @@ export function filterStream(response, onMalformed, review, validate = calls => 
           }
         }
       } else pending = '';
-      if (progress && output) {
+      if (holdText && output) {
         frame = data;
         held += output;
         output = '';
