@@ -132,7 +132,7 @@
     "servers": {
       "cloudflare": {"type": "remote", "url": "https://mcp.cloudflare.com/mcp", "oauth": {}},
       "labmcp": {"type": "local", "command": ["D:/Projects/LabMCP/.venv/Scripts/LabMCP.Link.exe"], "timeout": 1900000},
-      "flipper": {"type":"local","command":["uv","run","--script","./FlipperMcp/server.py"],"timeout":90000},
+      "flipper": {"type":"local","command":["D:/AI/OpenCode/Runtime/tools/McpHosts/Flipper/Scripts/OpenCode.FlipperMCP.exe","D:/AI/OpenCode/Workspace/FlipperMcp/server.py"],"timeout":90000},
       "docs-mcp-server": {
         "type": "remote",
         "url": "http://127.0.0.1:6280/mcp",
@@ -156,24 +156,7 @@
           "UV_PYTHON_INSTALL_DIR": "D:/AI/OpenCode/Runtime/uv-python",
           "UV_TOOL_DIR": "D:/AI/OpenCode/Runtime/uv-tools"
         },
-        "command": [
-          "uv",
-          "run",
-          "--offline",
-          "--no-project",
-          "--python",
-          "3.14",
-          "--with",
-          "windows-mcp==0.9.1",
-          "python",
-          "-B",
-          "D:/AI/OpenCode/WindowsMCP/WindowsMcpActivity.py",
-          "serve",
-          "--transport",
-          "stdio",
-          "--tools",
-          "ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,ViewWindow,MovePointer,VirtualMouse,SelectTab"
-        ],
+        "command": ["D:/AI/OpenCode/Runtime/tools/McpHosts/Windows/Scripts/OpenCode.WindowsMCP.exe","D:/AI/OpenCode/WindowsMCP/WindowsMcpActivity.py","serve","--transport","stdio","--tools","ListWindows,FocusWindow,InspectWindow,InvokeControl,SetControlValue,OpenApp,ViewWindow,MovePointer,VirtualMouse,SelectTab"],
         "type": "local"
       }
     }
