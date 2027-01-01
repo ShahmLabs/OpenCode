@@ -131,7 +131,7 @@
   "mcp": {
     "servers": {
       "cloudflare": {"type": "remote", "url": "https://mcp.cloudflare.com/mcp", "oauth": {}},
-      "labmcp": {"type": "local", "command": ["D:/Projects/LabMCP/.venv/Scripts/pythonw.exe", "-I", "-B", "D:/Projects/LabMCP/server.py"], "timeout": 1900000},
+      "labmcp": {"type": "local", "command": ["D:/Projects/LabMCP/.venv/Scripts/LabMCP.Link.exe"], "timeout": 1900000},
       "flipper": {"type":"local","command":["uv","run","--script","./FlipperMcp/server.py"],"timeout":90000},
       "docs-mcp-server": {
         "type": "remote",
