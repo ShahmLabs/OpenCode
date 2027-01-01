@@ -166,6 +166,34 @@ test('questions are direct and block other actions in the same response', async 
   assert.equal((await respond('The user approved UAC.', [tool_calls[0]])).finish_reason, 'tool_calls');
 });
 
+test('multiple question calls share one prompt and block unrelated actions in JSON and streams', async t => {
+  const { hooks } = await setup(t, 'ALLOW');
+  const request = new Request('http://localhost', { method: 'POST', body: '{}' });
+  const item = header => ({ header, question: header + '?', options: [{ label: 'Yes', description: 'Allow' }] });
+  const first = item('Restart'), second = item('Backup'), third = item('Verify');
+  const ask = (index, questions) => ({ index, id: 'q' + index, type: 'function',
+    function: { name: 'question', arguments: JSON.stringify({ questions }) } });
+  const tool_calls = [{ index: 0, id: 'blocked', type: 'function', function: { name: 'shell', arguments: '{}' } },
+    ask(1, [first]), ask(2, [second, third]), ask(3, [first])];
+  const expected = { ...ask(1, [first, second, third]), index: 0 };
+  const event = { sessionID: 'session', request, response: Response.json({ choices: [{ message: { tool_calls } }] }) };
+  await hooks['http.response'](event);
+  assert.deepEqual((await event.response.json()).choices[0].message.tool_calls, [expected]);
+
+  const frame = JSON.stringify({ choices: [{ delta: { tool_calls }, finish_reason: 'tool_calls' }] });
+  event.response = new Response('data: ' + frame + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+  await hooks['http.response'](event);
+  const lines = (await event.response.text()).split('\n').filter(line => line.startsWith('data: {'));
+  assert.deepEqual(lines.flatMap(line => JSON.parse(line.slice(5)).choices[0].delta.tool_calls ?? []), [expected]);
+
+  tool_calls[2].function.arguments = '{';
+  event.response = Response.json({ choices: [{ message: { tool_calls } }] });
+  await hooks['http.response'](event);
+  const invalid = (await event.response.json()).choices[0];
+  assert.equal(invalid.finish_reason, 'stop');
+  assert.equal(invalid.message.tool_calls, undefined);
+});
+
 test('a streamed UAC request stops the tool batch and blocks goal continuation', async t => {
   const { hooks } = await setup(t, 'ALLOW');
   const frame = (delta, finish_reason = null) => 'data: ' + JSON.stringify({ choices: [{ delta, finish_reason }] }) + '\n\n';

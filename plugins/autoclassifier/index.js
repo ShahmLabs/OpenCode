@@ -40,6 +40,23 @@ const strategies = new Map([
 
 const progressInterval = 5;
 
+function batchQuestions(calls) {
+  const first = { ...calls[0], index: 0 };
+  if (calls.length === 1) return first;
+  const unique = new Map();
+  for (const call of calls) {
+    let input;
+    try { input = JSON.parse(call.function.arguments); } catch { return; }
+    if (!Array.isArray(input?.questions) || !input.questions.length) return;
+    for (const item of input.questions) {
+      if (typeof item?.question !== 'string' || !item.question.trim()) return;
+      unique.set(JSON.stringify(item), item);
+    }
+  }
+  const args = JSON.stringify({ questions: [...unique.values()] });
+  return { ...first, function: { ...first.function, arguments: args } };
+}
+
 // Use the original turn before history compaction can fold repeated tool results.
 function toolActivity(messages) {
   const keys = [];
@@ -372,10 +389,13 @@ export default {
         return result;
       };
       const validate = async (proposed, text) => {
-        const question = proposed.find(call => call.function?.name === 'question');
-        const launch = !question && proposed.some(call => ['shell', 'execute'].includes(call.function?.name)) && announcesUac(text);
-        if (question) proposed = [{ ...question, index: 0 }];
-        else if (needsUser(text)) {
+        const questions = proposed.filter(call => call.function?.name === 'question');
+        const launch = !questions.length && proposed.some(call => ['shell', 'execute'].includes(call.function?.name)) && announcesUac(text);
+        if (questions.length) {
+          const question = batchQuestions(questions);
+          if (!question) return { calls: [], content: 'The question batch was invalid. No tools ran.' };
+          proposed = [question];
+        } else if (needsUser(text)) {
           if (!launch) return { calls: [], content: '\n\nPaused for your reply. No tools ran in this message.' };
           // Never replay a launch or ask the user to approve a discarded call.
           if (nativeFeedback && turn?.model && !diagnostics.has(turn.state)) {
